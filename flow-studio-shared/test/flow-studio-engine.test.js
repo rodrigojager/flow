@@ -1,5 +1,8 @@
 'use strict';
 
+// These assertions keep the original Portuguese texts; the messages follow the locale (ADR-0004).
+process.env.FLOW_LOCALE = 'pt-BR';
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');

@@ -8,12 +8,157 @@ import type {
     FlowStudioNodeType
 } from './types';
 import { validateFlowStudioGraph } from './engine';
+import { BLOCK_HANDLERS, FLOW_STUDIO_NODE_TYPES } from './blocks/index';
+import { applyGraphRules, FLOW_STUDIO_RULE_SET_SCHEMA } from './rules';
+import { FLOW_STUDIO_TRIGGER_SCHEMA } from './schedule';
+import { entryFields, entrySchema, FLOW_STUDIO_INPUT_CONFIG_SCHEMA } from './input-schema';
+import { locale, registerMessages, t } from './i18n';
+import './messages/engine';
+import type { FlowStudioNode, FlowStudioRuleSet } from './types';
 
-const AUTHOR_NODE_TYPES: FlowStudioNodeType[] = [
-    'input', 'context', 'agent', 'playbook', 'action', 'command', 'memory_write',
-    'router', 'fork', 'dynamic_parallel', 'tournament', 'join', 'gate',
-    'wait', 'subgraph', 'loop', 'transform', 'report', 'end'
-];
+function msg(key: string, params?: Record<string, string>): string {
+    return t(`engine.${key}`, params);
+}
+
+registerMessages('authoring', {
+    en: {
+        'type.input': 'receives what you give when the run starts',
+        'type.context': 'gathers context from memory, state and files',
+        'type.agent': 'an AI agent works on the task',
+        'type.playbook': 'runs a reusable playbook',
+        'type.action': 'uses tools',
+        'type.command': 'runs the program "{command}" on this computer',
+        'type.memory_write': 'saves approved memories',
+        'type.router': 'chooses the next step',
+        'type.routerRules': 'goes one way when {rules}, the other way otherwise',
+        'type.fork': 'starts branches that run at the same time',
+        'type.dynamic_parallel': 'repeats a step for each item of a list, several at a time',
+        'type.tournament': 'compares alternatives and keeps the best',
+        'type.join': 'waits for the branches and joins their results',
+        'type.gate': 'waits for an approval or a check',
+        'type.wait': 'waits for a time or an event',
+        'type.subgraph': 'runs another flow',
+        'type.loop': 'repeats steps up to a limit',
+        'type.transform': 'reshapes the data',
+        'type.report': 'writes a report',
+        'type.end': 'the flow ends',
+        'type.http': 'calls the site {host}',
+        'type.rss': 'reads {count} news feeds',
+        'type.store': 'uses the data collection "{collection}" ({operation})',
+        'type.chart': 'draws a {kind} chart',
+        'type.notify': 'sends a notification ({channels})',
+        'type.dialog': 'asks you "{title}" (choices: {actions})',
+        'type.mcp': 'calls the tool "{tool}" of the connector "{server}"',
+        'type.other': 'a "{type}" step',
+        'rule.exists': '{path} has a value',
+        'rule.notExists': '{path} is empty',
+        'rule.eq': '{path} is {value}',
+        'rule.ne': '{path} is not {value}',
+        'rule.gt': '{path} is greater than {value}',
+        'rule.gte': '{path} is at least {value}',
+        'rule.lt': '{path} is less than {value}',
+        'rule.lte': '{path} is at most {value}',
+        'rule.contains': '{path} contains {value}',
+        'rule.lengthGt': '{path} has more than {value} items',
+        'rule.lengthEq': '{path} has exactly {value} items',
+        'rule.matches': '{path} matches the pattern {value}',
+        'rule.and': 'and',
+        'rule.or': 'or',
+        'outline.triggerEvery': 'It runs by itself every {every}{window} ({tz} time).',
+        'outline.triggerCron': 'It runs by itself on the schedule "{cron}"{window} ({tz} time).',
+        'outline.window': ', between {from} and {to}',
+        'outline.triggerOff': 'It has a schedule that is turned off.',
+        'outline.manual': 'It runs when you start it.',
+        'outline.inputNone': 'It needs nothing to start.',
+        'outline.input': 'It asks for: {fields}.',
+        'outline.steps': 'Steps:',
+        'outline.step': '{index}. {label}: {what}.',
+        'outline.network': 'It may reach these sites: {hosts}.',
+        'outline.waits': 'It stops to ask you at: {labels}.',
+        'simulated.summary': 'Simulated draft with the blocks {blocks}, built without an AI model.',
+        'simulated.assumption': 'Simulated authoring: the block settings are the documented examples; review them before running.',
+        'simulated.name': 'Simulated draft',
+        'simulated.start': 'Start',
+        'simulated.end': 'Done',
+        'blockName.http': 'HTTP request',
+        'blockName.rss': 'Read feeds',
+        'blockName.store': 'Data',
+        'blockName.chart': 'Chart',
+        'blockName.notify': 'Notify',
+        'blockName.dialog': 'Dialog',
+        'blockName.mcp': 'MCP tool'
+    },
+    'pt-BR': {
+        'type.input': 'recebe o que você informa ao iniciar a execução',
+        'type.context': 'reúne contexto da memória, do estado e de arquivos',
+        'type.agent': 'um agente de IA trabalha na tarefa',
+        'type.playbook': 'executa um playbook reutilizável',
+        'type.action': 'usa ferramentas',
+        'type.command': 'executa o programa "{command}" neste computador',
+        'type.memory_write': 'grava memórias aprovadas',
+        'type.router': 'escolhe o próximo passo',
+        'type.routerRules': 'segue por um caminho quando {rules} e pelo outro caso contrário',
+        'type.fork': 'inicia ramos que rodam ao mesmo tempo',
+        'type.dynamic_parallel': 'repete um passo para cada item de uma lista, vários de cada vez',
+        'type.tournament': 'compara alternativas e fica com a melhor',
+        'type.join': 'espera os ramos e junta os resultados',
+        'type.gate': 'espera uma aprovação ou uma verificação',
+        'type.wait': 'espera um horário ou um evento',
+        'type.subgraph': 'executa outro fluxo',
+        'type.loop': 'repete passos até um limite',
+        'type.transform': 'reorganiza os dados',
+        'type.report': 'escreve um relatório',
+        'type.end': 'o fluxo termina',
+        'type.http': 'chama o site {host}',
+        'type.rss': 'lê {count} feeds de notícias',
+        'type.store': 'usa a coleção de dados "{collection}" ({operation})',
+        'type.chart': 'desenha um gráfico do tipo {kind}',
+        'type.notify': 'envia uma notificação ({channels})',
+        'type.dialog': 'pergunta a você "{title}" (opções: {actions})',
+        'type.mcp': 'chama a ferramenta "{tool}" do conector "{server}"',
+        'type.other': 'um passo do tipo "{type}"',
+        'rule.exists': '{path} tem um valor',
+        'rule.notExists': '{path} está vazio',
+        'rule.eq': '{path} é {value}',
+        'rule.ne': '{path} não é {value}',
+        'rule.gt': '{path} é maior que {value}',
+        'rule.gte': '{path} é pelo menos {value}',
+        'rule.lt': '{path} é menor que {value}',
+        'rule.lte': '{path} é no máximo {value}',
+        'rule.contains': '{path} contém {value}',
+        'rule.lengthGt': '{path} tem mais de {value} itens',
+        'rule.lengthEq': '{path} tem exatamente {value} itens',
+        'rule.matches': '{path} segue o padrão {value}',
+        'rule.and': 'e',
+        'rule.or': 'ou',
+        'outline.triggerEvery': 'Ele roda sozinho a cada {every}{window} (horário de {tz}).',
+        'outline.triggerCron': 'Ele roda sozinho na agenda "{cron}"{window} (horário de {tz}).',
+        'outline.window': ', entre {from} e {to}',
+        'outline.triggerOff': 'Ele tem uma agenda que está desligada.',
+        'outline.manual': 'Ele roda quando você o inicia.',
+        'outline.inputNone': 'Ele não precisa de nada para começar.',
+        'outline.input': 'Ele pede: {fields}.',
+        'outline.steps': 'Passos:',
+        'outline.step': '{index}. {label}: {what}.',
+        'outline.network': 'Ele pode acessar estes sites: {hosts}.',
+        'outline.waits': 'Ele para e pergunta a você em: {labels}.',
+        'simulated.summary': 'Rascunho simulado com os blocos {blocks}, montado sem modelo de IA.',
+        'simulated.assumption': 'Autoria simulada: as configurações dos blocos são os exemplos documentados; revise-as antes de executar.',
+        'simulated.name': 'Rascunho simulado',
+        'simulated.start': 'Início',
+        'simulated.end': 'Concluído',
+        'blockName.http': 'Requisição HTTP',
+        'blockName.rss': 'Ler feeds',
+        'blockName.store': 'Dados',
+        'blockName.chart': 'Gráfico',
+        'blockName.notify': 'Notificar',
+        'blockName.dialog': 'Diálogo',
+        'blockName.mcp': 'Ferramenta MCP'
+    }
+});
+
+const AUTHOR_NODE_TYPES: FlowStudioNodeType[] = [...FLOW_STUDIO_NODE_TYPES];
+const BLOCK_CONFIG_PROPERTIES: Record<string, unknown> = Object.fromEntries(BLOCK_HANDLERS.map(handler => [handler.configKey, handler.configSchema]));
 
 export const FLOW_STUDIO_GRAPH_SCHEMA: Record<string, unknown> = {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -56,6 +201,7 @@ export const FLOW_STUDIO_GRAPH_SCHEMA: Record<string, unknown> = {
         modelProfiles: { type: 'array', items: { $ref: '#/$defs/modelProfile' } },
         runners: { type: 'array', items: { $ref: '#/$defs/runner' } },
         subgraphs: { type: 'object', additionalProperties: { $ref: '#' } },
+        triggers: { type: 'array', items: FLOW_STUDIO_TRIGGER_SCHEMA },
         nodes: { type: 'array', minItems: 1, items: { $ref: '#/$defs/node' } },
         edges: { type: 'array', items: { $ref: '#/$defs/edge' } }
     },
@@ -212,6 +358,7 @@ export const FLOW_STUDIO_GRAPH_SCHEMA: Record<string, unknown> = {
                 subgraph: { $ref: '#/$defs/subgraphConfig' }, context: { $ref: '#/$defs/contextConfig' }, command: { $ref: '#/$defs/commandConfig' },
                 memoryWrite: { $ref: '#/$defs/memoryWriteConfig' }, playbook: { $ref: '#/$defs/playbookConfig' }, dynamicParallel: { $ref: '#/$defs/dynamicParallelConfig' },
                 tournament: { $ref: '#/$defs/tournamentConfig' }, metadata: { type: 'object' },
+                ...BLOCK_CONFIG_PROPERTIES, rules: FLOW_STUDIO_RULE_SET_SCHEMA, input: FLOW_STUDIO_INPUT_CONFIG_SCHEMA,
                 position: { type: 'object', additionalProperties: false, required: ['x', 'y'], properties: { x: { type: 'number' }, y: { type: 'number' } } }
             }
         },
@@ -229,7 +376,7 @@ export function validateFlowStudioGraphSchema(value: unknown): Array<{ path: str
     if (validateAuthorGraphSchema(value)) return [];
     return (validateAuthorGraphSchema.errors || []).map(error => ({
         path: error.instancePath || '/',
-        message: error.message || 'valor inválido'
+        message: error.message || msg('authoring.valueInvalid')
     }));
 }
 
@@ -260,6 +407,13 @@ export function createFlowStudioAuthorPrompt(request: FlowStudioAuthorRequest): 
             '- Dynamic Parallel: itemsFrom deve retornar array; declare worker embutido, itemVariable, concurrency e maxItems; escolha failurePolicy, failureThreshold quando aplicável, joinStrategy e outputPath.',
             '- Tournament: candidatesFrom deve retornar ao menos dois itens; declare judge embutido, critérios objetivos, strategy, winnerCount e maxComparisons. O juiz deve devolver JSON com winnerIds permitidos, scores, reason e evidence; defina desempate limitado.'
         ].join('\n'),
+        ['Connector and dialog blocks (config under the key named like the type):', ...BLOCK_HANDLERS.map(handler => `- ${handler.authoring.summary} Example ${handler.configKey}: ${JSON.stringify(handler.authoring.example)}`)].join('\n'),
+        [
+            'No-code conditions and schedules:',
+            `- Router: prefer "rules" { combine: "all" | "any", items: [{ path, op, value }] } over a hand-written condition; paths are state paths, op is one of exists, notExists, eq, ne, gt, gte, lt, lte, contains, lengthGt, lengthEq, matches. The condition is generated from the rules; route with edge guards "condition === true" and "condition === false". Example rules: ${JSON.stringify({ combine: 'all', items: [{ path: 'news.fresh', op: 'lengthGt', value: 0 }] })}`,
+            '- A flow that must run by itself declares graph "triggers": [{ id, kind: "schedule", enabled, schedule: { every: "30m" | cron, window?: { from: "06:00", to: "23:00" }, tz }, overlap: "skip", catchUp: "once", mode: "real" }].',
+            '- The Entry block (type input) declares what a run needs in input.schema (JSON Schema properties with title, default and x-flow-widget "textarea" or "file").'
+        ].join('\n'),
         [
             'Limites, segurança e estado:',
             '- Todo Loop tem maxIterations; todo fan-out tem maxItems/concurrency; todo torneio tem maxComparisons; todo efeito e chamada externa tem timeout.',
@@ -280,17 +434,20 @@ export function createFlowStudioAuthorPrompt(request: FlowStudioAuthorRequest): 
 }
 
 export async function authorFlowStudioGraph(request: FlowStudioAuthorRequest, adapter: FlowStudioAuthorAdapter, signal?: AbortSignal): Promise<FlowStudioAuthorResult> {
-    if (!request.instruction?.trim()) throw new Error('A instrução de autoria é obrigatória.');
+    if (!request.instruction?.trim()) throw new Error(msg('authoring.instructionRequired'));
     const raw = await adapter({ request, systemPrompt: createFlowStudioAuthorPrompt(request), schema: FLOW_STUDIO_GRAPH_SCHEMA, signal });
     const parsed = parseAuthorPayload(raw);
-    const graph = (parsed.graph || parsed) as FlowStudioGraph;
-    if (!validateAuthorGraphSchema(graph)) {
-        const details = (validateAuthorGraphSchema.errors || []).map(error => `${error.instancePath || '/'} ${error.message || 'inválido'}`).join('; ');
-        throw new Error(`O agente produziu JSON fora do GraphSpec: ${details}`);
+    const proposed = (parsed.graph || parsed) as FlowStudioGraph;
+    if (!validateAuthorGraphSchema(proposed)) {
+        const details = (validateAuthorGraphSchema.errors || []).map(error => `${error.instancePath || '/'} ${error.message || msg('authoring.invalid')}`).join('; ');
+        throw new Error(msg('authoring.outsideSchema', { details }));
     }
+    // Routers with rules get their generated condition; invalid rules are left for the validator to report.
+    let graph = proposed;
+    try { graph = applyGraphRules(proposed); } catch { /* reported below as rules.invalid */ }
     const validation = validateFlowStudioGraph(graph);
     if (!validation.valid) {
-        throw new Error(`O agente produziu um grafo inválido: ${validation.errors.map(issue => `${issue.path}: ${issue.message}`).join('; ')}`);
+        throw new Error(msg('authoring.graphInvalid', { errors: validation.errors.map(issue => `${issue.path}: ${issue.message}`).join('; ') }));
     }
     return {
         graph,
@@ -303,13 +460,184 @@ export async function authorFlowStudioGraph(request: FlowStudioAuthorRequest, ad
 
 function parseAuthorPayload(raw: unknown): Record<string, unknown> {
     if (isRecord(raw)) return raw;
-    if (typeof raw !== 'string') throw new Error('O adapter de autoria não retornou JSON.');
+    if (typeof raw !== 'string') throw new Error(msg('authoring.notJson'));
     const source = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
     const parsed = JSON.parse(source) as unknown;
-    if (!isRecord(parsed)) throw new Error('A resposta de autoria deve ser um objeto JSON.');
+    if (!isRecord(parsed)) throw new Error(msg('authoring.notObject'));
     return parsed;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function describeRules(rules: FlowStudioRuleSet): string {
+    const parts = rules.items.map(rule => t(`authoring.rule.${rule.op}`, { path: rule.path, value: rule.value === undefined ? '' : JSON.stringify(rule.value) }));
+    return parts.join(` ${t(rules.combine === 'any' ? 'authoring.rule.or' : 'authoring.rule.and')} `);
+}
+
+function hostOf(url: string | undefined): string {
+    try { return new URL(String(url)).host || String(url); } catch { return String(url); }
+}
+
+/** What one step does, in a short localized phrase. */
+function describeStep(node: FlowStudioNode): string {
+    switch (node.type) {
+        case 'router': return node.rules?.items.length ? t('authoring.type.routerRules', { rules: describeRules(node.rules) }) : t('authoring.type.router');
+        case 'command': return t('authoring.type.command', { command: [node.command?.command, ...(node.command?.args || [])].filter(Boolean).join(' ') });
+        case 'http': return t('authoring.type.http', { host: hostOf(node.http?.url) });
+        case 'rss': return t('authoring.type.rss', { count: node.rss?.feeds.length ?? 0 });
+        case 'store': return t('authoring.type.store', { collection: node.store?.collection ?? '', operation: node.store?.operation ?? '' });
+        case 'chart': return t('authoring.type.chart', { kind: node.chart?.kind ?? '' });
+        case 'notify': return t('authoring.type.notify', { channels: (node.notify?.channels || []).join(', ') });
+        case 'dialog': return t('authoring.type.dialog', { title: node.dialog?.title ?? node.label, actions: (node.dialog?.actions || []).map(action => action.label).join(', ') });
+        case 'mcp': return t('authoring.type.mcp', { tool: node.mcp?.tool ?? '', server: node.mcp?.server ?? '' });
+        default: {
+            const key = `authoring.type.${node.type}`;
+            const text = t(key);
+            return text === key ? t('authoring.type.other', { type: node.type }) : text;
+        }
+    }
+}
+
+/** The steps reachable from `start`, in the order a reader meets them. */
+function stepsInOrder(graph: FlowStudioGraph): FlowStudioNode[] {
+    const byId = new Map(graph.nodes.map(node => [node.id, node]));
+    const seen = new Set<string>();
+    const ordered: FlowStudioNode[] = [];
+    const queue = [graph.start];
+    while (queue.length) {
+        const id = queue.shift() as string;
+        const node = byId.get(id);
+        if (!node || seen.has(id)) continue;
+        seen.add(id);
+        ordered.push(node);
+        queue.push(...[
+            node.next, node.loop?.bodyStart, ...(node.fork?.branches || []), node.fork?.join,
+            ...(node.gateDecisions || []).map(item => item.toNodeId), ...(node.dialog?.actions || []).map(action => action.next),
+            ...graph.edges.filter(edge => edge.from === id).sort((left, right) => (left.priority ?? 0) - (right.priority ?? 0)).map(edge => edge.to)
+        ].filter((item): item is string => Boolean(item)));
+    }
+    return ordered;
+}
+
+/**
+ * A plain-text outline of a flow in the current locale, built without a model: what starts it, what it asks for,
+ * its steps in order, where it waits for a person and which sites it may reach. `explainFlow` falls back to it.
+ */
+export function describeFlowStudioGraph(graph: FlowStudioGraph): string {
+    const lines: string[] = [graph.name];
+    if (graph.description?.trim()) lines.push(graph.description.trim());
+    const triggers = graph.triggers || [];
+    const active = triggers.filter(trigger => trigger.enabled);
+    for (const trigger of active) {
+        const schedule = trigger.schedule;
+        const window = schedule.window ? t('authoring.outline.window', { from: schedule.window.from, to: schedule.window.to }) : '';
+        lines.push(schedule.every
+            ? t('authoring.outline.triggerEvery', { every: schedule.every, window, tz: schedule.tz })
+            : t('authoring.outline.triggerCron', { cron: schedule.cron ?? '', window, tz: schedule.tz }));
+    }
+    if (!active.length) lines.push(t(triggers.length ? 'authoring.outline.triggerOff' : 'authoring.outline.manual'));
+    const fields = entryFields(entrySchema(graph)).map(field => typeof field.schema.title === 'string' ? field.schema.title : field.name);
+    lines.push(fields.length ? t('authoring.outline.input', { fields: fields.join(', ') }) : t('authoring.outline.inputNone'));
+    const steps = stepsInOrder(graph);
+    lines.push('', t('authoring.outline.steps'));
+    steps.forEach((node, index) => lines.push(t('authoring.outline.step', { index: index + 1, label: node.label, what: describeStep(node) })));
+    const waits = steps.filter(node => node.type === 'dialog' || node.type === 'gate').map(node => node.label);
+    const hosts = [...new Set([...(graph.permissions?.networkHosts || []), ...graph.nodes.flatMap(node => node.permissions?.networkHosts || [])])];
+    if (waits.length || hosts.length) lines.push('');
+    if (waits.length) lines.push(t('authoring.outline.waits', { labels: waits.join(', ') }));
+    if (hosts.length) lines.push(t('authoring.outline.network', { hosts: hosts.join(', ') }));
+    return lines.join('\n');
+}
+
+/** The prompt that asks a model to explain a flow in plain words, in the current locale. */
+export function createExplainFlowPrompt(graph: FlowStudioGraph): string {
+    const language = locale() === 'pt-BR' ? 'Brazilian Portuguese' : 'English';
+    return [
+        'You explain Flow automations to people who do not program.',
+        `Write plain text in ${language}: short paragraphs or a numbered list, no Markdown tables, no code, no JSON field names unless they help.`,
+        'Say what starts the flow, what it asks for, each step in order, where it stops to ask a person, what leaves the computer (sites it reads, messages it sends) and what it produces.',
+        'Do not invent steps that are not in the flow. Answer only JSON {"explanation": string}.',
+        `Outline built from the flow:\n${describeFlowStudioGraph(graph)}`,
+        `Flow (GraphSpec):\n${JSON.stringify(graph, null, 2)}`
+    ].join('\n\n');
+}
+
+/**
+ * "Explain this flow": plain text in the current locale. With an author adapter the model writes the explanation;
+ * without one, or when the model answers nothing usable, the deterministic outline is returned.
+ */
+export async function explainFlow(graph: FlowStudioGraph, adapter?: FlowStudioAuthorAdapter, signal?: AbortSignal): Promise<string> {
+    if (!adapter) return describeFlowStudioGraph(graph);
+    const raw = await adapter({
+        request: { instruction: 'Explain this flow.', currentGraph: graph },
+        systemPrompt: createExplainFlowPrompt(graph),
+        schema: { type: 'object', additionalProperties: false, required: ['explanation'], properties: { explanation: { type: 'string' } } },
+        signal
+    });
+    let text: unknown = raw;
+    if (typeof raw === 'string') {
+        try { text = parseAuthorPayload(raw); } catch { text = raw; }
+    }
+    if (isRecord(text)) text = text.explanation;
+    return typeof text === 'string' && text.trim() ? text.trim() : describeFlowStudioGraph(graph);
+}
+
+/** Words of an instruction that select a block in simulated authoring (matched case-insensitively). */
+const SIMULATED_BLOCK_WORDS: Record<string, string[]> = {
+    http: ['http', 'api', 'site', 'page', 'página'],
+    rss: ['rss', 'feed', 'news', 'notícia', 'noticia'],
+    store: ['store', 'data', 'dados', 'collection', 'coleção'],
+    chart: ['chart', 'gráfico', 'grafico'],
+    notify: ['notify', 'notification', 'notifica', 'telegram', 'email'],
+    dialog: ['dialog', 'diálogo', 'form', 'review', 'revis', 'approv', 'aprov'],
+    mcp: ['mcp', 'connector', 'conector']
+};
+
+/**
+ * A deterministic author adapter for simulated mode: no model is called. It drafts Entry, one node per block
+ * the instruction names (configured with the block's documented example) and End, with the network hosts and
+ * permissions the examples need. The draft is a proposal like any other: it is returned, never saved.
+ */
+export function createSimulatedAuthorAdapter(): FlowStudioAuthorAdapter {
+    return async ({ request }) => {
+        const instruction = request.instruction.toLocaleLowerCase();
+        const picked = BLOCK_HANDLERS.filter(handler => (SIMULATED_BLOCK_WORDS[handler.type] || [handler.type]).some(word => instruction.includes(word)));
+        const handlers = picked.length ? picked : BLOCK_HANDLERS.filter(handler => handler.type === 'rss');
+        const ids = ['start', ...handlers.map(handler => handler.type), 'end'];
+        const nodes: FlowStudioNode[] = [
+            { id: 'start', type: 'input', label: t('authoring.simulated.start'), next: ids[1] },
+            ...handlers.map((handler, index) => ({
+                id: handler.type,
+                type: handler.type,
+                label: t(`authoring.blockName.${handler.type}`),
+                [handler.configKey]: JSON.parse(JSON.stringify(handler.authoring.example)) as unknown,
+                next: ids[index + 2]
+            }) as FlowStudioNode),
+            { id: 'end', type: 'end', label: t('authoring.simulated.end') }
+        ];
+        const hosts = new Set<string>();
+        const allow = new Set<string>();
+        for (const node of nodes) {
+            const urls = [node.http?.url, ...(node.rss?.feeds || [])].filter((url): url is string => Boolean(url));
+            for (const url of urls) { hosts.add(hostOf(url)); allow.add('tool:network'); }
+            if (node.mcp) allow.add(`tool:${node.mcp.permission}`);
+        }
+        const graph: FlowStudioGraph = {
+            version: FLOW_STUDIO_SCHEMA_VERSION,
+            id: 'simulated-draft',
+            name: request.currentGraph?.name || t('authoring.simulated.name'),
+            start: 'start',
+            nodes,
+            edges: [],
+            budget: { maxSteps: 50, maxDurationMs: 600_000 },
+            ...(allow.size || hosts.size ? { permissions: { ...(allow.size ? { allow: [...allow] } : {}), ...(hosts.size ? { networkHosts: [...hosts] } : {}) } } : {})
+        };
+        return {
+            graph,
+            summary: t('authoring.simulated.summary', { blocks: handlers.map(handler => handler.type).join(', ') }),
+            assumptions: [t('authoring.simulated.assumption')]
+        };
+    };
 }

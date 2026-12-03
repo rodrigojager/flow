@@ -1,0 +1,113 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flow</title>
+<style>
+  :root { color-scheme: light dark; --accent: #2563eb; --line: color-mix(in srgb, currentColor 18%, transparent); }
+  body { font: 14px/1.5 "Segoe UI", system-ui, sans-serif; margin: 0; padding: 28px 32px; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; opacity: .7; margin: 24px 0 8px; }
+  p { margin: 0 0 8px; opacity: .85; }
+  label { display: block; margin: 12px 0 4px; font-weight: 600; }
+  input[type=password] { box-sizing: border-box; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: transparent; color: inherit; }
+  .present { font-weight: 400; font-size: 12px; color: #16a34a; margin-left: 6px; }
+  .check { display: flex; gap: 8px; align-items: center; font-weight: 400; }
+  .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 28px; }
+  button { font: inherit; padding: 8px 16px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .error { color: #dc2626; min-height: 1.5em; margin-top: 12px; }
+</style>
+</head>
+<body>
+<h1 id="title"></h1>
+<p id="intro"></p>
+<form id="form" autocomplete="off">
+  <section id="secrets" hidden><h2 id="secrets-heading"></h2><div id="secret-fields"></div></section>
+  <section id="windows" hidden><h2 id="windows-heading"></h2><div id="windows-fields"></div></section>
+  <div class="error" id="error" role="alert"></div>
+  <div class="actions">
+    <button type="button" id="later"></button>
+    <button type="submit" class="primary" id="save"></button>
+  </div>
+</form>
+<script>
+(() => {
+  const token = new URLSearchParams(location.search).get('token') || '';
+  const headers = { 'content-type': 'application/json', 'x-flow-host-token': token };
+  let messages = {};
+  const t = (key, params = {}) => (messages[key] || key).replace(/\{(\w+)\}/g, (_, name) => params[name] ?? '');
+  const el = (id) => document.getElementById(id);
+
+  function field(parent, html) {
+    const wrap = document.createElement('div');
+    wrap.innerHTML = html;
+    parent.appendChild(wrap);
+    return wrap;
+  }
+
+  function escape(text) {
+    return String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  async function load() {
+    const data = await (await fetch('/ui/setup-data', { headers })).json();
+    messages = data.messages || {};
+    document.documentElement.lang = data.locale || 'en';
+    document.title = t('setup.title', { app: data.app });
+    el('title').textContent = t('setup.title', { app: data.app });
+    el('save').textContent = t('setup.save');
+    el('later').textContent = t('setup.later');
+    const secrets = data.secrets || [];
+    el('intro').textContent = secrets.length ? t('setup.intro') : t('setup.nothing');
+    if (secrets.length) {
+      el('secrets').hidden = false;
+      el('secrets-heading').textContent = t('setup.secretsHeading');
+      for (const s of secrets) {
+        field(el('secret-fields'),
+          `<label for="secret-${escape(s.name)}">${escape(s.label)}${s.present ? `<span class="present">${escape(t('setup.present'))}</span>` : ''}</label>` +
+          `<input type="password" id="secret-${escape(s.name)}" data-secret="${escape(s.name)}" placeholder="${escape(t('setup.placeholder'))}" ${s.present ? '' : 'required'}>`);
+      }
+    }
+    if (data.choices) {
+      el('windows').hidden = false;
+      el('windows-heading').textContent = t('setup.windowsHeading');
+      field(el('windows-fields'), `<label class="check"><input type="checkbox" id="autostart" ${data.choices.autostart ? 'checked' : ''}> ${escape(t('setup.autostart'))}</label>`);
+      if ((data.choices.contextMenu || []).length) {
+        field(el('windows-fields'), `<label class="check"><input type="checkbox" id="context-menu"> ${escape(t('setup.contextMenu', { app: data.app, extensions: data.choices.contextMenu.join(', ') }))}</label>`);
+      }
+    }
+  }
+
+  async function finish(save) {
+    el('error').textContent = '';
+    const body = {};
+    if (save) {
+      el('save').disabled = true;
+      el('save').textContent = t('setup.saving');
+      for (const input of document.querySelectorAll('[data-secret]')) {
+        if (!input.value) continue;
+        const name = input.dataset.secret;
+        const res = await fetch(`/api/secrets/${encodeURIComponent(name)}`, { method: 'POST', headers, body: JSON.stringify({ value: input.value }) });
+        input.value = '';
+        if (!res.ok) {
+          el('error').textContent = t('setup.failed', { name });
+          el('save').disabled = false;
+          el('save').textContent = t('setup.save');
+          return;
+        }
+      }
+      if (el('autostart')) body.autostart = el('autostart').checked;
+      if (el('context-menu')) body.contextMenu = el('context-menu').checked;
+    }
+    await fetch('/ui/setup-done', { method: 'POST', headers, body: JSON.stringify(body) });
+  }
+
+  el('form').addEventListener('submit', (event) => { event.preventDefault(); finish(true); });
+  el('later').addEventListener('click', () => finish(false));
+  load().catch(error => { el('error').textContent = String(error); });
+})();
+</script>
+</body>
+</html>

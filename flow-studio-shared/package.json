@@ -1,6 +1,6 @@
 {
   "name": "@cybervinci/flow-shared",
-  "version": "1.74.0",
+  "version": "1.75.0",
   "description": "Shared typed model and execution engine for Graph Studio flows",
   "license": "EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0",
   "main": "lib/index.js",
@@ -30,6 +30,10 @@
   "dependencies": {
     "@opentelemetry/api": "1.9.0",
     "ajv": "8.20.0",
+    "croner": "11.0.1",
+    "i18next": "27.2.10",
+    "i18next-icu": "2.7.1",
+    "intl-messageformat": "12.2.1",
     "tslib": "^2.8.1"
   },
   "devDependencies": {

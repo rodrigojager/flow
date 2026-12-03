@@ -1,0 +1,58 @@
+{
+    "types": {
+        "input": "Entry",
+        "end": "End",
+        "agent": "Agent",
+        "report": "Report",
+        "http": "HTTP request",
+        "rss": "Read RSS",
+        "store": "Data",
+        "chart": "Chart",
+        "dialog": "Dialog",
+        "notify": "Notify",
+        "router": "Condition",
+        "transform": "Transform",
+        "gate": "Gate",
+        "wait": "Wait",
+        "loop": "Loop",
+        "subgraph": "Subflow",
+        "fork": "Parallel",
+        "join": "Join",
+        "dynamic_parallel": "Dynamic parallel",
+        "tournament": "Tournament",
+        "playbook": "Playbook",
+        "context": "Context",
+        "memory_write": "Write memory",
+        "action": "Action",
+        "command": "Command",
+        "mcp": "MCP tool"
+    },
+    "nodeAria": "{type}: {name}",
+    "edgeAria": "Edge from {from} to {to}",
+    "start": "Start",
+    "minimap": "Minimap of the flow",
+    "status": {
+        "pending": "Pending",
+        "running": "Running",
+        "completed": "Completed",
+        "failed": "Failed",
+        "waiting": "Needs you",
+        "skipped": "Skipped",
+        "cancelled": "Cancelled"
+    },
+    "issue": {
+        "error": "Has errors",
+        "warning": "Has warnings"
+    },
+    "trigger": {
+        "title": "Schedule",
+        "every": "every {every}",
+        "off": "Off",
+        "aria": "Schedule trigger: {when}"
+    },
+    "a11y": {
+        "node": "Press Enter or Space to select the block. Use the arrow keys to move it.",
+        "edge": "Press Enter or Space to select the edge.",
+        "handle": "Connection point"
+    }
+}

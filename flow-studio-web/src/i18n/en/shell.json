@@ -1,0 +1,34 @@
+{
+    "product": "Flow Studio",
+    "brandHome": "Flow Studio, go to Flows",
+    "loading": "Loading…",
+    "skipToContent": "Skip to content",
+    "comingSoon": "Coming soon",
+    "nav": {
+        "label": "Main navigation",
+        "home": "Flows",
+        "runs": "Runs",
+        "run": "Run",
+        "inbox": "Needs you",
+        "triggers": "Schedules",
+        "templates": "Templates",
+        "connectors": "Connectors",
+        "models": "Models and runners",
+        "vault": "Vault",
+        "pack": "Packaged apps",
+        "settings": "Settings",
+        "editor": "Editor",
+        "dialog": "Dialog"
+    },
+    "connection": {
+        "checking": "Connecting…",
+        "connected": "Connected",
+        "unauthorized": "Invalid session link",
+        "offline": "Server unreachable"
+    },
+    "notFound": {
+        "title": "Page not found",
+        "summary": "This address does not match any screen of the Studio.",
+        "home": "Go to Flows"
+    }
+}

@@ -1,6 +1,6 @@
 {
   "name": "@cybervinci/flow",
-  "version": "1.74.0",
+  "version": "1.75.0",
   "description": "Flow CLI and local visual server for CyberVinci graphs",
   "license": "EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0",
   "bin": {
@@ -11,31 +11,49 @@
   "publishConfig": {
     "access": "public"
   },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('lib',{recursive:true,force:true})\"",
-    "build": "npm run clean && tsc -b tsconfig.json --force",
+    "build": "npm run clean && tsc -b tsconfig.json --force && npm run copy-web && npm run build:runtime && npm run vendor-host",
+    "copy-web": "node -e \"const fs=require('node:fs');const from='../flow-studio-web/dist';if(!fs.existsSync(from+'/index.html')){console.error('flow-studio-web build not found: build @cybervinci/flow-studio-web first');process.exit(1)}fs.rmSync('lib/web',{recursive:true,force:true});fs.cpSync(from,'lib/web',{recursive:true})\"",
+    "build:runtime": "node scripts/build-runtime.mjs",
+    "vendor-host": "node -e \"const fs=require('node:fs');const from='../flow-studio-host/src-tauri/target/release/flow-host.exe';if(!fs.existsSync(from)){console.warn('flow-host.exe not found: build it with npm run build:host from the repository root; flow pack needs it');process.exit(0)}fs.mkdirSync('lib/host',{recursive:true});fs.copyFileSync(from,'lib/host/flow-host.exe')\"",
     "catalog:update": "node scripts/update-provider-catalog.mjs",
     "compile": "npm run build",
-    "test": "npm run build && node --check src/web/studio.js && node --test --test-concurrency=1 test/*.test.js",
+    "test": "npm run build && node --test --test-concurrency=1 test/*.test.js",
     "watch": "tsc -p tsconfig.json --watch --preserveWatchOutput"
   },
   "dependencies": {
-    "@cybervinci/flow-shared": "1.74.0",
+    "@clack/prompts": "1.9.0",
+    "@cybervinci/flow-shared": "1.75.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@resvg/resvg-wasm": "2.6.2",
     "chalk": "^4.1.2",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "reactflow": "11.11.4",
+    "cheerio": "1.2.0",
+    "dejavu-fonts-ttf": "2.37.3",
+    "echarts": "5.6.0",
+    "fast-xml-parser": "5.12.1",
+    "grammy": "1.48.0",
+    "jsonpath-plus": "11.3.0",
+    "nodemailer": "10.6.3",
+    "postject": "1.0.0-alpha.6",
+    "resedit": "3.1.1",
     "tslib": "^2.8.1",
     "yargs": "^17.7.2"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@types/nodemailer": "8.0.2",
+    "esbuild": "0.28.2",
     "typescript": "^5.9.3"
   },
   "files": [
     "lib",
-    "src",
     "scripts",
+    "templates",
+    "src/provider-catalog.snapshot.json.gz",
     "README.md"
   ]
 }

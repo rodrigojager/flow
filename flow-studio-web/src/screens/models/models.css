@@ -1,0 +1,83 @@
+/* Models, Vault and Connectors screens (slice W6). */
+
+.fs-mdl-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.fs-mdl-hint { margin: 0; color: var(--tx2); font-size: 12.5px; }
+.fs-mdl-sub { margin: 0; color: var(--tx2); font-size: 12px; }
+.fs-mdl-link { color: var(--blue); font-size: 12.5px; }
+.fs-mdl-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fs-mdl-search { max-width: 340px; flex: 1 1 200px; }
+.fs-mdl-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; align-items: center; }
+.fs-mdl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 14px; align-items: end; }
+.fs-mdl-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+
+.fs-mdl-notice { margin: 0; padding: 8px 10px; border-radius: var(--radius); border: 1px solid var(--line2); font-size: 12.5px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fs-mdl-notice--success { border-color: color-mix(in srgb, var(--green) 45%, transparent); color: var(--green); }
+.fs-mdl-notice--error { border-color: color-mix(in srgb, var(--rose) 45%, transparent); color: var(--rose); }
+.fs-mdl-notice--info { color: var(--tx); }
+
+.fs-mdl-tabs__list { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 14px; flex-wrap: wrap; }
+.fs-mdl-tabs__tab { padding: 8px 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--tx2); cursor: pointer; font-size: 13px; }
+.fs-mdl-tabs__tab[data-state='active'] { color: var(--tx); border-bottom-color: var(--blue); }
+.fs-mdl-tabs__tab:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.fs-mdl-tabs__panel { outline: none; }
+
+.fs-mdl-explorer { display: grid; grid-template-columns: minmax(200px, 260px) 1fr; gap: 14px; min-height: 320px; }
+.fs-mdl-plist { border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: auto; max-height: 560px; }
+.fs-mdl-plist ul { list-style: none; margin: 0; padding: 4px; }
+.fs-mdl-pitem { width: 100%; display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; gap: 2px 8px; text-align: left; padding: 7px 9px; border: 0; border-radius: var(--radius); background: transparent; color: var(--tx); cursor: pointer; }
+.fs-mdl-pitem:hover { background: var(--bg2); }
+.fs-mdl-pitem[aria-current='true'] { background: color-mix(in srgb, var(--blue) 14%, transparent); }
+.fs-mdl-pitem__name { font-weight: 600; font-size: 12.5px; }
+.fs-mdl-pitem__meta { grid-column: 1; font-size: 11.5px; color: var(--tx2); }
+.fs-mdl-dot { grid-column: 2; grid-row: 1 / span 2; align-self: center; width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--tx3); }
+.fs-mdl-dot--on { background: var(--green); border-color: var(--green); }
+
+.fs-mdl-models { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.fs-mdl-models__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fs-mdl-mgrid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.fs-mdl-mcard { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
+.fs-mdl-mcard__head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fs-mdl-mcard__head code { font-size: 11px; color: var(--tx2); overflow-wrap: anywhere; }
+.fs-mdl-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 0; }
+.fs-mdl-metrics dt { font-size: 10.5px; color: var(--tx2); }
+.fs-mdl-metrics dd { margin: 0; font-size: 12.5px; font-weight: 600; }
+.fs-mdl-caps { margin: 0; font-size: 11px; color: var(--tx2); }
+
+.fs-mdl-methods { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.fs-mdl-method { width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 10px; text-align: left; border: 1px solid var(--line2); border-radius: var(--radius); background: var(--bg2); color: var(--tx); cursor: pointer; }
+.fs-mdl-method span { font-size: 12px; color: var(--tx2); }
+.fs-mdl-method:hover { border-color: var(--blue); }
+
+.fs-mdl-tablewrap { overflow-x: auto; }
+.fs-mdl-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.fs-mdl-table th { text-align: left; font-weight: 500; color: var(--tx2); padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.fs-mdl-table td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.fs-mdl-rowacts { display: flex; gap: 4px; justify-content: flex-end; }
+
+.fs-mdl-presets { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fs-mdl-details summary { cursor: pointer; font-size: 12.5px; color: var(--tx2); margin-bottom: 8px; }
+.fs-mdl-details[open] { display: flex; flex-direction: column; gap: 10px; }
+
+.fs-mdl-fieldset { border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 12px 14px; margin: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.fs-mdl-fieldset legend { padding: 0 6px; }
+.fs-mdl-secretstate { align-self: end; padding-bottom: 6px; }
+
+.fs-mdl-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.fs-mdl-cards--grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.fs-mdl-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); min-width: 0; }
+.fs-mdl-card__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fs-mdl-tools ul { margin: 0; padding-left: 18px; font-size: 12px; }
+
+.fs-mdl-overlay { position: fixed; inset: 0; z-index: 60; background: rgb(0 0 0 / 0.5); }
+.fs-mdl-sheet { position: fixed; z-index: 61; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); display: flex; flex-direction: column; border: 1px solid var(--line2); border-radius: var(--radius-lg); background: var(--panel); color: var(--tx); box-shadow: 0 20px 60px rgb(0 0 0 / 0.45); }
+.fs-mdl-sheet--small { width: min(440px, calc(100vw - 24px)); }
+.fs-mdl-sheet__head { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.fs-mdl-sheet__title { margin: 0; font-size: 15px; font-weight: 650; }
+.fs-mdl-sheet__desc { margin: 10px 14px 0; color: var(--tx2); font-size: 12.5px; }
+.fs-mdl-sheet__body { padding: 12px 14px; overflow-y: auto; min-height: 0; }
+.fs-mdl-sheet__foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+
+@media (max-width: 760px) {
+    .fs-mdl-explorer { grid-template-columns: 1fr; }
+    .fs-mdl-plist { max-height: 220px; }
+}

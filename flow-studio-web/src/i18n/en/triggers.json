@@ -1,0 +1,169 @@
+{
+    "title": "Schedules",
+    "summary": "When each flow runs on its own: the schedule editor, the next runs as the background service computes them, the service itself and what it decided.",
+    "loading": "Loading…",
+    "loadFailed": "Could not load the schedules: {error}",
+    "flow": "Flow",
+    "noFlow": "Pick a flow first.",
+    "noFlows": "No flows in this workspace yet. Create one on the Flows screen.",
+    "canvas": "Flow preview with its trigger cards",
+    "pickOrAdd": "Pick a schedule on the left or add one.",
+    "pickFlow": "Pick a flow to see its schedules.",
+    "saved": "Saved the schedule \"{id}\".",
+    "removed": "Removed the schedule \"{id}\".",
+    "runStarted": "The background service started run {runId}.",
+    "runRequested": "The background service received the request.",
+    "daemonNeeded": "Run now needs the background service. Start it with: flow daemon install",
+    "list": {
+        "title": "Schedules of this flow",
+        "empty": "This flow has no schedule yet.",
+        "on": "On",
+        "off": "Off",
+        "next": "Next: {time}",
+        "add": "Add schedule"
+    },
+    "form": {
+        "newTitle": "New schedule",
+        "title": "Schedule {id}",
+        "unsaved": "Unsaved",
+        "enabled": "Enabled",
+        "id": "Id",
+        "idHelp": "Unique in this flow; the history and the CLI use it.",
+        "idRequired": "The schedule needs an id.",
+        "idTaken": "This flow already has a schedule \"{id}\".",
+        "tz": "Time zone",
+        "tzHelp": "IANA name, such as America/Sao_Paulo or UTC.",
+        "frequency": "Frequency",
+        "every": "Every",
+        "everyHelp": {
+            "minutes": "Minutes between runs (1 to 59).",
+            "hours": "Hours between runs (1 to 23).",
+            "days": "Days between runs (1 to 31)."
+        },
+        "window": "Only inside a time window",
+        "windowOff": "Runs at any time of the day.",
+        "from": "From",
+        "to": "Until (exclusive)",
+        "days": "Days",
+        "everyDay": "Every day.",
+        "cron": "Cron expression",
+        "cronHelp": "Five fields: minute, hour, day of month, month, day of week.",
+        "preset": "Input preset",
+        "presetHelp": "Needed when the flow's Entry has required fields without defaults.",
+        "noPreset": "No preset",
+        "mode": "Mode",
+        "overlap": "When the previous run is still going",
+        "catchUp": "After the computer was off or asleep",
+        "maxCost": "Budget per run (USD)",
+        "maxSteps": "Maximum steps per run",
+        "budgetHelp": "Optional; it cannot exceed the flow's own budget.",
+        "notifyOn": "Notify me on",
+        "remove": "Remove",
+        "runNow": "Run now",
+        "save": "Save schedule"
+    },
+    "frequency": {
+        "minutes": "Minutes",
+        "hours": "Hours",
+        "days": "Days",
+        "cron": "Cron"
+    },
+    "days": {
+        "0": "Sun",
+        "1": "Mon",
+        "2": "Tue",
+        "3": "Wed",
+        "4": "Thu",
+        "5": "Fri",
+        "6": "Sat"
+    },
+    "mode": {
+        "real": "Real",
+        "simulate": "Simulated"
+    },
+    "overlap": {
+        "skip": "Skip",
+        "queue": "Queue",
+        "cancel": "Cancel previous"
+    },
+    "overlapHelp": {
+        "skip": "The new time is skipped and recorded in the history.",
+        "queue": "One run waits for the current one to end.",
+        "cancel": "The previous run is cancelled and a new one starts."
+    },
+    "catchUp": {
+        "once": "Run once",
+        "ignore": "Ignore"
+    },
+    "catchUpHelp": {
+        "once": "Runs once for the latest missed time.",
+        "ignore": "Missed times are skipped."
+    },
+    "notifyOn": {
+        "failure": "Failure",
+        "needs-you": "Needs you"
+    },
+    "preview": {
+        "title": "Next runs",
+        "saveFirst": "Save the schedule to see its generated cron and next runs.",
+        "stale": "These are the saved schedule's times; save to update them.",
+        "invalid": "Disabled until the flow validates: {reason}",
+        "cron": "Generated cron",
+        "tz": "In {tz}",
+        "next": "Next three runs",
+        "none": "No upcoming run matches this schedule.",
+        "disabled": "This schedule is disabled."
+    },
+    "daemon": {
+        "title": "Background service",
+        "refresh": "Refresh",
+        "running": "Running (PID {pid})",
+        "stopped": "Not running",
+        "paused": "Schedules paused",
+        "active": "Schedules active",
+        "autostartOn": "Starts with Windows",
+        "autostartOff": "Does not start with Windows",
+        "since": "Running since",
+        "lastTick": "Last check",
+        "startHint": "Schedules run only while the service runs. Start it with:",
+        "autostartHint": "To start it with Windows, run:",
+        "unregistered": "The service does not schedule this workspace yet. Register it from the workspace folder with: flow daemon register .",
+        "pauseAll": "Pause all",
+        "resumeAll": "Resume all",
+        "pausedNotice": "All schedules are paused.",
+        "resumedNotice": "All schedules are active again.",
+        "log": "Service log",
+        "logEmpty": "The log is empty."
+    },
+    "history": {
+        "title": "Trigger history",
+        "empty": "No scheduled decision yet.",
+        "at": "When",
+        "trigger": "Schedule",
+        "decision": "Decision",
+        "scheduledFor": "Scheduled for",
+        "run": "Run",
+        "missed": "{count, plural, one {(# missed time)} other {(# missed times)}}",
+        "previousWaiting": "(the previous run was waiting for you)",
+        "previousRunning": "(the previous run was still running)",
+        "waited": "waited for you"
+    },
+    "decision": {
+        "ran": "Ran",
+        "caught-up": "Caught up",
+        "run-now": "Run now",
+        "skipped": "Skipped",
+        "queued": "Queued",
+        "missed": "Missed",
+        "cancelled-previous": "Cancelled previous",
+        "failed": "Failed",
+        "invalid": "Invalid"
+    },
+    "runStatus": {
+        "running": "running",
+        "completed": "completed",
+        "failed": "failed",
+        "cancelled": "cancelled",
+        "waiting": "waiting"
+    }
+}

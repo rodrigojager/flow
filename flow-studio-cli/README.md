@@ -1,6 +1,6 @@
 # @cybervinci/flow
 
-CLI, TUI, API local autenticada e editor React Flow do CyberVinci Flow Studio.
+CLI, TUI, API local autenticada e o Studio web (`flow serve`) do CyberVinci Flow.
 
 O executável público é apenas `flow`. Novos projetos usam `flow.graph.json`; um
 `flow-studio.graph.json` existente continua sendo reconhecido automaticamente.
@@ -143,6 +143,37 @@ e sessões quando instalados. Providers com autenticação ou protocolo especial
 (por exemplo, OAuth proprietário ou alguns serviços cloud) podem continuar usando
 esses adapters opcionais. `command`, MCP por comando e HTTP/worker autorizado
 continuam disponíveis para integrações próprias.
+
+## Schedules, dialogs, secrets, templates and packaging
+
+The commands below were added with schedules, dialogs and `flow pack`. Running a command without its arguments prints
+its usage; `flow` alone prints every command.
+
+- `flow templates [--json]` lists the shipped templates (news monitor, study notes from a PDF, review of local code
+  changes); `flow template <template-id> [file]` writes one as a graph in the current language. `flow template [name]
+  [file]` with any other name still writes the blank template.
+- `flow presets list [graph] [--json] | save <name> [graph] --input <json|@file> | delete <name> [graph]` keeps named
+  inputs for a graph's Entry, offered by the Studio's New run dialog and by schedule triggers (`inputPreset`).
+- `flow answer <runId> --action <id> [--set path=value ...] [--json @answer.json] [--workspace <folder>]` answers a
+  waiting dialog from a script. The first answer from any channel (Studio, packaged app, Telegram, terminal) wins.
+- `flow secrets set <name> [--value-env <variable>] | list [--json] | delete <name>` manages the Flow vault
+  (`secrets.vault.json` in the Flow config directory, encrypted). `set` reads the value from standard input; graphs and
+  settings refer to secrets by name only.
+- `flow daemon run | install [--autostart] | uninstall | status [--json] | pause | resume | register <path> | forget
+  <path> | log [--count <lines>]` controls the per-user background service that runs every schedule. `install
+  --autostart` adds it to the current user's Run key.
+- `flow schedule list [--json] | enable <graph> <trigger> | disable <graph> <trigger> | next <graph> <trigger> [--count
+  5] [--json]` shows and toggles a graph's triggers and their next runs.
+- `flow pack <graph.json> --name "<App name>" [--installer | --portable] [--runtime embedded|shared] [--icon <id|file.svg>]
+  [--autostart] [--context-menu .pdf,.txt] [--out ./dist] [--dry-run] [--json]` turns a flow into a Windows app.
+  Secrets are never packed: the app asks for them on first run.
+
+New HTTP routes of `flow serve` (same token and origin rules as the others): `/api/graphs`, `/api/presets`,
+`/api/schedule` (`/pause`, `/resume`, `/run-now`), `/api/runs/{id}/answer`, `/api/connectors`, `/api/settings/channels`,
+`/api/templates`, `/api/explain`, `/api/rules/compile`, `/api/pack` and `/api/secrets`.
+
+Workspace MCP servers live in `.flow-studio/mcp.json`; Data block collections in `.flow-studio/data/flow.sqlite`
+(Node.js 24 or later, built-in `node:sqlite`). Messages follow the system language, or `FLOW_LOCALE=en|pt-BR`.
 
 ## Host-owned production and visual review
 

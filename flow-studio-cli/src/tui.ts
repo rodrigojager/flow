@@ -4,7 +4,10 @@ import { emitKeypressEvents } from 'node:readline';
 import { createInterface } from 'node:readline/promises';
 import { spawn } from 'node:child_process';
 import {
+    BLOCK_HANDLERS,
     FLOW_STUDIO_DEFAULT_MODEL_PROFILES,
+    FLOW_STUDIO_NODE_TYPES,
+    t,
     createFlowStudioTemplate,
     validateFlowStudioGraph,
     type FlowStudioGraph,
@@ -16,39 +19,43 @@ import {
     type FlowStudioNodeType,
     type FlowStudioReasoningEffort
 } from '@cybervinci/flow-shared';
+import './messages/tui';
 
-const NODE_TYPES: FlowStudioNodeType[] = [
-    'input', 'context', 'agent', 'playbook', 'action', 'command', 'memory_write',
-    'router', 'fork', 'dynamic_parallel', 'tournament', 'join', 'gate', 'wait',
-    'subgraph', 'loop', 'transform', 'report', 'end'
+const NODE_TYPES: readonly FlowStudioNodeType[] = FLOW_STUDIO_NODE_TYPES;
+const nodeGroups = (): Array<{ label: string; types: FlowStudioNodeType[] }> => [
+    { label: t('tui.group.input'), types: ['input', 'context'] },
+    { label: t('tui.group.agents'), types: ['agent', 'playbook', 'action', 'command', 'memory_write', 'report'] },
+    { label: t('tui.group.decisions'), types: ['router', 'fork', 'dynamic_parallel', 'tournament', 'join', 'gate'] },
+    { label: t('tui.group.control'), types: ['wait', 'subgraph', 'loop', 'transform', 'end'] },
+    { label: t('blocks.paletteGroup'), types: BLOCK_HANDLERS.map(handler => handler.type) }
 ];
-const NODE_GROUPS: Array<{ label: string; types: FlowStudioNodeType[] }> = [
-    { label: 'Entrada e contexto', types: ['input', 'context'] },
-    { label: 'Agentes e execucao', types: ['agent', 'playbook', 'action', 'command', 'memory_write', 'report'] },
-    { label: 'Decisoes e paralelismo', types: ['router', 'fork', 'dynamic_parallel', 'tournament', 'join', 'gate'] },
-    { label: 'Controle e composicao', types: ['wait', 'subgraph', 'loop', 'transform', 'end'] }
-];
-const NODE_DESCRIPTIONS: Record<FlowStudioNodeType, string> = {
-    input: 'inicia e normaliza a requisicao',
-    context: 'carrega memoria, estado e arquivos com limites',
-    agent: 'executa um agente com provider e modelo proprios',
-    playbook: 'chama um playbook ou grafo reutilizavel',
-    action: 'usa uma ou mais ferramentas declaradas',
-    command: 'executa um programa sem shell, com permissao explicita',
-    memory_write: 'grava somente candidatos de memoria aprovados',
-    router: 'escolhe a proxima rota por condicao',
-    fork: 'abre branches estaticas em paralelo',
-    dynamic_parallel: 'aplica um worker a uma colecao limitada',
-    tournament: 'compara candidatos e seleciona vencedores',
-    join: 'sincroniza branches paralelas',
-    gate: 'exige decisao humana, de IA ou politica',
-    wait: 'aguarda tempo, data ou evento',
-    subgraph: 'executa outro GraphSpec',
-    loop: 'repete um trecho com limite obrigatorio',
-    transform: 'transforma o estado com expressao deterministica',
-    report: 'produz uma sintese final com IA',
-    end: 'encerra o fluxo'
+const NODE_DESCRIPTION_KEYS: Partial<Record<FlowStudioNodeType, string>> = {
+    input: 'tui.node.input',
+    context: 'tui.node.context',
+    agent: 'tui.node.agent',
+    playbook: 'tui.node.playbook',
+    action: 'tui.node.action',
+    command: 'tui.node.command',
+    memory_write: 'tui.node.memoryWrite',
+    router: 'tui.node.router',
+    fork: 'tui.node.fork',
+    dynamic_parallel: 'tui.node.dynamicParallel',
+    tournament: 'tui.node.tournament',
+    join: 'tui.node.join',
+    gate: 'tui.node.gate',
+    wait: 'tui.node.wait',
+    subgraph: 'tui.node.subgraph',
+    loop: 'tui.node.loop',
+    transform: 'tui.node.transform',
+    report: 'tui.node.report',
+    end: 'tui.node.end'
 };
+const nodeDescription = (type: FlowStudioNodeType): string => {
+    const key = NODE_DESCRIPTION_KEYS[type];
+    return key ? t(key) : t(`blocks.${type}.summary`);
+};
+/** One inspector line: the label padded to a fixed column, then the value. */
+const field = (label: string, value: string, width = 7): string => `${label.padEnd(width)} ${value}`;
 const MEMORY_SCOPES: FlowStudioMemoryScope[] = ['ide', 'workspace', 'project', 'workflow', 'run', 'agent'];
 const REASONING: FlowStudioReasoningEffort[] = ['none', 'low', 'medium', 'high', 'xhigh'];
 
@@ -80,7 +87,7 @@ export interface FlowStudioTuiHostOptions {
 
 export async function runFlowStudioTui(fileArg?: string, hostOptions: FlowStudioTuiHostOptions = {}): Promise<void> {
     if (!process.stdin.isTTY || !process.stdout.isTTY || !process.stdin.setRawMode) {
-        throw new Error('A TUI exige um terminal interativo. Use "flow serve <arquivo>" para abrir o editor visual.');
+        throw new Error(t('tui.error.interactiveRequired'));
     }
     const preferred = path.resolve('flow.graph.json');
     const legacy = path.resolve('flow-studio.graph.json');
@@ -93,7 +100,7 @@ export async function runFlowStudioTui(fileArg?: string, hostOptions: FlowStudio
 class FlowStudioTui {
     private selected = 0;
     private dirty = false;
-    private notice = 'Setas navegam. Pressione ? para ajuda.';
+    private notice = t('tui.notice.initial');
     private done?: () => void;
     private queue = Promise.resolve();
 
@@ -132,7 +139,7 @@ class FlowStudioTui {
         else if (key.name === 's') await this.save();
         else if (key.name === 'r') await this.runGraph();
         else if (key.name === 'o') await this.openVisual();
-        else if (text === '?') this.notice = '↑↓ selecionar · A adicionar · Enter/E editar · C conectar · M modelo · P providers · R executar · D remover · V validar · S salvar · O abrir visual · Q sair';
+        else if (text === '?') this.notice = t('tui.notice.help');
         this.render();
     }
 
@@ -146,10 +153,16 @@ class FlowStudioTui {
         const title = ` FLOW STUDIO · ${this.graph.name}${this.dirty ? ' *' : ''} `;
         const lines: string[] = [];
         lines.push(`\x1b[1;36m${title.padEnd(width, '─')}\x1b[0m`);
-        lines.push(two(`Fluxo  ${validation.valid ? '\x1b[32mVALIDO\x1b[0m' : `\x1b[31m${validation.errors.length} ERRO(S)\x1b[0m`}`, current ? `Bloco ${this.selected + 1}/${this.graph.nodes.length}` : 'Sem blocos', leftWidth, width));
+        const status = validation.valid
+            ? `\x1b[32m${t('tui.header.valid')}\x1b[0m`
+            : `\x1b[31m${t('tui.header.errors', { count: String(validation.errors.length) })}\x1b[0m`;
+        const position = current
+            ? t('tui.header.block', { index: String(this.selected + 1), total: String(this.graph.nodes.length) })
+            : t('tui.header.noBlocks');
+        lines.push(two(`${t('tui.header.flow')}  ${status}`, position, leftWidth, width));
         lines.push(two('────────────────────────────────────────', '────────────────────────────────────────', leftWidth, width));
         const visible = this.graph.nodes.slice(Math.max(0, this.selected - Math.floor((height - 10) / 2)), Math.max(0, this.selected - Math.floor((height - 10) / 2)) + height - 10);
-        const inspector = current ? this.describeNode(current, outgoing) : ['A para adicionar o primeiro bloco.'];
+        const inspector = current ? this.describeNode(current, outgoing) : [t('tui.inspector.empty')];
         for (let index = 0; index < Math.max(visible.length, inspector.length, height - 10); index += 1) {
             const node = visible[index];
             const absolute = node ? this.graph.nodes.indexOf(node) : -1;
@@ -160,60 +173,61 @@ class FlowStudioTui {
         }
         lines.push(`\x1b[2m${'─'.repeat(width)}\x1b[0m`);
         lines.push(clip(this.notice, width));
-        lines.push('\x1b[2m↑↓ navegar  A adicionar  Enter editar  C conectar  M modelo  P providers  R executar  V validar  S salvar  ? ajuda  Q sair\x1b[0m');
+        lines.push(`\x1b[2m${t('tui.footer')}\x1b[0m`);
         process.stdout.write(`\x1b[2J\x1b[H${lines.slice(0, height).join('\n')}`);
     }
 
     private describeNode(node: FlowStudioNode, outgoing: string[]): string[] {
+        const yesNo = (value: boolean | undefined): string => t(value ? 'tui.value.yes' : 'tui.value.no');
         const lines = [
             `\x1b[1m${node.label}\x1b[0m`,
-            `id      ${node.id}`,
-            `tipo    ${node.type}`,
-            `inicio  ${node.id === this.graph.start ? 'sim' : 'nao'}`,
-            `segue   ${node.next || outgoing.join(', ') || '—'}`
+            field('id', node.id),
+            field(t('tui.field.type'), node.type),
+            field(t('tui.field.start'), yesNo(node.id === this.graph.start)),
+            field(t('tui.field.next'), node.next || outgoing.join(', ') || '—')
         ];
         if (node.type === 'agent' || node.type === 'report') {
-            lines.push(`perfil  ${node.provider?.profileId || 'manual'}`);
-            lines.push(`modelo  ${node.provider?.providerId || '—'}/${node.provider?.modelId || '—'}`);
-            lines.push(`esforco ${node.provider?.reasoningEffort || 'medium'}`);
-            lines.push(`RAG     ${node.rag?.filePath || (node.rag?.markdown ? 'markdown inline' : '—')}`);
-            lines.push(`tools   ${node.tools?.length || 0}`);
+            lines.push(field(t('tui.field.profile'), node.provider?.profileId || 'manual'));
+            lines.push(field(t('tui.field.model'), `${node.provider?.providerId || '—'}/${node.provider?.modelId || '—'}`));
+            lines.push(field(t('tui.field.effort'), node.provider?.reasoningEffort || 'medium'));
+            lines.push(field('RAG', node.rag?.filePath || (node.rag?.markdown ? 'markdown inline' : '—')));
+            lines.push(field('tools', String(node.tools?.length || 0)));
         }
-        if (node.type === 'gate') lines.push(`gate    ${node.gate?.kind || 'human'}`);
-        if (node.type === 'join') lines.push(`join    ${node.join?.strategy || 'all'}`);
+        if (node.type === 'gate') lines.push(field('gate', node.gate?.kind || 'human'));
+        if (node.type === 'join') lines.push(field('join', node.join?.strategy || 'all'));
         if (node.type === 'context') {
-            lines.push(`fontes  ${[
-                node.context?.query ? 'busca' : '',
-                node.context?.statePaths?.length ? `${node.context.statePaths.length} estado` : '',
-                node.context?.filePaths?.length ? `${node.context.filePaths.length} arquivo(s)` : ''
-            ].filter(Boolean).join(' · ') || '—'}`);
-            lines.push(`escopos ${(node.context?.scopes || []).join(', ') || 'padrao'}`);
-            lines.push(`limites ${node.context?.maxItems || '—'} itens · ${node.context?.maxBytes || '—'} bytes`);
+            lines.push(field(t('tui.field.sources'), [
+                node.context?.query ? t('tui.value.search') : '',
+                node.context?.statePaths?.length ? t('tui.value.stateCount', { count: String(node.context.statePaths.length) }) : '',
+                node.context?.filePaths?.length ? t('tui.value.fileCount', { count: String(node.context.filePaths.length) }) : ''
+            ].filter(Boolean).join(' · ') || '—'));
+            lines.push(field(t('tui.field.scopes'), (node.context?.scopes || []).join(', ') || t('tui.value.default')));
+            lines.push(field(t('tui.field.limits'), t('tui.value.limits', { items: String(node.context?.maxItems || '—'), bytes: String(node.context?.maxBytes || '—') })));
         }
         if (node.type === 'command') {
-            lines.push(`programa ${node.command?.command || '—'}`);
-            lines.push(`efeito  ${node.command?.effect || 'command'}`);
-            lines.push(`timeout ${node.command?.timeoutMs || '—'} ms`);
+            lines.push(field(t('tui.field.program'), node.command?.command || '—'));
+            lines.push(field(t('tui.field.effect'), node.command?.effect || 'command'));
+            lines.push(field('timeout', `${node.command?.timeoutMs || '—'} ms`));
         }
         if (node.type === 'memory_write') {
-            lines.push(`origem  ${node.memoryWrite?.candidatesFrom || '—'}`);
-            lines.push(`escopo  ${node.memoryWrite?.scope || '—'} · approved-only`);
-            lines.push(`vazio   ${node.memoryWrite?.onEmpty || 'skip'}`);
+            lines.push(field(t('tui.field.origin'), node.memoryWrite?.candidatesFrom || '—'));
+            lines.push(field(t('tui.field.scope'), `${node.memoryWrite?.scope || '—'} · approved-only`));
+            lines.push(field(t('tui.field.empty'), node.memoryWrite?.onEmpty || 'skip'));
         }
         if (node.type === 'playbook') {
-            lines.push(`playbook ${node.playbook?.playbookId || '—'}`);
-            lines.push(`fonte    ${node.playbook?.graphRef || node.playbook?.graphId || (node.playbook?.inline ? 'inline' : 'host externo')}`);
-            lines.push(`isolado  ${node.playbook?.isolated ? 'sim' : 'nao'}`);
+            lines.push(field('playbook', node.playbook?.playbookId || '—', 8));
+            lines.push(field(t('tui.field.source'), node.playbook?.graphRef || node.playbook?.graphId || (node.playbook?.inline ? 'inline' : t('tui.value.externalHost')), 8));
+            lines.push(field(t('tui.field.isolated'), yesNo(node.playbook?.isolated), 8));
         }
         if (node.type === 'dynamic_parallel') {
-            lines.push(`itens   ${node.dynamicParallel?.itemsFrom || '—'}`);
-            lines.push(`worker  ${node.dynamicParallel?.worker?.type || '—'} · ${node.dynamicParallel?.concurrency || 1} simultaneo(s)`);
-            lines.push(`limite  ${node.dynamicParallel?.maxItems || '—'} itens`);
+            lines.push(field(t('tui.field.items'), node.dynamicParallel?.itemsFrom || '—'));
+            lines.push(field('worker', t('tui.value.concurrent', { type: node.dynamicParallel?.worker?.type || '—', count: String(node.dynamicParallel?.concurrency || 1) })));
+            lines.push(field(t('tui.field.limit'), t('tui.value.itemCount', { count: String(node.dynamicParallel?.maxItems || '—') })));
         }
         if (node.type === 'tournament') {
-            lines.push(`candid. ${node.tournament?.candidatesFrom || '—'}`);
-            lines.push(`formato ${node.tournament?.strategy || 'single_round'}`);
-            lines.push(`juiz    ${node.tournament?.judge?.type || '—'} · ${node.tournament?.maxComparisons || '—'} comparacoes`);
+            lines.push(field(t('tui.field.candidates'), node.tournament?.candidatesFrom || '—'));
+            lines.push(field(t('tui.field.format'), node.tournament?.strategy || 'single_round'));
+            lines.push(field(t('tui.field.judge'), t('tui.value.comparisons', { type: node.tournament?.judge?.type || '—', count: String(node.tournament?.maxComparisons || '—') })));
         }
         return lines;
     }
@@ -221,22 +235,23 @@ class FlowStudioTui {
     private async addNode(): Promise<void> {
         const type = await this.chooseNodeType();
         if (!type) return;
-        const id = sanitizeId(await this.ask('Id', `${type}-${this.graph.nodes.length + 1}`));
-        if (!id || this.graph.nodes.some(node => node.id === id)) throw new Error('Id vazio ou duplicado.');
-        const label = await this.ask('Nome', humanize(type));
+        const id = sanitizeId(await this.ask(t('tui.prompt.id'), `${type}-${this.graph.nodes.length + 1}`));
+        if (!id || this.graph.nodes.some(node => node.id === id)) throw new Error(t('tui.error.idInvalid'));
+        const label = await this.ask(t('tui.prompt.name'), humanize(type));
         const node = defaultNode(type, id, label, this.graph.nodes.length);
         this.graph.nodes.push(node);
         if (!this.graph.start) this.graph.start = id;
         this.selected = this.graph.nodes.length - 1;
-        this.changed(`Bloco ${label} adicionado.`);
+        this.changed(t('tui.notice.added', { label }));
     }
 
     private async chooseNodeType(): Promise<FlowStudioNodeType | undefined> {
-        const groupLabel = await this.choose('Categoria', NODE_GROUPS.map(group => group.label));
-        const group = NODE_GROUPS.find(candidate => candidate.label === groupLabel);
+        const groups = nodeGroups();
+        const groupLabel = await this.choose(t('tui.prompt.category'), groups.map(group => group.label));
+        const group = groups.find(candidate => candidate.label === groupLabel);
         if (!group) return undefined;
-        const options = group.types.map(type => `${type} · ${NODE_DESCRIPTIONS[type]}`);
-        const selection = await this.choose('Tipo de bloco', options);
+        const options = group.types.map(type => `${type} · ${nodeDescription(type)}`);
+        const selection = await this.choose(t('tui.prompt.blockType'), options);
         const type = selection?.split(' · ', 1)[0] as FlowStudioNodeType | undefined;
         return type && NODE_TYPES.includes(type) ? type : undefined;
     }
@@ -244,26 +259,28 @@ class FlowStudioTui {
     private async editNode(): Promise<void> {
         const node = this.graph.nodes[this.selected];
         if (!node) return;
-        node.label = await this.ask('Nome', node.label);
-        node.description = empty(await this.ask('Descricao', node.description || ''));
+        node.label = await this.ask(t('tui.prompt.name'), node.label);
+        node.description = empty(await this.ask(t('tui.prompt.description'), node.description || ''));
         if (node.type === 'agent' || node.type === 'report') await this.editAgentConfig(node);
         await this.editTypeConfig(node);
-        if (await this.confirm('Definir como inicio?', node.id === this.graph.start)) this.graph.start = node.id;
-        this.changed(`Bloco ${node.label} atualizado.`);
+        if (await this.confirm(t('tui.prompt.setStart'), node.id === this.graph.start)) this.graph.start = node.id;
+        this.changed(t('tui.notice.updated', { label: node.label }));
     }
 
     private async connectNode(): Promise<void> {
         const node = this.graph.nodes[this.selected];
         if (!node) return;
         const candidates = this.graph.nodes.filter(item => item.id !== node.id);
-        const target = await this.choose('Conectar a', candidates.map(item => `${item.id} · ${item.label}`));
+        const target = await this.choose(t('tui.connect.target'), candidates.map(item => `${item.id} · ${item.label}`));
         if (!target) return;
         const targetId = target.split(' · ', 1)[0];
-        const mode = await this.choose('Modo da conexao', ['Adicionar rota', 'Substituir rotas'], 'Adicionar rota');
+        const addRoute = t('tui.connect.add');
+        const replaceRoutes = t('tui.connect.replace');
+        const mode = await this.choose(t('tui.connect.mode'), [addRoute, replaceRoutes], addRoute);
         if (!mode) return;
-        const label = empty(await this.ask('Rotulo (opcional)', ''));
-        const guard = empty(await this.ask('Condicao/guard (opcional)', ''));
-        if (mode === 'Substituir rotas') this.graph.edges = this.graph.edges.filter(edge => edge.from !== node.id);
+        const label = empty(await this.ask(t('tui.connect.label'), ''));
+        const guard = empty(await this.ask(t('tui.connect.guard'), ''));
+        if (mode === replaceRoutes) this.graph.edges = this.graph.edges.filter(edge => edge.from !== node.id);
         if (!this.graph.edges.some(edge => edge.from === node.id && edge.to === targetId && edge.guard === guard)) {
             this.graph.edges.push({ id: `${node.id}->${targetId}-${this.graph.edges.length + 1}`, from: node.id, to: targetId, label, guard, priority: this.graph.edges.filter(edge => edge.from === node.id).length });
         }
@@ -281,14 +298,14 @@ class FlowStudioTui {
         };
         if (node.type === 'context') {
             const config = node.context || {};
-            const query = empty(await this.ask('Busca textual na memoria local (opcional)', config.query || ''));
-            const statePaths = splitComma(await this.ask('Caminhos de estado (separados por virgula)', (config.statePaths || []).join(', ')));
-            const filePaths = splitComma(await this.ask('Arquivos relativos ao workspace', (config.filePaths || []).join(', ')));
-            const tags = splitComma(await this.ask('Tags de memoria', (config.tags || []).join(', ')));
-            if (!query && !statePaths.length && !filePaths.length && !tags.length) throw new Error('Context precisa de busca, estado, arquivo ou tag.');
-            const scopes = parseMemoryScopes(await this.ask(`Escopos (${MEMORY_SCOPES.join(', ')})`, (config.scopes || ['workspace', 'project', 'run']).join(', ')));
+            const query = empty(await this.ask(t('tui.context.query'), config.query || ''));
+            const statePaths = splitComma(await this.ask(t('tui.context.statePaths'), (config.statePaths || []).join(', ')));
+            const filePaths = splitComma(await this.ask(t('tui.context.filePaths'), (config.filePaths || []).join(', ')));
+            const tags = splitComma(await this.ask(t('tui.context.tags'), (config.tags || []).join(', ')));
+            if (!query && !statePaths.length && !filePaths.length && !tags.length) throw new Error(t('tui.context.sourceRequired'));
+            const scopes = parseMemoryScopes(await this.ask(t('tui.context.scopes', { scopes: MEMORY_SCOPES.join(', ') }), (config.scopes || ['workspace', 'project', 'run']).join(', ')));
             const scopeId = scopes.includes('agent')
-                ? await this.ask('Id do agente para o escopo agent', config.scopeId || node.id)
+                ? await this.ask(t('tui.context.agentId'), config.scopeId || node.id)
                 : undefined;
             node.context = {
                 query,
@@ -297,89 +314,93 @@ class FlowStudioTui {
                 statePaths,
                 filePaths,
                 tags,
-                maxItems: positiveInteger(await this.ask('Maximo de itens', String(config.maxItems || 20)), 20),
-                maxBytes: Math.max(1024, positiveInteger(await this.ask('Maximo de bytes', String(config.maxBytes || 65_536)), 65_536)),
-                outputPath: empty(await this.ask('Destino no estado', config.outputPath || 'contextPack')),
-                required: await this.confirm('Falhar se o contexto nao estiver disponivel?', config.required || false)
+                maxItems: positiveInteger(await this.ask(t('tui.context.maxItems'), String(config.maxItems || 20)), 20),
+                maxBytes: Math.max(1024, positiveInteger(await this.ask(t('tui.context.maxBytes'), String(config.maxBytes || 65_536)), 65_536)),
+                outputPath: empty(await this.ask(t('tui.prompt.outputPath'), config.outputPath || 'contextPack')),
+                required: await this.confirm(t('tui.context.required'), config.required || false)
             };
         } else if (node.type === 'command') {
             const config = node.command || { command: 'node', effect: 'read' as const };
-            const command = await this.ask('Executavel (sem shell)', config.command || 'node');
-            const args = parseStringList(await this.ask('Argumentos (JSON array ou separados por virgula)', JSON.stringify(config.args || ['--version'])));
-            const effect = await this.choose('Tipo de efeito', ['none', 'read', 'write', 'command', 'network', 'message', 'deploy', 'custom'] as const, config.effect || 'read') || 'read';
+            const command = await this.ask(t('tui.command.executable'), config.command || 'node');
+            const args = parseStringList(await this.ask(t('tui.prompt.argsList'), JSON.stringify(config.args || ['--version'])));
+            const effect = await this.choose(t('tui.prompt.effect'), ['none', 'read', 'write', 'command', 'network', 'message', 'deploy', 'custom'] as const, config.effect || 'read') || 'read';
             const permission = `tool:${effect === 'none' ? 'read' : effect}`;
             const retries = effect === 'none' || effect === 'read'
-                ? nonNegativeInteger(await this.ask('Tentativas extras em falha', String(config.retries || 0)), 0)
+                ? nonNegativeInteger(await this.ask(t('tui.command.retries'), String(config.retries || 0)), 0)
                 : 0;
             const idempotencyKey = effect === 'none' || effect === 'read'
-                ? empty(await this.ask('Chave de idempotencia (opcional)', config.idempotencyKey || ''))
-                : await this.ask('Chave de idempotencia (obrigatoria)', config.idempotencyKey || `${node.id}:{{flow.request}}`);
+                ? empty(await this.ask(t('tui.prompt.idempotencyOptional'), config.idempotencyKey || ''))
+                : await this.ask(t('tui.prompt.idempotencyRequired'), config.idempotencyKey || `${node.id}:{{flow.request}}`);
             node.command = {
                 command,
                 args,
-                cwd: empty(await this.ask('Diretorio relativo ao workspace', config.cwd || '.')),
-                timeoutMs: positiveInteger(await this.ask('Timeout em ms', String(config.timeoutMs || 30_000)), 30_000),
+                cwd: empty(await this.ask(t('tui.command.cwd'), config.cwd || '.')),
+                timeoutMs: positiveInteger(await this.ask(t('tui.command.timeout'), String(config.timeoutMs || 30_000)), 30_000),
                 retries,
-                retryDelayMs: retries ? nonNegativeInteger(await this.ask('Espera entre tentativas em ms', String(config.retryDelayMs || 500)), 500) : undefined,
+                retryDelayMs: retries ? nonNegativeInteger(await this.ask(t('tui.command.retryDelay'), String(config.retryDelayMs || 500)), 500) : undefined,
                 effect,
                 idempotencyKey,
-                requiredPermissions: splitComma(await this.ask('Permissoes exigidas', (config.requiredPermissions || [permission]).join(', ')))
+                requiredPermissions: splitComma(await this.ask(t('tui.prompt.permissions'), (config.requiredPermissions || [permission]).join(', ')))
             };
             const allow = new Set([...(node.permissions?.allow || []), ...(node.command.requiredPermissions || [])]);
             node.permissions = { ...(node.permissions || {}), allow: [...allow], commandPatterns: [command] };
         } else if (node.type === 'memory_write') {
             const config = node.memoryWrite || { scope: 'project' as const, candidatesFrom: 'flow.memoryCandidates' };
-            const scope = await this.choose('Escopo de destino', MEMORY_SCOPES, config.scope) || config.scope;
+            const scope = await this.choose(t('tui.memory.scope'), MEMORY_SCOPES, config.scope) || config.scope;
             const scopeId = scope === 'agent'
-                ? await this.ask('Id do agente dono da memoria', config.scopeId || node.id)
+                ? await this.ask(t('tui.memory.agentId'), config.scopeId || node.id)
                 : undefined;
             node.memoryWrite = {
                 scope,
                 scopeId,
-                candidatesFrom: await this.ask('Caminho dos candidatos aprovaveis', config.candidatesFrom || 'flow.memoryCandidates'),
-                candidateIds: splitComma(await this.ask('Ids permitidos (vazio aceita todos os aprovados)', (config.candidateIds || []).join(', '))),
+                candidatesFrom: await this.ask(t('tui.memory.candidatesFrom'), config.candidatesFrom || 'flow.memoryCandidates'),
+                candidateIds: splitComma(await this.ask(t('tui.memory.candidateIds'), (config.candidateIds || []).join(', '))),
                 policy: 'approved-only',
-                onEmpty: await this.choose('Se nao houver aprovado', ['skip', 'fail'] as const, config.onEmpty || 'skip') || 'skip',
-                storeId: empty(await this.ask('Id do repositorio de memoria (opcional)', config.storeId || '')),
-                kind: await this.choose('Tipo padrao da memoria', ['fact', 'decision', 'preference', 'instruction', 'summary'] as const, config.kind || 'fact'),
-                outputPath: empty(await this.ask('Destino dos recibos no estado', config.outputPath || 'memoryWrites')),
-                idempotencyKey: empty(await this.ask('Prefixo de idempotencia (opcional)', config.idempotencyKey || `${node.id}:{{flow.request}}`))
+                onEmpty: await this.choose(t('tui.memory.onEmpty'), ['skip', 'fail'] as const, config.onEmpty || 'skip') || 'skip',
+                storeId: empty(await this.ask(t('tui.memory.storeId'), config.storeId || '')),
+                kind: await this.choose(t('tui.memory.kind'), ['fact', 'decision', 'preference', 'instruction', 'summary'] as const, config.kind || 'fact'),
+                outputPath: empty(await this.ask(t('tui.memory.outputPath'), config.outputPath || 'memoryWrites')),
+                idempotencyKey: empty(await this.ask(t('tui.memory.idempotencyPrefix'), config.idempotencyKey || `${node.id}:{{flow.request}}`))
             };
         } else if (node.type === 'playbook') {
             const config = node.playbook || { playbookId: 'meu-playbook' };
-            const sourceOptions = ['Host externo', 'GraphSpec por arquivo', 'Subgrafo pelo id', ...(config.inline ? ['Manter GraphSpec inline'] : [])];
-            const initialSource = config.inline ? 'Manter GraphSpec inline' : config.graphRef ? 'GraphSpec por arquivo' : config.graphId ? 'Subgrafo pelo id' : 'Host externo';
-            const source = await this.choose('Origem do playbook', sourceOptions, initialSource) || initialSource;
-            const graphRef = source === 'GraphSpec por arquivo' ? await this.ask('Arquivo GraphSpec', config.graphRef || 'playbook.graph.json') : undefined;
-            const graphId = source === 'Subgrafo pelo id' ? await this.ask('Id em graph.subgraphs', config.graphId || 'playbook') : undefined;
+            const hostSource = t('tui.playbook.sourceHost');
+            const fileSource = t('tui.playbook.sourceFile');
+            const subgraphSource = t('tui.playbook.sourceSubgraph');
+            const inlineSource = t('tui.playbook.sourceInline');
+            const sourceOptions = [hostSource, fileSource, subgraphSource, ...(config.inline ? [inlineSource] : [])];
+            const initialSource = config.inline ? inlineSource : config.graphRef ? fileSource : config.graphId ? subgraphSource : hostSource;
+            const source = await this.choose(t('tui.playbook.source'), sourceOptions, initialSource) || initialSource;
+            const graphRef = source === fileSource ? await this.ask(t('tui.playbook.graphFile'), config.graphRef || 'playbook.graph.json') : undefined;
+            const graphId = source === subgraphSource ? await this.ask(t('tui.playbook.graphId'), config.graphId || 'playbook') : undefined;
             node.playbook = {
-                playbookId: await this.ask('Id estavel do playbook', config.playbookId || 'meu-playbook'),
+                playbookId: await this.ask(t('tui.playbook.id'), config.playbookId || 'meu-playbook'),
                 graphId,
                 graphRef,
-                inline: source === 'Manter GraphSpec inline' ? config.inline : undefined,
-                input: parseKeyValuePairs(await this.ask('Entradas origem=destino', formatKeyValuePairs(config.input))),
-                parameters: parseJsonObject(await this.ask('Parametros JSON', JSON.stringify(config.parameters || {}))),
-                output: parseKeyValuePairs(await this.ask('Saidas origem=destino', formatKeyValuePairs(config.output))),
-                isolated: await this.confirm('Executar com estado isolado?', config.isolated || false),
-                idempotencyKey: source === 'Host externo'
-                    ? await this.ask('Chave de idempotencia (obrigatoria)', config.idempotencyKey || `${node.id}:{{flow.request}}`)
-                    : empty(await this.ask('Chave de idempotencia (opcional)', config.idempotencyKey || ''))
+                inline: source === inlineSource ? config.inline : undefined,
+                input: parseKeyValuePairs(await this.ask(t('tui.playbook.inputs'), formatKeyValuePairs(config.input))),
+                parameters: parseJsonObject(await this.ask(t('tui.playbook.parameters'), JSON.stringify(config.parameters || {}))),
+                output: parseKeyValuePairs(await this.ask(t('tui.playbook.outputs'), formatKeyValuePairs(config.output))),
+                isolated: await this.confirm(t('tui.playbook.isolated'), config.isolated || false),
+                idempotencyKey: source === hostSource
+                    ? await this.ask(t('tui.prompt.idempotencyRequired'), config.idempotencyKey || `${node.id}:{{flow.request}}`)
+                    : empty(await this.ask(t('tui.prompt.idempotencyOptional'), config.idempotencyKey || ''))
             };
         } else if (node.type === 'action') {
             const tool = node.tools?.[0] || { id: `${node.id}-tool`, name: 'Ferramenta', command: '', effect: 'read' as const };
-            tool.name = await this.ask('Nome da ferramenta', tool.name);
-            tool.command = await this.ask('Comando logico', tool.command);
-            tool.args = splitComma(await this.ask('Argumentos separados por virgula', (tool.args || []).join(', ')));
-            tool.effect = await this.choose('Tipo de efeito', ['none', 'read', 'write', 'command', 'network', 'message', 'deploy', 'custom'] as const, tool.effect || 'read') || tool.effect;
-            tool.idempotencyKey = empty(await this.ask('Chave de idempotencia', tool.idempotencyKey || `${node.id}:{{flow.request}}`));
+            tool.name = await this.ask(t('tui.action.toolName'), tool.name);
+            tool.command = await this.ask(t('tui.action.command'), tool.command);
+            tool.args = splitComma(await this.ask(t('tui.action.args'), (tool.args || []).join(', ')));
+            tool.effect = await this.choose(t('tui.prompt.effect'), ['none', 'read', 'write', 'command', 'network', 'message', 'deploy', 'custom'] as const, tool.effect || 'read') || tool.effect;
+            tool.idempotencyKey = empty(await this.ask(t('tui.action.idempotency'), tool.idempotencyKey || `${node.id}:{{flow.request}}`));
             tool.requiredPermissions = [`tool:${tool.effect === 'none' ? 'read' : tool.effect}`];
             node.tools = [tool, ...(node.tools || []).slice(1)];
         } else if (node.type === 'router' || node.type === 'transform') {
-            node.condition = await this.ask(node.type === 'router' ? 'Expressao booleana' : 'Expressao que retorna objeto', node.condition || '');
+            node.condition = await this.ask(node.type === 'router' ? t('tui.prompt.booleanExpression') : t('tui.transform.expression'), node.condition || '');
         } else if (node.type === 'fork') {
-            const branches = splitComma(await this.ask('Ids iniciais das branches', (node.fork?.branches || []).join(', ')));
-            const join = await chooseNode('Join de destino', node.fork?.join, candidate => candidate.type === 'join');
-            node.fork = { branches, join: join || node.fork?.join || '', maxConcurrency: Math.max(1, Number(await this.ask('Concorrencia maxima', String(node.fork?.maxConcurrency || 2))) || 1), continueOnError: await this.confirm('Continuar se uma branch falhar?', node.fork?.continueOnError || false) };
+            const branches = splitComma(await this.ask(t('tui.fork.branches'), (node.fork?.branches || []).join(', ')));
+            const join = await chooseNode(t('tui.fork.join'), node.fork?.join, candidate => candidate.type === 'join');
+            node.fork = { branches, join: join || node.fork?.join || '', maxConcurrency: Math.max(1, Number(await this.ask(t('tui.fork.concurrency'), String(node.fork?.maxConcurrency || 2))) || 1), continueOnError: await this.confirm(t('tui.fork.continueOnError'), node.fork?.continueOnError || false) };
         } else if (node.type === 'dynamic_parallel') {
             const config = node.dynamicParallel || {
                 itemsFrom: 'context.flow?.items || []',
@@ -391,19 +412,19 @@ class FlowStudioTui {
                 joinStrategy: 'collect' as const,
                 outputPath: 'parallel.results'
             };
-            const failurePolicy = await this.choose('Politica de falha', ['fail_fast', 'best_effort', 'threshold'] as const, config.failurePolicy || 'best_effort') || 'best_effort';
+            const failurePolicy = await this.choose(t('tui.parallel.failurePolicy'), ['fail_fast', 'best_effort', 'threshold'] as const, config.failurePolicy || 'best_effort') || 'best_effort';
             node.dynamicParallel = {
-                itemsFrom: await this.ask('Expressao que retorna a lista', config.itemsFrom),
-                itemVariable: await this.ask('Caminho da variavel de cada item', config.itemVariable || 'item'),
+                itemsFrom: await this.ask(t('tui.parallel.itemsFrom'), config.itemsFrom),
+                itemVariable: await this.ask(t('tui.parallel.itemVariable'), config.itemVariable || 'item'),
                 worker: await this.editEmbeddedNode(config.worker, 'worker'),
-                concurrency: positiveInteger(await this.ask('Maximo simultaneo', String(config.concurrency || 4)), 4),
-                maxItems: positiveInteger(await this.ask('Limite absoluto de itens', String(config.maxItems || 50)), 50),
+                concurrency: positiveInteger(await this.ask(t('tui.parallel.concurrency'), String(config.concurrency || 4)), 4),
+                maxItems: positiveInteger(await this.ask(t('tui.parallel.maxItems'), String(config.maxItems || 50)), 50),
                 failurePolicy,
                 failureThreshold: failurePolicy === 'threshold'
-                    ? nonNegativeNumber(await this.ask('Limite de falhas (0-1 = proporcao; >=1 = quantidade)', String(config.failureThreshold ?? 0.2)), 0.2)
+                    ? nonNegativeNumber(await this.ask(t('tui.parallel.failureThreshold'), String(config.failureThreshold ?? 0.2)), 0.2)
                     : undefined,
-                joinStrategy: await this.choose('Como reunir resultados', ['collect', 'best_effort', 'require_all'] as const, config.joinStrategy || 'collect') || 'collect',
-                outputPath: await this.ask('Destino no estado', config.outputPath || 'parallel.results')
+                joinStrategy: await this.choose(t('tui.parallel.joinStrategy'), ['collect', 'best_effort', 'require_all'] as const, config.joinStrategy || 'collect') || 'collect',
+                outputPath: await this.ask(t('tui.prompt.outputPath'), config.outputPath || 'parallel.results')
             };
         } else if (node.type === 'tournament') {
             const config = node.tournament || {
@@ -417,38 +438,38 @@ class FlowStudioTui {
                 maxTieRounds: 2,
                 outputPath: 'tournament.result'
             };
-            const strategy = await this.choose('Formato do torneio', ['single_round', 'bracket', 'round_robin'] as const, config.strategy || 'single_round') || 'single_round';
-            const tieBreaker = await this.choose('Desempate', ['judge_again', 'score_total', 'first_candidate'] as const, config.tieBreaker || 'judge_again') || 'judge_again';
+            const strategy = await this.choose(t('tui.tournament.strategy'), ['single_round', 'bracket', 'round_robin'] as const, config.strategy || 'single_round') || 'single_round';
+            const tieBreaker = await this.choose(t('tui.tournament.tieBreaker'), ['judge_again', 'score_total', 'first_candidate'] as const, config.tieBreaker || 'judge_again') || 'judge_again';
             node.tournament = {
-                candidatesFrom: await this.ask('Expressao que retorna os candidatos', config.candidatesFrom),
+                candidatesFrom: await this.ask(t('tui.tournament.candidatesFrom'), config.candidatesFrom),
                 judge: await this.editEmbeddedNode(config.judge, 'judge'),
                 strategy,
-                criteria: splitComma(await this.ask('Criterios objetivos', (config.criteria || []).join(', '))),
-                winnerCount: positiveInteger(await this.ask('Quantidade de vencedores', String(config.winnerCount || 1)), 1),
-                maxComparisons: positiveInteger(await this.ask('Limite absoluto de comparacoes', String(config.maxComparisons || 16)), 16),
+                criteria: splitComma(await this.ask(t('tui.tournament.criteria'), (config.criteria || []).join(', '))),
+                winnerCount: positiveInteger(await this.ask(t('tui.tournament.winnerCount'), String(config.winnerCount || 1)), 1),
+                maxComparisons: positiveInteger(await this.ask(t('tui.tournament.maxComparisons'), String(config.maxComparisons || 16)), 16),
                 tieBreaker,
                 maxTieRounds: tieBreaker === 'judge_again'
-                    ? positiveInteger(await this.ask('Maximo de rodadas de desempate', String(config.maxTieRounds || 2)), 2)
+                    ? positiveInteger(await this.ask(t('tui.tournament.maxTieRounds'), String(config.maxTieRounds || 2)), 2)
                     : undefined,
-                outputPath: await this.ask('Destino no estado', config.outputPath || 'tournament.result')
+                outputPath: await this.ask(t('tui.prompt.outputPath'), config.outputPath || 'tournament.result')
             };
         } else if (node.type === 'join') {
-            const strategy = await this.choose('Estrategia', ['all', 'any', 'quorum', 'majority'] as const, node.join?.strategy || 'all') || 'all';
-            node.join = { strategy, quorum: strategy === 'quorum' ? Math.max(1, Number(await this.ask('Quorum', String(node.join?.quorum || 1))) || 1) : undefined, cancelRemaining: await this.confirm('Cancelar branches restantes?', node.join?.cancelRemaining || false) };
+            const strategy = await this.choose(t('tui.join.strategy'), ['all', 'any', 'quorum', 'majority'] as const, node.join?.strategy || 'all') || 'all';
+            node.join = { strategy, quorum: strategy === 'quorum' ? Math.max(1, Number(await this.ask(t('tui.join.quorum'), String(node.join?.quorum || 1))) || 1) : undefined, cancelRemaining: await this.confirm(t('tui.join.cancelRemaining'), node.join?.cancelRemaining || false) };
         } else if (node.type === 'gate') {
             node.gate = await this.editGateConfig(node.gate || { kind: 'human' }, 0);
         } else if (node.type === 'wait') {
-            const kind = await this.choose('Tipo de espera', ['duration', 'until', 'event'] as const, node.wait?.kind || 'event') || 'event';
+            const kind = await this.choose(t('tui.wait.kind'), ['duration', 'until', 'event'] as const, node.wait?.kind || 'event') || 'event';
             node.wait = kind === 'duration'
-                ? { kind, durationMs: Math.max(1, Number(await this.ask('Duracao em ms', String(node.wait?.durationMs || 1000))) || 1) }
+                ? { kind, durationMs: Math.max(1, Number(await this.ask(t('tui.wait.duration'), String(node.wait?.durationMs || 1000))) || 1) }
                 : kind === 'until'
-                    ? { kind, until: await this.ask('Data/hora ISO', node.wait?.until || new Date().toISOString()) }
-                    : { kind, eventName: await this.ask('Nome do evento', node.wait?.eventName || 'continue'), correlationKey: empty(await this.ask('Chave de correlacao', node.wait?.correlationKey || '')), timeoutMs: numberOrUndefined(await this.ask('Timeout ms (opcional)', String(node.wait?.timeoutMs || ''))), onTimeout: await this.choose('Ao expirar', ['continue', 'fail'] as const, node.wait?.onTimeout || 'fail') || 'fail' };
+                    ? { kind, until: await this.ask(t('tui.wait.until'), node.wait?.until || new Date().toISOString()) }
+                    : { kind, eventName: await this.ask(t('tui.wait.eventName'), node.wait?.eventName || 'continue'), correlationKey: empty(await this.ask(t('tui.wait.correlationKey'), node.wait?.correlationKey || '')), timeoutMs: numberOrUndefined(await this.ask(t('tui.wait.timeout'), String(node.wait?.timeoutMs || ''))), onTimeout: await this.choose(t('tui.wait.onTimeout'), ['continue', 'fail'] as const, node.wait?.onTimeout || 'fail') || 'fail' };
         } else if (node.type === 'subgraph') {
-            node.subgraph = { ...(node.subgraph || {}), graphId: empty(await this.ask('Id embutido (opcional)', node.subgraph?.graphId || '')), graphRef: empty(await this.ask('Arquivo GraphSpec (opcional)', node.subgraph?.graphRef || '')), isolated: await this.confirm('Estado isolado?', node.subgraph?.isolated || false) };
+            node.subgraph = { ...(node.subgraph || {}), graphId: empty(await this.ask(t('tui.subgraph.graphId'), node.subgraph?.graphId || '')), graphRef: empty(await this.ask(t('tui.subgraph.graphRef'), node.subgraph?.graphRef || '')), isolated: await this.confirm(t('tui.subgraph.isolated'), node.subgraph?.isolated || false) };
         } else if (node.type === 'loop') {
-            const bodyStart = await chooseNode('Inicio do corpo', node.loop?.bodyStart);
-            node.loop = { bodyStart: bodyStart || node.loop?.bodyStart || '', condition: await this.ask('Enquanto', node.loop?.condition || 'false'), maxIterations: Math.max(1, Number(await this.ask('Maximo de iteracoes', String(node.loop?.maxIterations || 3))) || 1), breakWhen: empty(await this.ask('Parar quando (opcional)', node.loop?.breakWhen || '')) };
+            const bodyStart = await chooseNode(t('tui.loop.bodyStart'), node.loop?.bodyStart);
+            node.loop = { bodyStart: bodyStart || node.loop?.bodyStart || '', condition: await this.ask(t('tui.loop.condition'), node.loop?.condition || 'false'), maxIterations: Math.max(1, Number(await this.ask(t('tui.loop.maxIterations'), String(node.loop?.maxIterations || 3))) || 1), breakWhen: empty(await this.ask(t('tui.loop.breakWhen'), node.loop?.breakWhen || '')) };
         }
     }
 
@@ -457,36 +478,36 @@ class FlowStudioTui {
             ? ['human', 'deterministic', 'ai', 'policy']
             : ['human', 'deterministic', 'ai', 'policy', 'composite'];
         const initial: FlowStudioGateKind = kinds.includes(current.kind) ? current.kind : 'human';
-        const kind = await this.choose(depth ? `Tipo do criterio ${depth}` : 'Tipo de gate', kinds, initial) || initial;
+        const kind = await this.choose(depth ? t('tui.gate.criterionKind', { depth: String(depth) }) : t('tui.gate.kind'), kinds, initial) || initial;
         const gate: FlowStudioGateConfig = {
             kind,
-            prompt: empty(await this.ask(depth ? 'Instrucao do criterio' : 'Pergunta/instrucao', current.prompt || '')),
-            requireEvidence: await this.confirm('Exigir evidencia para aprovar?', current.requireEvidence || false),
+            prompt: empty(await this.ask(depth ? t('tui.gate.criterionInstruction') : t('tui.gate.prompt'), current.prompt || '')),
+            requireEvidence: await this.confirm(t('tui.gate.requireEvidence'), current.requireEvidence || false),
             timeoutMs: current.timeoutMs,
             onTimeout: current.onTimeout
         };
-        if (kind === 'deterministic') gate.expression = await this.ask('Expressao booleana', current.expression || 'true');
+        if (kind === 'deterministic') gate.expression = await this.ask(t('tui.prompt.booleanExpression'), current.expression || 'true');
         if (kind === 'policy') {
             gate.rules = [{
                 id: current.rules?.[0]?.id || `policy-${depth + 1}`,
-                expression: await this.ask('Regra bloqueadora', current.rules?.[0]?.expression || 'true'),
+                expression: await this.ask(t('tui.gate.blockingRule'), current.rules?.[0]?.expression || 'true'),
                 severity: 'blocker',
-                message: await this.ask('Mensagem da politica', current.rules?.[0]?.message || 'Politica nao atendida')
+                message: await this.ask(t('tui.gate.policyMessage'), current.rules?.[0]?.message || 'Politica nao atendida')
             }];
         }
         if (kind === 'ai') {
-            const profile = await this.choose('Perfil revisor', this.profiles().map(item => item.id), current.reviewer?.profileId);
+            const profile = await this.choose(t('tui.gate.reviewerProfile'), this.profiles().map(item => item.id), current.reviewer?.profileId);
             const selected = this.profiles().find(item => item.id === profile);
             gate.reviewer = selected
                 ? { providerId: selected.providerId, modelId: selected.modelId, profileId: selected.id, runnerId: selected.runnerId, reasoningEffort: selected.reasonDefault || 'high' }
                 : current.reviewer;
         }
         if (kind === 'composite') {
-            gate.combine = await this.choose('Como combinar os criterios', ['all', 'any', 'majority'] as const, current.combine || 'all') || 'all';
-            const childCount = Math.min(8, positiveInteger(await this.ask('Quantidade de criterios (1-8)', String(current.children?.length || 2)), current.children?.length || 2));
+            gate.combine = await this.choose(t('tui.gate.combine'), ['all', 'any', 'majority'] as const, current.combine || 'all') || 'all';
+            const childCount = Math.min(8, positiveInteger(await this.ask(t('tui.gate.criteriaCount'), String(current.children?.length || 2)), current.children?.length || 2));
             gate.children = [];
             for (let index = 0; index < childCount; index += 1) {
-                process.stdout.write(`\nCriterio ${index + 1} de ${childCount}\n`);
+                process.stdout.write(`\n${t('tui.gate.criterionHeader', { index: String(index + 1), count: String(childCount) })}\n`);
                 gate.children.push(await this.editGateConfig(current.children?.[index] || { kind: 'deterministic', expression: 'true' }, depth + 1));
             }
         }
@@ -497,13 +518,13 @@ class FlowStudioTui {
         const allowed: FlowStudioNodeType[] = role === 'judge'
             ? ['agent', 'report', 'transform']
             : ['agent', 'report', 'action', 'command', 'context', 'memory_write', 'playbook', 'subgraph', 'transform'];
-        const options = allowed.map(type => `${type} · ${NODE_DESCRIPTIONS[type]}`);
+        const options = allowed.map(type => `${type} · ${nodeDescription(type)}`);
         const initial = options.find(option => option.startsWith(`${current.type} · `));
-        const selection = await this.choose(role === 'judge' ? 'Tipo do juiz embutido' : 'Tipo do worker embutido', options, initial) || initial || options[0];
+        const selection = await this.choose(role === 'judge' ? t('tui.embedded.judgeType') : t('tui.embedded.workerType'), options, initial) || initial || options[0];
         const type = selection.split(' · ', 1)[0] as FlowStudioNodeType;
         const embedded = current.type === type ? current : embeddedDefault(type, `${current.id || role}-${type}`, role === 'judge' ? 'Juiz' : 'Worker');
-        embedded.label = await this.ask(role === 'judge' ? 'Nome do juiz' : 'Nome do worker', embedded.label);
-        embedded.description = empty(await this.ask('Descricao do bloco embutido', embedded.description || ''));
+        embedded.label = await this.ask(role === 'judge' ? t('tui.embedded.judgeName') : t('tui.embedded.workerName'), embedded.label);
+        embedded.description = empty(await this.ask(t('tui.embedded.description'), embedded.description || ''));
         if (embedded.type === 'agent' || embedded.type === 'report') await this.editAgentConfig(embedded, role);
         await this.editTypeConfig(embedded);
         delete embedded.next;
@@ -517,9 +538,9 @@ class FlowStudioTui {
             : role === 'worker'
                 ? 'Processe {{item}} e devolva um resultado estruturado.'
                 : '';
-        node.prompt = await this.ask(role === 'judge' ? 'Instrucao do juiz' : 'Prompt', node.prompt || defaultPrompt);
-        node.rag = { ...(node.rag || {}), filePath: empty(await this.ask('Arquivo RAG Markdown', node.rag?.filePath || '')) };
-        if (await this.confirm('Escolher provider/modelo para este agente?', Boolean(node.provider?.profileId || node.provider?.modelId))) {
+        node.prompt = await this.ask(role === 'judge' ? t('tui.agent.judgeInstruction') : t('tui.agent.prompt'), node.prompt || defaultPrompt);
+        node.rag = { ...(node.rag || {}), filePath: empty(await this.ask(t('tui.agent.ragFile'), node.rag?.filePath || '')) };
+        if (await this.confirm(t('tui.agent.chooseModel'), Boolean(node.provider?.profileId || node.provider?.modelId))) {
             await this.assignModel(node);
         }
         if (role === 'worker' && node.type === 'agent') await this.editEmbeddedWorkerTools(node);
@@ -528,25 +549,26 @@ class FlowStudioTui {
 
     private async editEmbeddedWorkerTools(node: FlowStudioNode): Promise<void> {
         const current = node.tools || [];
-        const count = Math.min(16, nonNegativeInteger(await this.ask('Quantidade de ferramentas do worker (0-16)', String(current.length)), current.length));
+        const count = Math.min(16, nonNegativeInteger(await this.ask(t('tui.tools.count'), String(current.length)), current.length));
         const tools: NonNullable<FlowStudioNode['tools']> = [];
         for (let index = 0; index < count; index += 1) {
             const previous = current[index] || { id: `${node.id}-tool-${index + 1}`, name: `Ferramenta ${index + 1}`, command: '', effect: 'read' as const };
-            const id = sanitizeId(await this.ask(`Ferramenta ${index + 1} · id`, previous.id));
-            const name = await this.ask(`Ferramenta ${index + 1} · nome`, previous.name || id);
-            const command = await this.ask(`Ferramenta ${index + 1} · comando logico`, previous.command || id);
-            const effect = await this.choose('Tipo de efeito', ['none', 'read', 'write', 'command', 'network', 'message', 'deploy', 'custom'] as const, previous.effect || 'read') || 'read';
+            const position = String(index + 1);
+            const id = sanitizeId(await this.ask(t('tui.tools.id', { index: position }), previous.id));
+            const name = await this.ask(t('tui.tools.name', { index: position }), previous.name || id);
+            const command = await this.ask(t('tui.tools.command', { index: position }), previous.command || id);
+            const effect = await this.choose(t('tui.prompt.effect'), ['none', 'read', 'write', 'command', 'network', 'message', 'deploy', 'custom'] as const, previous.effect || 'read') || 'read';
             const mutating = effect !== 'none' && effect !== 'read';
             tools.push({
                 id,
                 name,
                 command,
-                args: parseStringList(await this.ask('Argumentos (JSON array ou separados por virgula)', JSON.stringify(previous.args || []))),
+                args: parseStringList(await this.ask(t('tui.prompt.argsList'), JSON.stringify(previous.args || []))),
                 effect,
                 idempotencyKey: mutating
-                    ? await this.ask('Chave de idempotencia (obrigatoria)', previous.idempotencyKey || `${node.id}:${id}:{{flow.request}}`)
-                    : empty(await this.ask('Chave de idempotencia (opcional)', previous.idempotencyKey || '')),
-                requiredPermissions: splitComma(await this.ask('Permissoes exigidas', (previous.requiredPermissions || [`tool:${effect === 'none' ? 'read' : effect}`]).join(', ')))
+                    ? await this.ask(t('tui.prompt.idempotencyRequired'), previous.idempotencyKey || `${node.id}:${id}:{{flow.request}}`)
+                    : empty(await this.ask(t('tui.prompt.idempotencyOptional'), previous.idempotencyKey || '')),
+                requiredPermissions: splitComma(await this.ask(t('tui.prompt.permissions'), (previous.requiredPermissions || [`tool:${effect === 'none' ? 'read' : effect}`]).join(', ')))
             });
         }
         node.tools = tools;
@@ -554,70 +576,72 @@ class FlowStudioTui {
 
     private async deleteNode(): Promise<void> {
         const node = this.graph.nodes[this.selected];
-        if (!node || !await this.confirm(`Remover ${node.label}?`, false)) return;
+        if (!node || !await this.confirm(t('tui.delete.confirm', { label: node.label }), false)) return;
         this.graph.nodes = this.graph.nodes.filter(item => item.id !== node.id);
         this.graph.edges = this.graph.edges.filter(edge => edge.from !== node.id && edge.to !== node.id);
         for (const item of this.graph.nodes) if (item.next === node.id) item.next = undefined;
         if (this.graph.start === node.id) this.graph.start = this.graph.nodes[0]?.id || '';
         this.selected = Math.min(this.selected, Math.max(0, this.graph.nodes.length - 1));
-        this.changed(`Bloco ${node.label} removido.`);
+        this.changed(t('tui.notice.removed', { label: node.label }));
     }
 
     private async chooseModel(): Promise<void> {
         const node = this.graph.nodes[this.selected];
-        if (!node || (node.type !== 'agent' && node.type !== 'report')) throw new Error('Selecione um Agente ou Relatorio.');
+        if (!node || (node.type !== 'agent' && node.type !== 'report')) throw new Error(t('tui.error.selectAgent'));
         await this.assignModel(node);
-        this.changed(`${node.label} usa ${node.provider?.providerId}/${node.provider?.modelId || 'modelo padrao'}.`);
+        this.changed(t('tui.model.assigned', { label: node.label, provider: String(node.provider?.providerId), model: node.provider?.modelId || t('tui.model.default') }));
     }
 
     private async assignModel(node: FlowStudioNode): Promise<void> {
         const profiles = this.profiles();
-        const selected = await this.choose('Assinatura de modelo', profiles.map(profile => `${profile.id} · ${profile.name} · ${profile.providerId}/${profile.modelId}`));
+        const selected = await this.choose(t('tui.model.signature'), profiles.map(profile => `${profile.id} · ${profile.name} · ${profile.providerId}/${profile.modelId}`));
         if (!selected) return;
         const profile = profiles.find(item => item.id === selected.split(' · ', 1)[0]);
         if (!profile) return;
-        const effort = await this.choose('Reasoning effort', REASONING, profile.reasonDefault || 'medium');
+        const effort = await this.choose(t('tui.model.effort'), REASONING, profile.reasonDefault || 'medium');
         node.provider = { providerId: profile.providerId, modelId: profile.modelId, profileId: profile.id, reasoningEffort: effort || profile.reasonDefault || 'medium' };
     }
 
     private async manageProfiles(): Promise<void> {
-        const action = await this.choose('Providers e modelos', ['Adicionar assinatura', 'Listar assinaturas']);
-        if (action === 'Listar assinaturas') {
+        const addSignature = t('tui.profiles.add');
+        const listSignatures = t('tui.profiles.list');
+        const action = await this.choose(t('tui.profiles.title'), [addSignature, listSignatures]);
+        if (action === listSignatures) {
             this.notice = this.profiles().map(item => `${item.id}=${item.providerId}/${item.modelId}`).join(' · ');
             return;
         }
-        if (action !== 'Adicionar assinatura') return;
-        const id = sanitizeId(await this.ask('Id da assinatura', 'meu-modelo'));
-        const providerId = await this.ask('Provider', 'opencode');
-        const modelId = await this.ask('Modelo', '');
-        if (!id || !providerId || !modelId) throw new Error('Id, provider e modelo sao obrigatorios.');
+        if (action !== addSignature) return;
+        const id = sanitizeId(await this.ask(t('tui.profiles.id'), 'meu-modelo'));
+        const providerId = await this.ask(t('tui.profiles.provider'), 'opencode');
+        const modelId = await this.ask(t('tui.profiles.model'), '');
+        if (!id || !providerId || !modelId) throw new Error(t('tui.profiles.required'));
         const profile: FlowStudioModelProfile = {
             id,
-            name: await this.ask('Nome amigavel', id),
+            name: await this.ask(t('tui.profiles.name'), id),
             providerId,
             modelId,
-            reasonDefault: await this.choose('Reasoning padrao', REASONING, 'medium') || 'medium',
-            command: empty(await this.ask('Comando do runner (opcional)', ''))
+            reasonDefault: await this.choose(t('tui.profiles.reasoning'), REASONING, 'medium') || 'medium',
+            command: empty(await this.ask(t('tui.profiles.command'), ''))
         };
         this.graph.modelProfiles = [...(this.graph.modelProfiles || []).filter(item => item.id !== id), profile];
-        this.changed(`Assinatura ${profile.name} salva.`);
+        this.changed(t('tui.profiles.saved', { name: profile.name }));
     }
 
     private validate(): void {
         const result = validateFlowStudioGraph(this.graph);
-        this.notice = result.valid ? `Valido · ${result.warnings.length} aviso(s).` : result.errors.slice(0, 3).map(item => item.message).join(' · ');
+        this.notice = result.valid ? t('tui.validate.ok', { count: String(result.warnings.length) }) : result.errors.slice(0, 3).map(item => item.message).join(' · ');
     }
 
     private async save(): Promise<void> {
         const validation = validateFlowStudioGraph(this.graph);
-        if (!validation.valid && !await this.confirm(`Ha ${validation.errors.length} erro(s). Salvar mesmo assim?`, false)) return;
+        if (!validation.valid && !await this.confirm(t('tui.save.confirmErrors', { count: String(validation.errors.length) }), false)) return;
         await atomicWrite(this.file, this.graph);
         this.dirty = false;
-        this.notice = `Salvo em ${this.file}`;
+        this.notice = t('tui.save.done', { file: this.file });
     }
 
     private async runGraph(): Promise<void> {
-        if (this.dirty && !await this.confirm('Salvar antes de executar?', true)) return;
+        if (this.dirty && !await this.confirm(t('tui.run.saveFirst'), true)) return;
         if (this.dirty) await this.save();
         process.stdin.setRawMode?.(false);
         process.stdout.write('\x1b[2J\x1b[H');
@@ -632,12 +656,12 @@ class FlowStudioTui {
         });
         process.stdin.setRawMode?.(true);
         process.stdin.resume();
-        this.notice = code === 0 ? 'Execucao concluida.' : `Execucao terminou com codigo ${code}.`;
+        this.notice = code === 0 ? t('tui.run.done') : t('tui.run.exitCode', { code: String(code) });
     }
 
     private async openVisual(): Promise<void> {
-        if (this.dirty && await this.confirm('Salvar antes de abrir o Studio Web?', true)) await this.save();
-        const port = Math.max(1, Number(await this.ask('Porta local', String(this.hostOptions.port || 4200))) || 4200);
+        if (this.dirty && await this.confirm(t('tui.visual.saveFirst'), true)) await this.save();
+        const port = Math.max(1, Number(await this.ask(t('tui.visual.port'), String(this.hostOptions.port || 4200))) || 4200);
         const cliEntry = process.argv[1];
         const executable = cliEntry && cliEntry.endsWith('.js') ? process.execPath : process.argv0;
         const args = cliEntry && cliEntry.endsWith('.js')
@@ -646,10 +670,10 @@ class FlowStudioTui {
         args.push(...hostCliArgs(this.hostOptions, 'serve'));
         const child = spawn(executable, args, { cwd: path.dirname(this.file), shell: false, detached: true, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
         const studioUrl = await new Promise<string>((resolve, reject) => {
-            const timeout = setTimeout(() => reject(new Error('O Studio Web nao iniciou em 15 segundos.')), 15_000);
+            const timeout = setTimeout(() => reject(new Error(t('tui.visual.timeout'))), 15_000);
             let output = '';
             child.once('error', error => { clearTimeout(timeout); reject(error); });
-            child.once('exit', code => { if (code) { clearTimeout(timeout); reject(new Error(`Studio Web encerrou com codigo ${code}.`)); } });
+            child.once('exit', code => { if (code) { clearTimeout(timeout); reject(new Error(t('tui.visual.exited', { code: String(code) }))); } });
             child.stdout?.on('data', chunk => {
                 output += String(chunk);
                 const match = output.match(/https?:\/\/[^\s]+/);
@@ -660,11 +684,11 @@ class FlowStudioTui {
         child.stdout?.destroy();
         child.stderr?.destroy();
         openExternal(studioUrl);
-        this.notice = `Studio Web aberto: ${studioUrl}`;
+        this.notice = t('tui.visual.opened', { url: studioUrl });
     }
 
     private async quit(): Promise<void> {
-        if (this.dirty && !await this.confirm('Sair sem salvar?', false)) return;
+        if (this.dirty && !await this.confirm(t('tui.quit.confirm'), false)) return;
         this.done?.();
     }
 
@@ -694,10 +718,10 @@ class FlowStudioTui {
     private async choose<T extends string>(label: string, values: readonly T[], initial?: T): Promise<T | undefined> {
         process.stdin.setRawMode?.(false);
         process.stdout.write('\x1b[2J\x1b[H');
-        values.forEach((value, index) => process.stdout.write(`${index + 1}. ${value}${value === initial ? '  ← atual' : ''}\n`));
+        values.forEach((value, index) => process.stdout.write(`${index + 1}. ${value}${value === initial ? t('tui.choose.current') : ''}\n`));
         const rl = createInterface({ input: process.stdin, output: process.stdout });
         try {
-            const raw = await rl.question(`${label} (numero, vazio cancela): `);
+            const raw = await rl.question(t('tui.choose.prompt', { label }));
             if (!raw.trim()) return undefined;
             const index = Number(raw) - 1;
             return values[index];
@@ -709,7 +733,7 @@ class FlowStudioTui {
     }
 
     private async confirm(label: string, initial: boolean): Promise<boolean> {
-        const answer = (await this.ask(`${label} ${initial ? '(S/n)' : '(s/N)'}`, '')).toLowerCase();
+        const answer = (await this.ask(`${label} ${t(initial ? 'tui.confirm.yesDefault' : 'tui.confirm.noDefault')}`, '')).toLowerCase();
         return answer ? ['s', 'sim', 'y', 'yes'].includes(answer) : initial;
     }
 }
@@ -810,7 +834,7 @@ function nonNegativeInteger(value: string, fallback: number): number {
 function parseMemoryScopes(value: string): FlowStudioMemoryScope[] {
     const scopes = splitComma(value);
     const invalid = scopes.filter(scope => !MEMORY_SCOPES.includes(scope as FlowStudioMemoryScope));
-    if (invalid.length) throw new Error(`Escopo(s) invalido(s): ${invalid.join(', ')}.`);
+    if (invalid.length) throw new Error(t('tui.error.invalidScopes', { scopes: invalid.join(', ') }));
     return scopes as FlowStudioMemoryScope[];
 }
 
@@ -819,7 +843,7 @@ function parseStringList(value: string): string[] {
     if (!source) return [];
     if (!source.startsWith('[')) return splitComma(source);
     const parsed = JSON.parse(source) as unknown;
-    if (!Array.isArray(parsed) || parsed.some(item => typeof item !== 'string')) throw new Error('Os argumentos devem ser um array JSON de strings.');
+    if (!Array.isArray(parsed) || parsed.some(item => typeof item !== 'string')) throw new Error(t('tui.error.argsArray'));
     return parsed;
 }
 
@@ -827,7 +851,7 @@ function parseJsonObject(value: string): Record<string, unknown> {
     const source = value.trim();
     if (!source) return {};
     const parsed = JSON.parse(source) as unknown;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Os parametros devem ser um objeto JSON.');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(t('tui.error.paramsObject'));
     return parsed as Record<string, unknown>;
 }
 
@@ -835,7 +859,7 @@ function parseKeyValuePairs(value: string): Record<string, string> {
     const result: Record<string, string> = {};
     for (const pair of splitComma(value)) {
         const separator = pair.indexOf('=');
-        if (separator < 1 || separator === pair.length - 1) throw new Error(`Mapeamento invalido: "${pair}". Use origem=destino.`);
+        if (separator < 1 || separator === pair.length - 1) throw new Error(t('tui.error.invalidMapping', { pair }));
         result[pair.slice(0, separator).trim()] = pair.slice(separator + 1).trim();
     }
     return result;

@@ -1,0 +1,78 @@
+import { registerMessages, type FlowStudioBlockServices, type FlowStudioGraph } from '@cybervinci/flow-shared';
+import type { FlowStudioCliOptions } from '../cli';
+import type { FlowStudioRunRecord } from '../run-store';
+import { secretsFeature, vaultSecrets } from '../secrets';
+import { inputFeature } from './input/index';
+import { httpRssFeature } from './http-rss/index';
+import { dataFeature } from './data/index';
+import { chartFeature } from './chart/index';
+import { notifyFeature } from './notify/index';
+import { mcpFeature } from './mcp/index';
+import { scheduleFeature } from './schedule/index';
+import { dialogFeature } from './dialog/index';
+import { templatesFeature } from './templates/index';
+import { packFeature } from './pack/index';
+import type { FlowFeature, FlowFeatureCommand, FlowFeatureContext, FlowRouteContext, FlowRunWaitingMode } from './types';
+
+/** The plan's features, one folder each; listed once here and consulted by the CLI and the server. */
+export const FEATURES: readonly FlowFeature[] = [
+    inputFeature, httpRssFeature, dataFeature, chartFeature, notifyFeature,
+    mcpFeature, scheduleFeature, dialogFeature, templatesFeature, packFeature
+];
+
+/** Everything the command switch and the HTTP handler consult: host features first, then FEATURES. */
+export const HOST_FEATURES: readonly FlowFeature[] = [secretsFeature, ...FEATURES];
+
+for (const feature of HOST_FEATURES) if (feature.messages) registerMessages(feature.id, feature.messages);
+
+export function createFeatureContext(workspaceRoot: string, options: FlowStudioCliOptions): FlowFeatureContext {
+    return { workspaceRoot, options, secrets: vaultSecrets };
+}
+
+/** Merges the services every feature gives to blocks; a later feature never replaces an earlier one. */
+export function createBlockServices(ctx: FlowFeatureContext): FlowStudioBlockServices {
+    const services: FlowStudioBlockServices = {};
+    for (const feature of HOST_FEATURES) {
+        for (const [key, service] of Object.entries(feature.services?.(ctx) || {})) {
+            const slot = key as keyof FlowStudioBlockServices;
+            if (service && !services[slot]) (services as Record<string, unknown>)[slot] = service;
+        }
+    }
+    return services;
+}
+
+export function findFeatureCommand(command: string): FlowFeatureCommand | undefined {
+    for (const feature of HOST_FEATURES) {
+        const handler = feature.commands?.[command];
+        if (handler) return handler;
+    }
+    return undefined;
+}
+
+/** Resolves true when a feature route answered the request. */
+export async function handleFeatureRoute(ctx: FlowRouteContext): Promise<boolean> {
+    for (const feature of HOST_FEATURES) {
+        for (const route of feature.routes || []) if (await route(ctx)) return true;
+    }
+    return false;
+}
+
+export async function resolveFeatureRunInput(graph: FlowStudioGraph, input: Record<string, unknown> | undefined, mode: { interactive: boolean }, ctx: FlowFeatureContext): Promise<Record<string, unknown>> {
+    let resolved = input || {};
+    for (const feature of HOST_FEATURES) if (feature.resolveRunInput) resolved = await feature.resolveRunInput(graph, resolved, mode, ctx);
+    return resolved;
+}
+
+/** Resolves 'answered' as soon as one feature answered the waiting run. */
+export async function notifyRunWaiting(record: FlowStudioRunRecord, mode: FlowRunWaitingMode, ctx: FlowFeatureContext): Promise<'answered' | 'not-handled'> {
+    for (const feature of HOST_FEATURES) {
+        if (feature.onRunWaiting && await feature.onRunWaiting(record, mode, ctx) === 'answered') return 'answered';
+    }
+    return 'not-handled';
+}
+
+export async function startFeatures(server: Parameters<NonNullable<FlowFeature['onServerStart']>>[0], ctx: FlowFeatureContext): Promise<void> {
+    for (const feature of HOST_FEATURES) await feature.onServerStart?.(server, ctx);
+}
+
+export type { FlowFeature, FlowFeatureContext, FlowRouteContext, FlowRouteHandler, FlowRunWaitingMode } from './types';

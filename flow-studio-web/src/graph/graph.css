@@ -1,0 +1,105 @@
+/* Flow canvas: node cards, trigger card, edges and minimap on the v3 mock tokens. */
+
+.fs-canvas {
+    --c-trigger: var(--green);
+    --c-data: var(--blue);
+    --c-interaction: var(--rose);
+    --c-connectors: var(--c-act);
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    background: var(--bg);
+}
+
+.fs-canvas .react-flow {
+    --xy-background-color: var(--bg);
+    --xy-background-pattern-dots-color: var(--line2);
+    --xy-edge-stroke: var(--line2);
+    --xy-edge-stroke-width: 1.6;
+    --xy-edge-stroke-selected: var(--blue);
+    --xy-edge-label-background-color: var(--panel);
+    --xy-edge-label-color: var(--tx2);
+    --xy-connectionline-stroke: var(--blue);
+    --xy-minimap-background-color: var(--panel);
+    --xy-minimap-mask-background-color: color-mix(in srgb, var(--bg) 70%, transparent);
+    --xy-minimap-node-background-color: var(--raise);
+    --xy-selection-background-color: color-mix(in srgb, var(--blue) 12%, transparent);
+    --xy-selection-border: 1px dashed var(--blue);
+    --xy-node-boxshadow-selected: none;
+    color: var(--tx);
+}
+
+.fs-canvas .react-flow__node { font-size: 12px; }
+.fs-canvas .react-flow__node:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: var(--radius); }
+.fs-canvas .react-flow__minimap { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.fs-canvas .react-flow__edge-text { font-size: 11px; }
+
+.fs-fam-trigger { --fam: var(--c-trigger); }
+.fs-fam-flow { --fam: var(--c-flow); }
+.fs-fam-ai { --fam: var(--c-ai); }
+.fs-fam-data { --fam: var(--c-data); }
+.fs-fam-interaction { --fam: var(--c-interaction); }
+.fs-fam-logic { --fam: var(--c-logic); }
+.fs-fam-control { --fam: var(--c-ctl); }
+.fs-fam-orchestration { --fam: var(--c-orc); }
+.fs-fam-context { --fam: var(--c-ctx); }
+.fs-fam-actions { --fam: var(--c-act); }
+.fs-fam-connectors { --fam: var(--c-act); }
+.fs-mini { fill: var(--fam, var(--raise)); }
+
+.fs-gnode,
+.fs-gtrigger {
+    width: 224px;
+    min-height: 72px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 9px 11px 10px;
+    border-radius: var(--radius-lg);
+    background: var(--panel);
+    border: 1px solid var(--line2);
+    border-left: 3px solid var(--fam, var(--line2));
+    box-shadow: 0 1px 0 rgb(0 0 0 / 0.2);
+}
+.fs-gtrigger { --fam: var(--c-trigger); border-style: dashed; border-left-style: solid; }
+.fs-gtrigger.is-off { opacity: 0.6; }
+.fs-gnode.is-selected,
+.fs-gtrigger.is-selected { border-color: var(--blue); box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 35%, transparent); }
+.fs-gnode.has-error { border-color: var(--rose); }
+
+.fs-gnode__head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.fs-gnode__tile {
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    display: grid;
+    place-items: center;
+    color: var(--fam);
+    background: color-mix(in srgb, var(--fam) 16%, transparent);
+    flex: none;
+}
+.fs-gnode__type { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--tx3); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-gnode__badge { color: var(--green); display: inline-flex; }
+.fs-gnode__off { font-size: 10.5px; color: var(--tx3); }
+.fs-gnode__issue--error { color: var(--rose); }
+.fs-gnode__issue--warning { color: var(--amber); }
+.fs-gnode__name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-gnode__meta { font-size: 11px; color: var(--tx3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.fs-gnode__status { width: 8px; height: 8px; border-radius: 50%; background: var(--line2); flex: none; }
+.fs-gnode__status--running { background: var(--blue); }
+.fs-gnode__status--completed { background: var(--green); }
+.fs-gnode__status--failed { background: var(--rose); }
+.fs-gnode__status--waiting { background: var(--amber); }
+.fs-gnode.is-running { border-color: var(--blue); }
+.fs-gnode.is-waiting { border-color: var(--amber); }
+.fs-gnode.is-failed { border-color: var(--rose); }
+.fs-gnode.is-completed { border-color: color-mix(in srgb, var(--green) 55%, var(--line2)); }
+
+.fs-ghandle.react-flow__handle { width: 9px; height: 9px; background: var(--panel2); border: 1.5px solid var(--tx3); }
+.fs-ghandle.react-flow__handle:hover { border-color: var(--blue); background: var(--blue); }
+.fs-canvas[data-readonly='true'] .fs-ghandle { opacity: 0; pointer-events: none; }
+
+.fs-gedge--back .react-flow__edge-path { stroke-dasharray: 6 4; stroke: var(--violet); }
+.fs-gedge--trigger .react-flow__edge-path { stroke-dasharray: 3 4; stroke: var(--c-trigger); }

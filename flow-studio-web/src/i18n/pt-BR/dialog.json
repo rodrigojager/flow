@@ -1,0 +1,49 @@
+{
+    "title": "Diálogo da execução {runId}",
+    "summary": "O diálogo sozinho, como a janela do app empacotado o mostra.",
+    "page": {
+        "loading": "Carregando o diálogo…",
+        "notWaiting": "Esta execução não está esperando uma resposta (situação: {status}).",
+        "answeredBy": "Já respondido por {by} pelo canal {channel}: {action}.",
+        "notFound": "A execução {runId} não foi encontrada.",
+        "failed": "Não foi possível carregar o diálogo: {detail}",
+        "close": "Fechar",
+        "openRun": "Abrir a execução",
+        "done": "Resposta enviada. Você pode fechar esta janela."
+    },
+    "view": {
+        "answered": "Resposta enviada: {action}.",
+        "invalid": "A resposta não foi aceita. Corrija os campos abaixo.",
+        "failed": "Não foi possível enviar a resposta: {detail}",
+        "sending": "Enviando…",
+        "checksPending": "Preencha os campos obrigatórios para continuar.",
+        "due": "Responda em até {remaining}",
+        "overdue": "O prazo para responder acabou",
+        "surfaceProblems": "Parte deste diálogo não pôde ser exibida:",
+        "filePlaceholder": "Caminho de um arquivo na área de trabalho"
+    },
+    "viewer": {
+        "kinds": {
+            "text": "Texto",
+            "markdown": "Documento",
+            "image": "Imagem",
+            "video": "Vídeo",
+            "audio": "Áudio",
+            "table": "Tabela",
+            "chart": "Gráfico",
+            "diff": "Alterações",
+            "pdf": "PDF",
+            "html": "Página"
+        },
+        "noRows": "Nenhuma linha para mostrar.",
+        "moreRows": "{count, plural, one {Mais # linha não exibida} other {Mais # linhas não exibidas}}",
+        "tableAria": "{count, plural, one {Tabela com # linha} other {Tabela com # linhas}}",
+        "noChartData": "Nenhum dado de gráfico para mostrar.",
+        "chartFailed": "Não foi possível desenhar o gráfico.",
+        "chartAria": "Gráfico {title}: {summary}",
+        "noFile": "O arquivo não está disponível.",
+        "loading": "Carregando…",
+        "loadFailed": "Não foi possível carregar a página.",
+        "open": "Abrir"
+    }
+}

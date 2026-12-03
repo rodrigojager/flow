@@ -2,15 +2,17 @@ import { randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
-import type {
-    FlowStudioCheckpoint,
-    FlowStudioContext,
-    FlowStudioEffectRecord,
-    FlowStudioGraph,
-    FlowStudioRunEvent,
-    FlowStudioRunResult,
-    FlowStudioRunStatus
+import {
+    t,
+    type FlowStudioCheckpoint,
+    type FlowStudioContext,
+    type FlowStudioEffectRecord,
+    type FlowStudioGraph,
+    type FlowStudioRunEvent,
+    type FlowStudioRunResult,
+    type FlowStudioRunStatus
 } from '@cybervinci/flow-shared';
+import './messages/runs';
 
 export const FLOW_STUDIO_RUN_RECORD_VERSION = 'flow-studio-run/v2' as const;
 export const FLOW_STUDIO_RUN_RECORD_MAX_BYTES = 256 * 1024 * 1024;
@@ -28,6 +30,13 @@ export interface FlowStudioRunStoreLimits {
     totalBytes: number;
 }
 
+export interface FlowStudioRunTrigger {
+    kind: 'manual' | 'schedule';
+    triggerId?: string;
+    /** ISO time the trigger was due. */
+    scheduledFor?: string;
+}
+
 export interface FlowStudioRunRecord {
     version: typeof FLOW_STUDIO_RUN_RECORD_VERSION;
     id: string;
@@ -37,6 +46,8 @@ export interface FlowStudioRunRecord {
     createdAt: string;
     updatedAt: string;
     parentRunId?: string;
+    /** What started the run; absent for manual runs. */
+    trigger?: FlowStudioRunTrigger;
     events: FlowStudioRunEvent[];
     checkpoints: FlowStudioCheckpoint[];
     effects: FlowStudioEffectRecord[];
@@ -96,7 +107,7 @@ export class FlowStudioFileRunStore {
             const serialized = `${JSON.stringify(compactRecordForPersistence(record), null, 2)}\n`;
             const bytes = Buffer.byteLength(serialized);
             if (bytes > this.limits.recordBytes) {
-                throw new Error(`Run ${record.id} excede o limite persistente de ${this.limits.recordBytes} bytes (${bytes}).`);
+                throw new Error(t('runs.store.recordTooLarge', { id: record.id, limit: String(this.limits.recordBytes), bytes: String(bytes) }));
             }
             await fs.writeFile(temporary, serialized, { encoding: 'utf-8', mode: 0o600 });
             const commit = this.retentionQueue.then(() => this.commitWithRetention(record, temporary, target, bytes));
@@ -117,10 +128,10 @@ export class FlowStudioFileRunStore {
             const file = this.pathFor(runId);
             const stat = await fs.stat(file);
             if (stat.size > this.limits.recordBytes) {
-                throw new Error(`Run ${runId} excede o limite persistente de ${this.limits.recordBytes} bytes (${stat.size}).`);
+                throw new Error(t('runs.store.recordTooLarge', { id: runId, limit: String(this.limits.recordBytes), bytes: String(stat.size) }));
             }
             const parsed: unknown = JSON.parse(await fs.readFile(file, 'utf-8'));
-            if (!isFlowStudioRunRecord(parsed, runId)) throw new Error(`Registro persistente do run ${runId} é inválido.`);
+            if (!isFlowStudioRunRecord(parsed, runId)) throw new Error(t('runs.store.invalidRecord', { id: runId }));
             return parsed;
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
@@ -249,7 +260,7 @@ export class FlowStudioFileRunStore {
         const sizes = await Promise.all(files.map(entry => fs.stat(path.join(this.root, entry.name)).then(stat => stat.size)));
         const totalBytes = sizes.reduce((total, size) => total + size, 0);
         if (files.length > this.limits.files || totalBytes > this.limits.totalBytes) {
-            throw new Error(`Run store excedeu a retenção após o commit (${files.length} arquivos, ${totalBytes} bytes).`);
+            throw new Error(t('runs.store.retentionExceeded', { files: String(files.length), bytes: String(totalBytes) }));
         }
     }
 
@@ -282,7 +293,7 @@ export class FlowStudioFileRunStore {
         const protectedFiles = files.filter(file => file.protected);
         const protectedBytes = protectedFiles.reduce((total, file) => total + file.size, 0);
         if (protectedFiles.length > this.limits.files || protectedBytes > this.limits.totalBytes) {
-            throw new Error(`Run store excederia a retenção segura (${protectedFiles.length} arquivos protegidos, ${protectedBytes} bytes) porque há execuções running/waiting protegidas.`);
+            throw new Error(t('runs.store.retentionUnsafe', { files: String(protectedFiles.length), bytes: String(protectedBytes) }));
         }
         let keptFiles = protectedFiles.length;
         let keptBytes = protectedBytes;
@@ -351,7 +362,7 @@ function createRunLease(runId: string, token: string, lockDirectory: string, own
     let released = false;
     let heartbeat = Promise.resolve();
     const assertOwned = async (): Promise<void> => {
-        if (released) throw new Error(`Lease do run ${runId} já foi liberado.`);
+        if (released) throw new Error(t('runs.store.leaseReleased', { id: runId }));
         if (lost.signal.aborted) throw leaseLostError(runId, lost.signal.reason);
         try {
             const owner = JSON.parse(await fs.readFile(ownerFile, 'utf-8')) as Partial<FlowStudioRunLeaseOwner>;
@@ -445,7 +456,7 @@ async function acquireRetentionLock(root: string): Promise<() => Promise<void>> 
             await delay(20);
         }
     }
-    throw new Error('Tempo limite aguardando o lock global de retenção do run store.');
+    throw new Error(t('runs.store.retentionLockTimeout'));
 }
 
 async function recoverRetentionQuarantines(root: string): Promise<void> {
@@ -504,7 +515,7 @@ async function restoreTarget(target: string, previous: Buffer | undefined): Prom
 
 function leaseLostError(runId: string, reason?: unknown): Error {
     const detail = reason instanceof Error ? ` ${reason.message}` : '';
-    return new Error(`Lease exclusivo do run ${runId} foi perdido.${detail}`);
+    return new Error(t('runs.store.leaseLost', { id: runId, detail }));
 }
 
 function isProcessAlive(pid: number): boolean {
@@ -557,7 +568,7 @@ function delay(ms: number): Promise<void> {
 }
 
 function assertRunId(runId: string): void {
-    if (!/^[a-zA-Z0-9:_-]{8,160}$/.test(runId)) throw new Error('runId inválido.');
+    if (!/^[a-zA-Z0-9:_-]{8,160}$/.test(runId)) throw new Error(t('runs.store.invalidRunId'));
 }
 
 function isFlowStudioRunRecord(value: unknown, expectedId: string): value is FlowStudioRunRecord {

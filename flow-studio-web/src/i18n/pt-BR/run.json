@@ -1,0 +1,156 @@
+{
+    "title": "Execução {runId}",
+    "summary": "Estados dos nós ao vivo, linha do tempo, resultados, checkpoints e efeitos de uma execução.",
+    "loading": "Carregando a execução…",
+    "notFound": "A execução {runId} não foi encontrada.",
+    "loadFailed": "Não foi possível carregar a execução: {detail}",
+    "status": {
+        "running": "Em execução",
+        "waiting": "Precisa de você",
+        "completed": "Concluída",
+        "failed": "Falhou",
+        "cancelled": "Cancelada"
+    },
+    "header": {
+        "started": "Início",
+        "duration": "Duração",
+        "tokens": "Tokens",
+        "tokensValue": "{input} de entrada · {output} de saída",
+        "cost": "Custo",
+        "budget": "Orçamento usado",
+        "noBudget": "Sem limite",
+        "steps": "Passos",
+        "stepsOf": "{steps} de {max}",
+        "trigger": "Gatilho: {kind}",
+        "replayOf": "Replay de {runId}"
+    },
+    "actions": {
+        "follow": "Acompanhar a execução",
+        "cancel": "Cancelar",
+        "replay": "Replay a partir do último checkpoint",
+        "allRuns": "Todas as execuções"
+    },
+    "notice": {
+        "cancelled": "Cancelamento solicitado.",
+        "replayed": "Replay iniciado.",
+        "resumed": "Execução retomada."
+    },
+    "tabs": {
+        "aria": "Detalhes da execução",
+        "live": "Ao vivo",
+        "result": "Resultado",
+        "checkpoints": "Checkpoints",
+        "effects": "Efeitos",
+        "history": "Histórico"
+    },
+    "live": {
+        "needsYou": "Precisa de você",
+        "reviewCard": "Revisão",
+        "dialogLoading": "Carregando o diálogo…",
+        "running": "Em execução agora",
+        "noneRunning": "Nenhum bloco está em execução.",
+        "timeline": "Linha do tempo",
+        "noEvents": "Nenhum evento ainda."
+    },
+    "gate": {
+        "title": "Decisão necessária",
+        "evidence": "Evidência",
+        "evidenceRequired": "Evidência (obrigatória)",
+        "evidencePlaceholder": "Explique a verificação realizada ou informe a evidência observada.",
+        "evidenceName": "Evidência de aprovação",
+        "continue": "Continuar",
+        "fail": "Falhar",
+        "wait": "Aguardar",
+        "checking": "Validando memórias…"
+    },
+    "memory": {
+        "title": "Memórias propostas",
+        "count": "{count, plural, one {# candidato} other {# candidatos}}",
+        "notice": "Nada é autorizado automaticamente. Marque somente as revisões que podem ser gravadas; o servidor valida o conteúdo e gera um digest antes de a execução continuar.",
+        "identity": "Revisão {revision} · {status}",
+        "status": {
+            "candidate": "Aguardando aprovação",
+            "approved": "Pré-aprovado",
+            "rejected": "Rejeitado",
+            "written": "Já gravado",
+            "failed": "Falhou"
+        },
+        "target": "Gravar em",
+        "targetEmpty": "Escolha um bloco Gravar memória",
+        "origin": "Encontrado em {path}",
+        "notEligible": "Este item não pode ser autorizado neste gate por causa da sua situação.",
+        "needTarget": "Escolha o bloco Gravar memória e o destino exato antes de marcar este candidato.",
+        "footnote": "Itens não marcados seguem sem autorização de gravação.",
+        "errorTarget": "Escolha um bloco Gravar memória para a memória \"{id}\".",
+        "errorStatus": "A memória \"{id}\" não pode ser autorizada na situação atual.",
+        "errorDigest": "O servidor não devolveu um digest SHA-256 válido do candidato. Nenhuma memória foi autorizada."
+    },
+    "wait": {
+        "signalTitle": "Sinal necessário",
+        "timerTitle": "Espera temporal",
+        "expected": "Evento esperado: {event}",
+        "untilText": "Este fluxo continua a partir do horário programado.",
+        "durationText": "Este fluxo continua depois da duração configurada.",
+        "deadline": "Prazo do evento: {time} · Ao expirar: {action}",
+        "release": "Liberação em {time}",
+        "onTimeoutContinue": "continuar",
+        "onTimeoutFail": "falhar",
+        "remaining": "Faltam {remaining}",
+        "reached": "Prazo alcançado. O fluxo já pode continuar.",
+        "expired": "Prazo expirado. Verifique para aplicar a política de timeout.",
+        "unknown": "O prazo não pôde ser determinado.",
+        "event": "Evento",
+        "correlation": "Chave de correlação",
+        "sendSignal": "Enviar sinal",
+        "checkExpiry": "Verificar o prazo",
+        "continueFlow": "Continuar o fluxo",
+        "checkDeadline": "Verificar o horário"
+    },
+    "result": {
+        "artifacts": "Artefatos",
+        "noArtifacts": "Esta execução ainda não tem artefatos.",
+        "compare": "Comparar execuções",
+        "compareWith": "Comparar com",
+        "compareEmpty": "Escolha outra execução",
+        "noOtherRuns": "Não há outra execução deste fluxo para comparar.",
+        "comparison": "Diferenças entre execuções",
+        "changedKeys": "Campos de estado alterados",
+        "pathDiff": "Caminho diferente: só antes [{left}] · só agora [{right}]",
+        "delta": {
+            "costUsd": "Custo (USD)",
+            "inputTokens": "Tokens de entrada",
+            "outputTokens": "Tokens de saída",
+            "durationMs": "Duração (ms)",
+            "steps": "Passos"
+        },
+        "state": "Estado final",
+        "raw": "JSON bruto"
+    },
+    "checkpoints": {
+        "empty": "Nenhum checkpoint ainda.",
+        "replay": "Replay daqui",
+        "replayHint": "Iniciar uma nova execução a partir deste snapshot",
+        "internal": "Snapshot interno",
+        "reason": {
+            "node-complete": "Bloco concluído",
+            "gate": "Gate",
+            "wait": "Espera",
+            "dialog": "Diálogo",
+            "failure": "Falha",
+            "manual": "Manual"
+        }
+    },
+    "effects": {
+        "empty": "Esta execução não tem efeitos.",
+        "status": {
+            "started": "Iniciado",
+            "completed": "Concluído",
+            "failed": "Falhou",
+            "uncertain": "Incerto",
+            "skipped": "Ignorado"
+        }
+    },
+    "history": {
+        "empty": "Nenhuma execução deste fluxo ainda."
+    }
+}

@@ -8,6 +8,7 @@ import url from 'node:url';
 import process from 'node:process';
 import os from 'node:os';
 import {
+    applyGraphRules,
     createFlowStudioTemplate,
     validateFlowStudioGraph,
     runFlowStudioGraph,
@@ -28,6 +29,7 @@ import {
     FlowStudioRunnerDefinition,
     FlowStudioPermissionSpec,
     authorFlowStudioGraph,
+    createSimulatedAuthorAdapter,
     type FlowStudioAuthorAdapter,
     type FlowStudioArtifact,
     type FlowStudioContext,
@@ -42,11 +44,15 @@ import {
     type FlowStudioPlaybookRunResult,
     type FlowStudioPlaybookDefinition,
     type FlowStudioToolBinding,
-    FLOW_STUDIO_GRAPH_SCHEMA
+    FLOW_STUDIO_GRAPH_SCHEMA,
+    locale,
+    t
 } from '@cybervinci/flow-shared';
-import type { FlowStudioProviderAdapter, FlowStudioToolAdapter } from '@cybervinci/flow-shared';
+import './messages/cli';
+import './messages/server';
+import type { FlowStudioDialogAnswer, FlowStudioProviderAdapter, FlowStudioRunEvent, FlowStudioToolAdapter } from '@cybervinci/flow-shared';
 import chalk from 'chalk';
-import { FlowStudioFileRunStore, flowStudioProcessIdentityMatches, type FlowStudioRunRecord } from './run-store';
+import { FlowStudioFileRunStore, flowStudioProcessIdentityMatches, FLOW_STUDIO_RUN_RECORD_VERSION, type FlowStudioRunRecord } from './run-store';
 import { FlowStudioRunConflictError, FlowStudioRunManager, FlowStudioRunRequestError, type FlowStudioRunLaunchOptions } from './run-manager';
 import { runFlowStudioTui } from './tui';
 import {
@@ -58,6 +64,9 @@ import {
 } from './provider-broker';
 import { createStandaloneProviderAdapter, runStandaloneProviderText } from './native-provider';
 import { FlowStandaloneProviderService } from './standalone-provider';
+import { createLaunchBuilder } from './launch';
+import { createFeatureContext, findFeatureCommand, handleFeatureRoute, notifyRunWaiting, resolveFeatureRunInput, startFeatures } from './features/index';
+import { isFlowTemplateId } from './features/templates/index';
 
 type CliArgValue = string | string[] | boolean | undefined;
 
@@ -66,8 +75,9 @@ interface ParsedArgs {
     [key: string]: CliArgValue;
 }
 
-interface FlowStudioCliOptions {
+export interface FlowStudioCliOptions {
     name?: string;
+    'value-env'?: string;
     file?: string;
     input?: string;
     provider?: string;
@@ -101,6 +111,14 @@ interface FlowStudioCliOptions {
     'base-url'?: string;
     headers?: string;
     protocol?: string;
+    /** `flow daemon` and `flow schedule`: test clock file, number of items, Run key. */
+    clock?: string;
+    count?: number;
+    autostart?: boolean;
+    /** `flow answer`: the action id, `--set path=value` entries and the `--json @answer.json` file. */
+    action?: string;
+    set?: string[];
+    'answer-json'?: string;
 }
 
 const DEFAULT_WEB_PORT = 4200;
@@ -143,7 +161,7 @@ const runShellCommand = async (
     }
 ): Promise<string> => {
     const commandTokens = splitCommandLine(command);
-    if (!commandTokens.length) throw new Error('Comando vazio.');
+    if (!commandTokens.length) throw new Error(t('cli.exec.emptyCommand'));
     return runExecutable(commandTokens[0], [...commandTokens.slice(1), ...(options?.args || [])], input, options);
 };
 
@@ -172,20 +190,20 @@ const runExecutable = async (
         const collect = (target: Buffer[]) => (chunk: Buffer | string): void => {
             const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
             size += buffer.length;
-            if (size > EXEC_MAX_BUFFER_BYTES) return stop(new Error(`Saída do comando excedeu ${EXEC_MAX_BUFFER_BYTES} bytes.`));
+            if (size > EXEC_MAX_BUFFER_BYTES) return stop(new Error(t('cli.exec.outputTooLarge', { bytes: String(EXEC_MAX_BUFFER_BYTES) })));
             target.push(buffer);
         };
         child.stdout.on('data', collect(stdout));
         child.stderr.on('data', collect(stderr));
         child.once('error', error => { failure = error; });
-        const onAbort = (): void => stop(new Error('Comando cancelado.'));
+        const onAbort = (): void => stop(new Error(t('cli.exec.cancelled')));
         options?.signal?.addEventListener('abort', onAbort, { once: true });
-        const timer = options?.timeoutMs ? setTimeout(() => stop(new Error(`Comando excedeu ${options.timeoutMs}ms.`)), options.timeoutMs) : undefined;
+        const timer = options?.timeoutMs ? setTimeout(() => stop(new Error(t('cli.exec.timeout', { ms: String(options.timeoutMs) }))), options.timeoutMs) : undefined;
         child.once('close', code => {
             if (timer) clearTimeout(timer);
             options?.signal?.removeEventListener('abort', onAbort);
             if (failure) return reject(failure);
-            if (code !== 0) return reject(new Error(Buffer.concat(stderr).toString('utf-8').trim() || `Comando terminou com código ${code}.`));
+            if (code !== 0) return reject(new Error(Buffer.concat(stderr).toString('utf-8').trim() || t('cli.exec.exitCode', { code: String(code) })));
             resolve(Buffer.concat(stdout).toString('utf-8').trim());
         });
         child.stdin.on('error', error => stop(error));
@@ -220,7 +238,7 @@ const splitCommandLine = (source: string): string[] => {
             if (token) { result.push(token); token = ''; }
         } else token += char;
     }
-    if (quote) throw new Error('Aspas não fechadas no comando.');
+    if (quote) throw new Error(t('cli.exec.unclosedQuote'));
     if (token) result.push(token);
     return result;
 };
@@ -276,7 +294,7 @@ const createNativeCliProviderAdapter = (kind: NativeCliKind, workspaceRoot: stri
             else commandArgs.push('-');
             stdin = prompt;
         } else {
-            if (serviceTier && serviceTier !== 'default') throw new Error(`${kind === 'cybervinci' ? 'CyberVinci' : 'OpenCode'} CLI não expõe service tier. Use model/variant ou um runner HTTP/command que suporte "${serviceTier}".`);
+            if (serviceTier && serviceTier !== 'default') throw new Error(t('cli.runner.serviceTierUnsupported', { cli: kind === 'cybervinci' ? 'CyberVinci' : 'OpenCode', tier: serviceTier }));
             commandArgs = [...launch.prefix, 'run', '--format', 'json', '--pure', '--dir', workspaceRoot];
             if (modelId) commandArgs.push('--model', modelId);
             if (reasoning && reasoning !== 'none') commandArgs.push('--variant', reasoning);
@@ -327,13 +345,13 @@ const createStandaloneAuthorAdapter = (profile: FlowStudioModelProfile | undefin
 const createHttpProviderAdapter = (runner: FlowStudioRunnerDefinition, permissions: FlowStudioPermissionSpec | undefined, hostAllowedHosts: readonly string[]): FlowStudioProviderAdapter | undefined => {
     if (!runner.endpoint) return undefined;
     const endpoint = new URL(runner.endpoint);
-    if (!['http:', 'https:'].includes(endpoint.protocol)) throw new Error(`Runner "${runner.id}" usa protocolo HTTP inválido.`);
+    if (!['http:', 'https:'].includes(endpoint.protocol)) throw new Error(t('cli.runner.invalidHttpProtocol', { id: runner.id }));
     const allowedHosts = permissions?.networkHosts || [];
     if (!allowedHosts.some(pattern => pattern === '*' || pattern === endpoint.host || pattern === endpoint.hostname || (pattern.startsWith('*.') && endpoint.hostname.endsWith(pattern.slice(1))))) {
-        throw new Error(`Runner "${runner.id}" exige que ${endpoint.host} esteja em permissions.networkHosts.`);
+        throw new Error(t('cli.runner.hostNotInPermissions', { id: runner.id, host: endpoint.host }));
     }
     if (!hostAllowedHosts.some(pattern => pattern === endpoint.host || pattern === endpoint.hostname || (pattern.startsWith('*.') && endpoint.hostname.endsWith(pattern.slice(1))))) {
-        throw new Error(`Runner "${runner.id}" exige que ${endpoint.host} esteja também em --allow-runner-host do host.`);
+        throw new Error(t('cli.runner.hostNotAllowedByHost', { id: runner.id, host: endpoint.host }));
     }
     return async args => {
         const response = await fetch(endpoint, {
@@ -348,9 +366,9 @@ const createHttpProviderAdapter = (runner: FlowStudioRunnerDefinition, permissio
         });
         const text = await response.text();
         if (response.status >= 300 && response.status < 400) {
-            throw new Error(`Runner HTTP "${runner.id}" tentou redirecionar para ${response.headers.get('location') || 'destino não informado'}; redirects não são permitidos.`);
+            throw new Error(t('cli.runner.redirect', { id: runner.id, location: response.headers.get('location') || t('cli.runner.redirectUnknownLocation') }));
         }
-        if (!response.ok) throw new Error(`Runner HTTP "${runner.id}" respondeu ${response.status}: ${text.slice(0, 500)}`);
+        if (!response.ok) throw new Error(t('cli.runner.httpStatus', { id: runner.id, status: String(response.status), text: text.slice(0, 500) }));
         const parsed = parseAdapterOutput(text);
         if (isRecord(parsed) && (isRecord(parsed.output) || parsed.summary || parsed.sessionId || Array.isArray(parsed.toolCalls))) return parsed as unknown as FlowStudioRunnerOutput;
         return { output: isRecord(parsed) ? parsed : { result: parsed ?? text } };
@@ -365,7 +383,7 @@ const nativeAuthorKindForProfile = (profile: FlowStudioModelProfile | undefined)
     return undefined;
 };
 
-const resolveAuthorAdapter = (
+export const resolveAuthorAdapter = (
     workspaceRoot: string,
     profile: FlowStudioModelProfile | undefined,
     explicitCommand?: string
@@ -506,7 +524,7 @@ const readWorkspaceMemoryStore = async (file: string): Promise<WorkspaceMemorySt
     try {
         const stat = await fs.stat(file);
         if (stat.size > MEMORY_STORE_MAX_BYTES) {
-            throw new Error(`Store de memória excede o limite de ${MEMORY_STORE_MAX_BYTES} bytes: ${file}`);
+            throw new Error(t('cli.memory.storeTooLarge', { limit: String(MEMORY_STORE_MAX_BYTES), file }));
         }
         const parsed = JSON.parse(await fs.readFile(file, 'utf-8')) as Partial<WorkspaceMemoryStore>;
         return {
@@ -612,7 +630,7 @@ const withCrossProcessFileLock = async <T>(file: string, operation: () => Promis
                     if ((breakError as NodeJS.ErrnoException).code === 'ENOENT') continue;
                 }
             }
-            if (Date.now() >= deadline) throw new Error(`Timeout aguardando lock de memória: ${lockDirectory}`);
+            if (Date.now() >= deadline) throw new Error(t('cli.memory.lockTimeout', { lock: lockDirectory }));
             await new Promise(resolve => setTimeout(resolve, 25));
         }
     }
@@ -679,7 +697,7 @@ const trimContextPack = (source: FlowStudioContextPack, maxBytes: number): FlowS
     while ((pack.sections?.length || 0) > 0 && size() > maxBytes) pack.sections?.pop();
     if (size() > maxBytes) pack.signals = {};
     while ((pack.provenance?.length || 0) > 0 && size() > maxBytes) pack.provenance?.pop();
-    if (size() > maxBytes) pack.summary = 'Contexto truncado pelo limite configurado.';
+    if (size() > maxBytes) pack.summary = t('cli.memory.contextTruncated');
     if (size() > maxBytes) return { truncated: true };
     return pack;
 };
@@ -699,7 +717,7 @@ const createWorkspaceMemoryAdapter = (workspaceRoot: string): FlowStudioMemoryAd
     const ideStoreFile = path.join(ideMemoryDataRoot(), 'CyberVinci', 'Flow Studio', MEMORY_STORE_FILENAME);
     return {
         loadContext: async args => {
-            if (args.signal?.aborted) throw new Error('Carregamento de contexto cancelado.');
+            if (args.signal?.aborted) throw new Error(t('cli.memory.loadCancelled'));
             const queryTokens = (args.config.query || '').toLocaleLowerCase().split(/\s+/).filter(Boolean);
             const scopes = new Set<FlowStudioMemoryScope>(args.config.scopes?.length ? args.config.scopes : ['ide', 'workspace', 'project', 'workflow', 'run', 'agent']);
             const tags = new Set(args.config.tags || []);
@@ -718,25 +736,25 @@ const createWorkspaceMemoryAdapter = (workspaceRoot: string): FlowStudioMemoryAd
             const files: NonNullable<FlowStudioContextPack['files']> = [];
             const diagnostics: Array<{ path: string; error: string }> = [];
             for (const candidate of (args.config.filePaths || []).slice(0, maxItems)) {
-                if (args.signal?.aborted) throw new Error('Carregamento de contexto cancelado.');
+                if (args.signal?.aborted) throw new Error(t('cli.memory.loadCancelled'));
                 try {
                     const resolved = await resolveWorkspaceFile(workspaceRoot, path.resolve(workspaceRoot, candidate));
                     const loaded = await readUtf8FileLimited(resolved, maxBytes);
                     files.push({ path: path.relative(workspaceRoot, resolved), content: loaded.content, digest: sha256(loaded.content), truncated: loaded.truncated });
                 } catch (error) {
                     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-                    diagnostics.push({ path: candidate, error: 'Arquivo não encontrado.' });
+                    diagnostics.push({ path: candidate, error: t('cli.memory.fileNotFound') });
                 }
             }
             const pack = trimContextPack({
-                summary: `${memories.length} memória(s), ${files.length} arquivo(s) e ${Object.keys(signals).length} sinal(is) carregados.`,
+                summary: t('cli.memory.packSummary', { memories: String(memories.length), files: String(files.length), signals: String(Object.keys(signals).length) }),
                 memories,
                 files,
                 signals,
                 sections: [
-                    { title: 'Memória aprovada', content: memories, provenance: storeFiles.map(file => path.relative(workspaceRoot, file)).join(', ') },
-                    { title: 'Estado do fluxo', content: signals, provenance: 'run.context' },
-                    ...(diagnostics.length ? [{ title: 'Diagnósticos', content: diagnostics, provenance: 'context.files' }] : [])
+                    { title: t('cli.memory.sectionApproved'), content: memories, provenance: storeFiles.map(file => path.relative(workspaceRoot, file)).join(', ') },
+                    { title: t('cli.memory.sectionState'), content: signals, provenance: 'run.context' },
+                    ...(diagnostics.length ? [{ title: t('cli.memory.sectionDiagnostics'), content: diagnostics, provenance: 'context.files' }] : [])
                 ],
                 provenance: [
                     ...storeFiles.map(file => ({ kind: 'memory-store', ref: path.relative(workspaceRoot, file), digest: sha256(memories) })),
@@ -756,17 +774,17 @@ const createWorkspaceMemoryAdapter = (workspaceRoot: string): FlowStudioMemoryAd
             return { pack, artifacts: [artifact] };
         },
         writeCandidate: async args => {
-            if (args.signal?.aborted) throw new Error('Gravação de memória cancelada.');
-            if (args.candidate.status !== 'approved') throw new Error(`Candidato "${args.candidate.id}" não está aprovado.`);
+            if (args.signal?.aborted) throw new Error(t('cli.memory.writeCancelled'));
+            if (args.candidate.status !== 'approved') throw new Error(t('cli.memory.candidateNotApproved', { id: args.candidate.id }));
             const scope = args.config.scope;
-            if (args.approval.candidateDigest !== flowStudioMemoryCandidateDigest(args.candidate, scope)) throw new Error(`Approval receipt inválido para o candidato "${args.candidate.id}".`);
+            if (args.approval.candidateDigest !== flowStudioMemoryCandidateDigest(args.candidate, scope)) throw new Error(t('cli.memory.receiptInvalid', { id: args.candidate.id }));
             if (args.approval.graphId !== args.graph.id || args.approval.nodeId !== args.node.id
                 || (args.approval.scopeId || '') !== (args.config.scopeId || '')
                 || (args.approval.storeId || '') !== (args.config.storeId || '')) {
-                throw new Error(`Approval receipt não corresponde ao destino exato do Memory Write "${args.node.id}".`);
+                throw new Error(t('cli.memory.receiptTargetMismatch', { id: args.node.id }));
             }
-            if (!args.approval.approvedAt || !args.approval.approvedBy) throw new Error('Approval receipt sem proveniência confiável.');
-            if (args.candidate.scope !== undefined && args.candidate.scope !== scope) throw new Error(`Escopo do candidato não corresponde ao escopo autorizado do nó: ${args.candidate.scope} != ${scope}.`);
+            if (!args.approval.approvedAt || !args.approval.approvedBy) throw new Error(t('cli.memory.receiptNoProvenance'));
+            if (args.candidate.scope !== undefined && args.candidate.scope !== scope) throw new Error(t('cli.memory.scopeMismatch', { candidate: args.candidate.scope, scope }));
             const ownerId = memoryOwnerId(scope, { workspaceRoot, graphId: args.graph.id, runId: args.runId, nodeId: args.node.id, scopeId: args.config.scopeId });
             const storeFile = scope === 'ide' ? ideStoreFile : workspaceStoreFile;
             const candidateDigest = sha256({ ...args.candidate, scope, ownerId, storeId: args.config.storeId });
@@ -778,7 +796,7 @@ const createWorkspaceMemoryAdapter = (workspaceRoot: string): FlowStudioMemoryAd
                     && entry.ownerId === ownerId
                     && entry.storeId === args.config.storeId);
                 if (existing) {
-                    if (existing.digest !== candidateDigest) throw new Error(`Conflito de revisão na memória "${args.candidate.id}".`);
+                    if (existing.digest !== candidateDigest) throw new Error(t('cli.memory.revisionConflict', { id: args.candidate.id }));
                     return { candidateId: existing.candidateId, revision: existing.revision, scope: existing.scope, scopeId: existing.scopeId, storeId: existing.storeId, status: 'written', digest: existing.digest, writtenAt: existing.writtenAt };
                 }
                 const entry: WorkspaceMemoryEntry = {
@@ -804,7 +822,7 @@ const createWorkspaceMemoryAdapter = (workspaceRoot: string): FlowStudioMemoryAd
                 };
                 const entryBytes = Buffer.byteLength(JSON.stringify(entry), 'utf-8');
                 if (entryBytes > MEMORY_ENTRY_MAX_BYTES) {
-                    throw new Error(`Candidato de memória excede o limite de ${MEMORY_ENTRY_MAX_BYTES} bytes (${entryBytes}).`);
+                    throw new Error(t('cli.memory.candidateTooLarge', { limit: String(MEMORY_ENTRY_MAX_BYTES), bytes: String(entryBytes) }));
                 }
                 const sameIdentity = (item: WorkspaceMemoryEntry): boolean => item.candidateId === entry.candidateId
                     && item.scope === entry.scope
@@ -826,7 +844,7 @@ const createWorkspaceMemoryAdapter = (workspaceRoot: string): FlowStudioMemoryAd
                 }
                 const storeBytes = Buffer.byteLength(`${JSON.stringify(store, null, 2)}\n`, 'utf-8');
                 if (storeBytes > MEMORY_STORE_MAX_BYTES) {
-                    throw new Error(`Store de memória excederia o limite de ${MEMORY_STORE_MAX_BYTES} bytes (${storeBytes}).`);
+                    throw new Error(t('cli.memory.storeWouldExceed', { limit: String(MEMORY_STORE_MAX_BYTES), bytes: String(storeBytes) }));
                 }
                 await atomicWriteJson(storeFile, store);
                 return { candidateId: entry.candidateId, revision: entry.revision, scope: entry.scope, scopeId: entry.scopeId, storeId: entry.storeId, status: 'written', digest: entry.digest, writtenAt: entry.writtenAt };
@@ -842,7 +860,7 @@ const createWorkspaceMemoryAdapter = (workspaceRoot: string): FlowStudioMemoryAd
  */
 const createCommandMemoryAdapter = (command: string, workspaceRoot: string): FlowStudioMemoryAdapter => {
     const normalized = command.trim();
-    if (!normalized) throw new Error('--memory-exec exige um comando não vazio.');
+    if (!normalized) throw new Error(t('cli.memory.execEmpty'));
     const invoke = async (operation: 'loadContext' | 'writeCandidate', payload: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> => {
         const raw = await runShellCommand(normalized, JSON.stringify({
             mode: 'flow-studio-memory',
@@ -850,7 +868,7 @@ const createCommandMemoryAdapter = (command: string, workspaceRoot: string): Flo
             ...payload
         }), { cwd: workspaceRoot, signal });
         const parsed = parseAdapterOutput(raw);
-        if (!parsed) throw new Error(`O adapter de memória retornou uma resposta inválida para ${operation}; era esperado JSON objeto.`);
+        if (!parsed) throw new Error(t('cli.memory.adapterInvalidResponse', { operation }));
         return parsed;
     };
     return {
@@ -862,7 +880,7 @@ const createCommandMemoryAdapter = (command: string, workspaceRoot: string): Flo
                 config: args.config,
                 context: args.context
             }, args.signal);
-            if (!isRecord(result.pack)) throw new Error('O adapter de memória deve devolver { pack: objeto } em loadContext.');
+            if (!isRecord(result.pack)) throw new Error(t('cli.memory.adapterPackRequired'));
             return {
                 pack: result.pack as FlowStudioContextPack,
                 artifacts: Array.isArray(result.artifacts) ? result.artifacts as FlowStudioArtifact[] : undefined
@@ -883,18 +901,18 @@ const createCommandMemoryAdapter = (command: string, workspaceRoot: string): Flo
                 || (typeof record.revision !== 'string' && typeof record.revision !== 'number')
                 || !MEMORY_SCOPES.includes(record.scope as FlowStudioMemoryScope)
                 || (record.status !== 'written' && record.status !== 'failed')) {
-                throw new Error('O adapter de memória devolveu um recibo inválido em writeCandidate.');
+                throw new Error(t('cli.memory.adapterInvalidReceipt'));
             }
             if (record.candidateId !== args.candidate.id
                 || String(record.revision) !== String(args.candidate.revision)
                 || record.scope !== args.config.scope
                 || String(record.scopeId || '') !== String(args.config.scopeId || '')
                 || String(record.storeId || '') !== String(args.config.storeId || '')) {
-                throw new Error('O adapter de memória devolveu um recibo que não corresponde ao candidato e destino solicitados.');
+                throw new Error(t('cli.memory.adapterReceiptMismatch'));
             }
             if (record.status === 'written' && (typeof record.digest !== 'string' || !record.digest.trim()
                 || typeof record.writtenAt !== 'string' || !Number.isFinite(Date.parse(record.writtenAt)))) {
-                throw new Error('O adapter de memória devolveu um recibo written sem digest/writtenAt válidos.');
+                throw new Error(t('cli.memory.adapterReceiptIncomplete'));
             }
             return record as unknown as FlowStudioMemoryWriteRecord;
         }
@@ -1063,7 +1081,7 @@ const parseMemoryApprovalPayload = (value: unknown): FlowStudioMemoryApproval[] 
             || typeof row.graphId !== 'string' || !row.graphId.trim()
             || typeof row.nodeId !== 'string' || !row.nodeId.trim()
             || typeof row.candidateDigest !== 'string' || !/^[a-f0-9]{64}$/i.test(row.candidateDigest)) {
-            throw new HttpStatusError(400, `memoryApprovals[${index}] deve conter id, revision, scope, graphId, nodeId e candidateDigest SHA-256.`);
+            throw new HttpStatusError(400, t('server.memoryApprovalInvalid', { index: String(index) }));
         }
         return {
             id: row.id,
@@ -1083,21 +1101,21 @@ const parseMemoryApprovalPayload = (value: unknown): FlowStudioMemoryApproval[] 
 
 const parseHumanGatePayload = (value: unknown): FlowStudioGateResult | undefined => {
     if (value === undefined || value === null) return undefined;
-    if (!isRecord(value)) throw new HttpStatusError(400, 'gate deve ser um objeto de decisão humana.');
+    if (!isRecord(value)) throw new HttpStatusError(400, t('server.gate.notObject'));
     const allowedKeys = new Set(['decisionId', 'action', 'toNodeId', 'message', 'evidence', 'memoryApprovals']);
     const unknownKey = Object.keys(value).find(key => !allowedKeys.has(key));
-    if (unknownKey) throw new HttpStatusError(400, `Campo gate.${unknownKey} não é permitido em uma retomada humana.`);
+    if (unknownKey) throw new HttpStatusError(400, t('server.gate.fieldNotAllowed', { field: unknownKey }));
     if (typeof value.decisionId !== 'string' || !value.decisionId.trim()) {
-        throw new HttpStatusError(400, 'gate.decisionId deve identificar uma decisão declarada pelo fluxo.');
+        throw new HttpStatusError(400, t('server.gate.decisionId'));
     }
     if (value.action !== undefined && !['continue', 'wait', 'fail'].includes(String(value.action))) {
-        throw new HttpStatusError(400, 'gate.action deve ser continue, wait ou fail.');
+        throw new HttpStatusError(400, t('server.gate.action'));
     }
     if (value.toNodeId !== undefined && (typeof value.toNodeId !== 'string' || !value.toNodeId.trim())) {
-        throw new HttpStatusError(400, 'gate.toNodeId deve ser uma string não vazia.');
+        throw new HttpStatusError(400, t('server.gate.toNodeId'));
     }
     if (value.message !== undefined && (typeof value.message !== 'string' || value.message.length > 10_000)) {
-        throw new HttpStatusError(400, 'gate.message deve ser uma string de até 10000 caracteres.');
+        throw new HttpStatusError(400, t('server.gate.message'));
     }
     const artifactKinds = new Set(['text', 'json', 'log', 'tool-output', 'report', 'file', 'diff', 'evidence']);
     if (value.evidence !== undefined && (!Array.isArray(value.evidence) || value.evidence.length > 32 || value.evidence.some(item =>
@@ -1107,7 +1125,7 @@ const parseHumanGatePayload = (value: unknown): FlowStudioGateResult | undefined
         || typeof item.kind !== 'string' || !artifactKinds.has(item.kind)
         || typeof item.name !== 'string' || !item.name.trim()
         || !Object.prototype.hasOwnProperty.call(item, 'payload')))) {
-        throw new HttpStatusError(400, 'gate.evidence deve conter no máximo 32 artefatos válidos.');
+        throw new HttpStatusError(400, t('server.gate.evidence'));
     }
     return {
         decisionId: value.decisionId.trim(),
@@ -1131,7 +1149,7 @@ const parseMemoryCandidateDigestRequest = (candidate: unknown, scope: unknown): 
         || (candidate.scope !== undefined && candidate.scope !== scope)
         || (candidate.kind !== undefined && (typeof candidate.kind !== 'string' || !validKinds.has(candidate.kind)))
         || (candidate.tags !== undefined && (!Array.isArray(candidate.tags) || candidate.tags.some(tag => typeof tag !== 'string')))) {
-        throw new HttpStatusError(400, 'candidate/scope inválidos para cálculo do digest de memória.');
+        throw new HttpStatusError(400, t('server.digestRequestInvalid'));
     }
     return { candidate: candidate as unknown as FlowStudioMemoryCandidate, scope: scope as FlowStudioMemoryScope };
 };
@@ -1164,7 +1182,7 @@ const hostToolCatalog = (input: CliArgValue): FlowStudioToolBinding[] => toStrin
 const hostPlaybookCatalog = (input: CliArgValue): FlowStudioPlaybookDefinition[] => toStringArray(input)
     .map(parseAdapterBinding)
     .filter((binding): binding is { key: string; command: string } => Boolean(binding))
-    .map(({ key }) => ({ id: key, name: key, description: 'Playbook externo fornecido pelo host.' }));
+    .map(({ key }) => ({ id: key, name: key, description: t('cli.catalog.externalPlaybook') }));
 
 const uniqueById = <T extends { id: string }>(...sources: Array<T[] | undefined>): T[] => {
     const result = new Map<string, T>();
@@ -1177,7 +1195,7 @@ const normalizeModelProfile = (id: string, providerId: string, modelId: string):
     name: `${providerId} ${modelId}`,
     providerId,
     modelId,
-    description: `Perfil criado via CLI para ${id}`,
+    description: t('cli.catalog.cliProfile', { id }),
     tags: ['cli', 'custom']
 });
 
@@ -1497,7 +1515,7 @@ const createCommandProviderAdapter = (command: string, workspaceRoot: string): F
             [`${args.node.id}.reasoningEffort`]: args.runner.reasoningEffort ?? 'medium'
         };
         return {
-            summary: `Provider command "${normalized}" executed for ${providerRef || 'default'}.`,
+            summary: t('cli.runner.providerCommandSummary', { command: normalized, provider: providerRef || 'default' }),
             output: {
                 ...output,
                 [`${args.node.id}.command`]: normalized
@@ -1512,17 +1530,17 @@ const createGraphCommandProviderAdapter = (command: string, workspaceRoot: strin
         const patterns = permissions?.commandPatterns || [];
         const commandLine = command.trim();
         if (!hostPatterns.length || !hostPatterns.some(pattern => pattern === commandLine || (pattern.endsWith('*') && commandLine.startsWith(pattern.slice(0, -1))))) {
-            throw new Error(`Runner por comando fora da allowlist independente do host: ${commandLine}`);
+            throw new Error(t('cli.runner.commandOutsideHostAllowlist', { command: commandLine }));
         }
         if (!patterns.length || !patterns.some(pattern => pattern === '*' || pattern === commandLine || (pattern.endsWith('*') && commandLine.startsWith(pattern.slice(0, -1))))) {
-            throw new Error(`Runner por comando fora da allowlist: ${commandLine}`);
+            throw new Error(t('cli.runner.commandOutsideAllowlist', { command: commandLine }));
         }
         const roots = permissions?.fileRoots || [];
         if (roots.length) {
             const canonicalWorkspace = await fs.realpath(workspaceRoot);
             const canonicalRoots = await Promise.all(roots.map(root => fs.realpath(path.resolve(workspaceRoot, root))));
             if (!canonicalRoots.some(root => path.relative(root, canonicalWorkspace) === '')) {
-                throw new Error('Runner por comando exige que o workspace esteja dentro de permissions.fileRoots.');
+                throw new Error(t('cli.runner.workspaceOutsideFileRoots'));
             }
         }
         return adapter(args);
@@ -1575,10 +1593,10 @@ const createCommandToolAdapter = (command: string, workspaceRoot: string): FlowS
 
 const createGraphCommandToolAdapter = (workspaceRoot: string, hostPatterns: readonly string[]): FlowStudioToolAdapter => async args => {
     const normalized = args.tool.command.trim();
-    if (!normalized) throw new Error(`Ferramenta "${args.tool.id}" não possui comando.`);
+    if (!normalized) throw new Error(t('cli.tool.noCommand', { id: args.tool.id }));
     const commandLine = [normalized, ...(args.tool.args || [])].join(' ').trim();
     if (!hostPatterns.some(pattern => pattern === commandLine || (pattern.endsWith('*') && commandLine.startsWith(pattern.slice(0, -1))))) {
-        throw new Error(`Ferramenta "${args.tool.id}" tentou executar comando fora da allowlist do host: ${commandLine}`);
+        throw new Error(t('cli.tool.outsideHostAllowlist', { id: args.tool.id, command: commandLine }));
     }
     const cwd = args.tool.cwd ? await resolveWorkspaceFile(workspaceRoot, args.tool.cwd) : workspaceRoot;
     const result = await runShellCommand(normalized, JSON.stringify({
@@ -1721,15 +1739,16 @@ const toNumberOption = (args: ParsedArgs, key: string): number | undefined => {
 };
 
 const summarizeValidation = (result: FlowStudioValidationResult): string => {
+    const counts = { errors: String(result.errors.length), warnings: String(result.warnings.length) };
     if (result.valid) {
-        return chalk.green(`Validação OK (${result.errors.length} erros, ${result.warnings.length} avisos)`);
+        return chalk.green(t('cli.validation.ok', counts));
     }
-    const lines: string[] = [`Validação inválida (${result.errors.length} erros, ${result.warnings.length} avisos)`];
+    const lines: string[] = [t('cli.validation.invalid', counts)];
     for (const issue of result.errors) {
-        lines.push(`- ERRO (${issue.code}) ${issue.path}: ${issue.message}`);
+        lines.push(t('cli.validation.error', { code: issue.code, path: issue.path, message: issue.message }));
     }
     for (const issue of result.warnings) {
-        lines.push(`- AVISO (${issue.code}) ${issue.path}: ${issue.message}`);
+        lines.push(t('cli.validation.warning', { code: issue.code, path: issue.path, message: issue.message }));
     }
     return lines.join('\n');
 };
@@ -1759,44 +1778,89 @@ const buildModelProfileMap = (...sources: (FlowStudioModelProfile[] | Record<str
     return result;
 };
 
+/**
+ * Assembles the run options shared by the server, `flow run` and the daemon (adapters, memory,
+ * profiles, provider). `createLaunchBuilder` in launch.ts adds the block services.
+ */
+export const createCoreLaunchFactory = (workspaceRoot: string, graphPath: string, options: FlowStudioCliOptions): (graph: FlowStudioGraph, body: Record<string, unknown> | undefined) => Promise<FlowStudioRunLaunchOptions> => {
+    const allowCommands = toStringArray(options['allow-command']);
+    const allowRunnerHosts = toStringArray(options['allow-runner-host']);
+    let hostMemoryApprovals: Promise<FlowStudioMemoryApproval[]> | undefined;
+    return async (graph, body) => {
+        hostMemoryApprovals ??= readMemoryApprovalOptions(options['memory-approval'], workspaceRoot);
+        const catalogProfiles = await readModelProfilesFromCatalog(graphPath);
+        const profiles = buildModelProfileMap(parseModelProfilesFromBody(graph.modelProfiles), catalogProfiles);
+        const hydratedGraph = { ...graph, modelProfiles: Object.values(profiles) };
+        const providerAdapters = registerGraphRunnerAdapters(parseProviderAdapterOverrides(options['provider-exec'], profiles, workspaceRoot), hydratedGraph, profiles, workspaceRoot, options.simulate !== true && body?.simulate !== true, options['allow-graph-runners'] === true, allowCommands, allowRunnerHosts);
+        const toolAdapters = parseToolAdapterOverrides(options['tool-exec'], workspaceRoot);
+        const playbookAdapters = parsePlaybookAdapterOverrides(options['playbook-exec'], workspaceRoot);
+        if (options['allow-graph-tools']) toolAdapters['*'] = createGraphCommandToolAdapter(workspaceRoot, allowCommands);
+        const requestMemoryApprovals = parseMemoryApprovalPayload(body?.memoryApprovals);
+        return {
+            graph: hydratedGraph,
+            input: isRecord(body?.input) ? body?.input : {},
+            maxSteps: typeof body?.maxSteps === 'number' ? body.maxSteps : options['max-steps'],
+            defaultProvider: parseProviderBinding(body?.defaultProvider as FlowStudioProviderBinding | string | undefined)
+                || parseProviderModel(options.provider, options.model),
+            providerAdapters,
+            toolAdapters,
+            playbookAdapters,
+            memoryAdapter: options['memory-exec'] ? createCommandMemoryAdapter(options['memory-exec'], workspaceRoot) : createWorkspaceMemoryAdapter(workspaceRoot),
+            memoryApprovals: [...await hostMemoryApprovals, ...requestMemoryApprovals],
+            modelProfiles: profiles,
+            workspaceRoot,
+            resolveSubgraph: async ref => readGraphFile(await resolveWorkspaceFile(workspaceRoot, ref)),
+            gatePolicy: parseGatePolicy(body?.gatePolicy),
+            simulationMode: options.simulate === true || body?.simulate === true
+        };
+    };
+};
+
+const isInteractiveTerminal = (): boolean => Boolean(process.stdin.isTTY && process.stdout.isTTY);
+
+/** A run record built from a direct `flow run` result, for the features' onRunWaiting hooks. */
+const transientRunRecord = (graph: FlowStudioGraph, input: FlowStudioContext, result: FlowStudioRunResult): FlowStudioRunRecord => ({
+    version: FLOW_STUDIO_RUN_RECORD_VERSION,
+    id: result.runId,
+    graph,
+    input,
+    status: result.status,
+    createdAt: result.startedAt,
+    updatedAt: result.finishedAt || result.startedAt,
+    parentRunId: result.parentRunId,
+    events: result.events,
+    checkpoints: result.checkpoints,
+    effects: result.effects,
+    result,
+    error: result.error
+});
+
 const runGraphFromFile = async (graphPath: string, options: FlowStudioCliOptions): Promise<FlowStudioRunResult> => {
     const graph = await readGraphFile(graphPath);
-    const input = await parseFlowInput(options.input) ?? {};
-    const defaultProvider = parseProviderModel(options.provider, options.model);
-    defaultProvider.reasoningEffort = options.reasoning;
-
-    const catalogProfiles = await readModelProfilesFromCatalog(graphPath);
-    const modelProfiles = buildModelProfileMap(parseModelProfilesFromBody(graph.modelProfiles), catalogProfiles);
-    const workspaceRoot = path.dirname(path.resolve(graphPath));
-    const executableGraph = { ...graph, modelProfiles: Object.values(modelProfiles) };
-    const providerAdapters = registerGraphRunnerAdapters(parseProviderAdapterOverrides(options['provider-exec'], modelProfiles, workspaceRoot), executableGraph, modelProfiles, workspaceRoot, options.simulate !== true, options['allow-graph-runners'] === true, toStringArray(options['allow-command']), toStringArray(options['allow-runner-host']));
-    const toolAdapters = parseToolAdapterOverrides(options['tool-exec'], workspaceRoot);
-    const playbookAdapters = parsePlaybookAdapterOverrides(options['playbook-exec'], workspaceRoot);
-    const allowCommands = toStringArray(options['allow-command']);
-    if (options['allow-graph-tools']) {
-        if (!allowCommands.length) throw new Error('--allow-graph-tools exige ao menos um --allow-command <pattern>.');
-        toolAdapters['*'] = createGraphCommandToolAdapter(workspaceRoot, allowCommands);
-    }
-    const memoryApprovals = await readMemoryApprovalOptions(options['memory-approval'], workspaceRoot);
-
-    const result = await runFlowStudioGraph({
-        graph: executableGraph,
+    if (options['allow-graph-tools'] && !toStringArray(options['allow-command']).length) throw new Error(t('cli.command.allowGraphToolsRequiresCommand'));
+    const launch = createLaunchBuilder({ workspaceRoot: path.dirname(path.resolve(graphPath)), graphPath, options });
+    const mode = { interactive: isInteractiveTerminal() };
+    const input = await resolveFeatureRunInput(graph, await parseFlowInput(options.input) ?? {}, mode, launch.feature);
+    const launchOptions = await launch.build(graph, { input });
+    const request = {
+        ...launchOptions,
+        defaultProvider: { ...launchOptions.defaultProvider as FlowStudioProviderBinding, reasoningEffort: options.reasoning },
         input,
-        maxSteps: options['max-steps'],
-        providerAdapters,
-        toolAdapters,
-        playbookAdapters,
-        memoryAdapter: options['memory-exec'] ? createCommandMemoryAdapter(options['memory-exec'], workspaceRoot) : createWorkspaceMemoryAdapter(workspaceRoot),
-        memoryApprovals,
-        defaultProvider,
-        modelProfiles,
-        workspaceRoot,
-        resolveSubgraph: async ref => readGraphFile(await resolveWorkspaceFile(workspaceRoot, ref)),
-        simulationMode: options.simulate === true,
         onEvent: options.watch
-            ? event => process.stdout.write(`${event.at} ${event.kind} - ${event.message}\n`)
+            ? (event: FlowStudioRunEvent) => process.stdout.write(`${event.at} ${event.kind} - ${event.message}\n`)
             : undefined
-    });
+    };
+    let result = await runFlowStudioGraph(request);
+    if (result.status === 'waiting') {
+        // A feature that answers the waiting run (the terminal dialog) resumes it through `resume`.
+        const resume = async (answer: FlowStudioDialogAnswer): Promise<FlowStudioRunRecord> => {
+            const checkpoint = result.checkpoints.find(item => item.id === result.waiting?.checkpointId);
+            if (!checkpoint) throw new Error(t('runs.waitingWithoutCheckpoint', { id: result.runId }));
+            result = await runFlowStudioGraph({ ...request, runId: result.runId, resume: { checkpoint, answer } });
+            return transientRunRecord(launchOptions.graph, input, result);
+        };
+        await notifyRunWaiting(transientRunRecord(launchOptions.graph, input, result), { ...mode, resume }, launch.feature);
+    }
     return result;
 };
 
@@ -1809,7 +1873,7 @@ const runTemplateCommand = async (args: ParsedArgs, options: FlowStudioCliOption
     const graph = createFlowStudioTemplate(options.name ?? 'Novo fluxo');
     if (options.file) {
         await writeGraphFile(options.file, graph);
-        process.stdout.write(chalk.green(`Template salvo em ${options.file}\n`));
+        process.stdout.write(chalk.green(`${t('cli.template.saved', { file: options.file })}\n`));
         return;
     }
     process.stdout.write(`${JSON.stringify(graph, null, 2)}\n`);
@@ -1823,14 +1887,14 @@ const runValidateCommand = async (graphPath: string): Promise<void> => {
 };
 
 const runAuthorCommand = async (instruction: string, targetPath: string, options: FlowStudioCliOptions): Promise<void> => {
-    if (!instruction.trim()) throw new Error('author exige uma instrução.');
+    if (!instruction.trim()) throw new Error(t('cli.author.instructionRequired'));
     const resolved = defaultGraphPath(targetPath);
     const currentGraph = existsSync(resolved) ? await readGraphFile(resolved) : undefined;
     const catalog = await readModelProfilesFromCatalog(resolved);
     const profiles = buildModelProfileMap(parseModelProfilesFromBody(currentGraph?.modelProfiles), catalog);
     const requestedProfile = options.profile ? profiles[options.profile] : undefined;
     const adapter = resolveAuthorAdapter(path.dirname(resolved), requestedProfile, options['author-exec']);
-    if (!adapter) throw new Error('Nenhum autor disponível. Instale Codex/OpenCode CLI ou use --author-exec <comando>.');
+    if (!adapter) throw new Error(t('cli.author.unavailable'));
     const result = await authorFlowStudioGraph({
         instruction,
         currentGraph,
@@ -1846,21 +1910,21 @@ const runAuthorCommand = async (instruction: string, targetPath: string, options
 const providerHostOption = (value: string | undefined): FlowProviderSource | undefined => {
     if (!value) return undefined;
     if (value === 'flow' || value === 'cybervinci' || value === 'opencode') return value;
-    throw new Error(`Origem de providers inválida: ${value}. Use flow, cybervinci ou opencode.`);
+    throw new Error(t('cli.providers.invalidSource', { value }));
 };
 
 const readProviderSecret = async (options: FlowStudioCliOptions): Promise<string> => {
     const environmentName = options['api-key-env']?.trim();
     if (environmentName) {
         const value = process.env[environmentName];
-        if (!value?.trim()) throw new Error(`A variável ${environmentName} não contém uma API key.`);
+        if (!value?.trim()) throw new Error(t('cli.providers.envKeyMissing', { name: environmentName }));
         return value.trim();
     }
     if (options['api-key-stdin'] || !process.stdin.isTTY || !process.stdout.isTTY) {
         const chunks: Buffer[] = [];
         for await (const chunk of process.stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
         const value = Buffer.concat(chunks).toString('utf8').trim();
-        if (!value) throw new Error('Nenhuma API key foi recebida por stdin.');
+        if (!value) throw new Error(t('cli.providers.stdinKeyMissing'));
         return value;
     }
     return new Promise<string>((resolve, reject) => {
@@ -1873,13 +1937,13 @@ const readProviderSecret = async (options: FlowStudioCliOptions): Promise<string
             input.pause();
             output.write('\n');
             if (error) reject(error);
-            else if (!value.trim()) reject(new Error('A API key é obrigatória.'));
+            else if (!value.trim()) reject(new Error(t('cli.providers.keyRequired')));
             else resolve(value.trim());
         };
         const onData = (chunk: Buffer | string): void => {
             const text = String(chunk);
             for (const character of text) {
-                if (character === '\u0003') return finish(new Error('Login cancelado.'));
+                if (character === '\u0003') return finish(new Error(t('cli.providers.loginCancelled')));
                 if (character === '\r' || character === '\n') return finish();
                 if (character === '\u007f' || character === '\b') {
                     if (value) { value = value.slice(0, -1); output.write('\b \b'); }
@@ -1889,7 +1953,7 @@ const readProviderSecret = async (options: FlowStudioCliOptions): Promise<string
                 output.write('•');
             }
         };
-        output.write('API key: ');
+        output.write(t('cli.providers.keyPrompt'));
         input.setRawMode?.(true);
         input.resume();
         input.on('data', onData);
@@ -1900,11 +1964,11 @@ const runProvidersCommand = async (remaining: string[], options: FlowStudioCliOp
     const action = remaining[0]?.toLowerCase() || 'list';
     if (action === 'login') {
         const provider = remaining[1] || options.provider;
-        if (!provider) throw new Error('providers login exige <provider>.');
+        if (!provider) throw new Error(t('cli.providers.loginRequiresProvider'));
         const externalSource = options['provider-host'] === 'cybervinci' || options['provider-host'] === 'opencode';
         if (externalSource || options.method) {
             const host = options['provider-host'] === 'flow' ? undefined : options['provider-host'];
-            if (!findProviderHost(host)) throw new Error('Este método de login exige CyberVinci/OpenCode. Para API key standalone, remova --method ou use --source flow.');
+            if (!findProviderHost(host)) throw new Error(t('cli.providers.loginRequiresHost'));
             const args = ['providers', 'login', '--provider', provider];
             if (options.method) args.push('--method', options.method);
             process.exitCode = await runProviderHostCommand(args, host);
@@ -1917,12 +1981,12 @@ const runProvidersCommand = async (remaining: string[], options: FlowStudioCliOp
             ...(options.headers ? { headers: options.headers } : {}),
             ...(options.protocol ? { protocol: options.protocol } : {})
         });
-        process.stdout.write(`Provider ${provider} conectado ao cofre standalone do Flow.\n`);
+        process.stdout.write(`${t('cli.providers.connected', { provider })}\n`);
         return;
     }
     if (action === 'logout') {
         const provider = remaining[1] || options.provider;
-        if (!provider) throw new Error('providers logout exige <provider>.');
+        if (!provider) throw new Error(t('cli.providers.logoutRequiresProvider'));
         if (options['provider-host'] === 'cybervinci' || options['provider-host'] === 'opencode') {
             process.exitCode = await runProviderHostCommand(['providers', 'logout', provider], options['provider-host']);
             return;
@@ -1930,10 +1994,10 @@ const runProvidersCommand = async (remaining: string[], options: FlowStudioCliOp
         const broker = new FlowProviderBroker({ workspaceRoot: process.cwd(), preferredHost: options['provider-host'] });
         await broker.disconnect(provider);
         await broker.stop();
-        process.stdout.write(`Provider ${provider} desconectado do Flow.\n`);
+        process.stdout.write(`${t('cli.providers.disconnected', { provider })}\n`);
         return;
     }
-    if (action !== 'list') throw new Error(`Ação de providers desconhecida: ${action}`);
+    if (action !== 'list') throw new Error(t('cli.providers.unknownAction', { action }));
     const broker = new FlowProviderBroker({ workspaceRoot: process.cwd(), preferredHost: options['provider-host'] });
     try {
         const catalog = await broker.catalog();
@@ -1943,13 +2007,13 @@ const runProvidersCommand = async (remaining: string[], options: FlowStudioCliOp
             process.stdout.write(`${JSON.stringify({ ...catalog, providers }, null, 2)}\n`);
             return;
         }
-        process.stdout.write(`Providers via ${catalog.source} (${providers.length}/${catalog.providers.length})\n\n`);
+        process.stdout.write(`${t('cli.providers.header', { source: catalog.source, shown: String(providers.length), total: String(catalog.providers.length) })}\n\n`);
         for (const provider of providers) {
             const marker = provider.connected ? '●' : '○';
-            const defaultModel = provider.defaultModel ? ` · padrão ${provider.defaultModel}` : '';
-            process.stdout.write(`${marker} ${provider.id} · ${provider.name} · ${provider.models.length} modelo(s)${defaultModel}\n`);
+            const defaultModel = provider.defaultModel ? t('cli.providers.defaultModel', { model: provider.defaultModel }) : '';
+            process.stdout.write(`${t('cli.providers.line', { marker, id: provider.id, name: provider.name, count: String(provider.models.length), defaultModel })}\n`);
         }
-        process.stdout.write('\n● conectado  ○ requer login/API key\n');
+        process.stdout.write(`\n${t('cli.providers.legend')}\n`);
     } finally {
         await broker.stop();
     }
@@ -1965,15 +2029,15 @@ const runModelsCommand = async (remaining: string[], options: FlowStudioCliOptio
             .filter(provider => !requestedProvider || provider.id === requestedProvider)
             .flatMap(provider => provider.models.map(model => ({ provider, model })))
             .filter(item => !search || `${item.model.reference} ${item.model.name} ${item.model.family || ''}`.toLocaleLowerCase('pt-BR').includes(search));
-        if (requestedProvider && !catalog.providers.some(provider => provider.id === requestedProvider)) throw new Error(`Provider não encontrado: ${requestedProvider}`);
+        if (requestedProvider && !catalog.providers.some(provider => provider.id === requestedProvider)) throw new Error(t('cli.models.providerNotFound', { provider: requestedProvider }));
         if (options.json) {
             process.stdout.write(`${JSON.stringify({ source: catalog.source, models: models.map(item => ({ provider: item.provider.id, connected: item.provider.connected, ...item.model })) }, null, 2)}\n`);
             return;
         }
-        process.stdout.write(`Modelos via ${catalog.source} (${models.length})\n\n`);
+        process.stdout.write(`${t('cli.models.header', { source: catalog.source, count: String(models.length) })}\n\n`);
         for (const { provider, model } of models) {
             const marker = provider.connected ? '●' : '○';
-            const context = model.contextWindow ? ` · contexto ${model.contextWindow.toLocaleString('pt-BR')}` : '';
+            const context = model.contextWindow ? t('cli.models.context', { tokens: model.contextWindow.toLocaleString(locale()) }) : '';
             const status = model.status && model.status !== 'active' ? ` · ${model.status}` : '';
             process.stdout.write(`${marker} ${model.reference} · ${model.name}${context}${status}\n`);
         }
@@ -2000,7 +2064,7 @@ const collectBody = async (request: http.IncomingMessage): Promise<Record<string
         });
         request.on('end', () => {
             if (tooLarge) {
-                reject(new HttpStatusError(413, `Body excede ${MAX_HTTP_BODY_BYTES} bytes.`));
+                reject(new HttpStatusError(413, t('server.bodyTooLarge', { bytes: String(MAX_HTTP_BODY_BYTES) })));
                 return;
             }
             const data = Buffer.concat(chunks).toString('utf-8').trim();
@@ -2032,19 +2096,20 @@ const startStudioServerV2 = async (graphPathArg: string | undefined, options: Fl
     const host = options.host || DEFAULT_SERVE_HOST;
     const graphPath = defaultGraphPath(graphPathArg);
     const workspaceRoot = path.resolve(options.workspace || path.dirname(graphPath));
-    const hostMemoryApprovals = await readMemoryApprovalOptions(options['memory-approval'], workspaceRoot);
+    // Read once at start so a malformed --memory-approval fails before the server listens.
+    await readMemoryApprovalOptions(options['memory-approval'], workspaceRoot);
     const allowCommands = toStringArray(options['allow-command']);
-    const allowRunnerHosts = toStringArray(options['allow-runner-host']);
-    if (options['allow-graph-tools'] && !allowCommands.length) throw new Error('--allow-graph-tools exige ao menos um --allow-command <pattern>.');
+    if (options['allow-graph-tools'] && !allowCommands.length) throw new Error(t('cli.command.allowGraphToolsRequiresCommand'));
     const token = options.token?.trim() || randomBytes(24).toString('base64url');
-    const webDirCandidates = [path.resolve(__dirname, '../web'), path.resolve(__dirname, '../src/web')];
-    const webDir = webDirCandidates.find(candidate => existsSync(path.join(candidate, 'index.html')));
-    if (!webDir) throw new Error(`Assets do Flow Studio não encontrados: ${webDirCandidates.join(', ')}`);
+    const studioDirCandidates = STUDIO_WEB_DIR_CANDIDATES.map(candidate => path.resolve(__dirname, candidate));
+    const studioDir = studioDirCandidates.find(candidate => existsSync(path.join(candidate, 'index.html')));
+    if (!studioDir) throw new Error(t('server.assetsNotFound', { paths: studioDirCandidates.join(', ') }));
     assertInsideWorkspace(workspaceRoot, graphPath);
     await assertCanonicalInsideWorkspace(workspaceRoot, graphPath);
     if (!existsSync(graphPath)) await writeGraphFile(graphPath, createFlowStudioTemplate('Novo fluxo'));
 
-    const staticAssets = await loadStudioAssets(webDir);
+    const staticAssets = await loadStudioAssets(studioDir);
+    const studioIndex = staticAssets.get('/') as { body: Buffer | string; type: string };
     const store = new FlowStudioFileRunStore(path.join(workspaceRoot, '.flow-studio', 'runs'));
     await store.initialize();
     const manager = new FlowStudioRunManager(store);
@@ -2058,31 +2123,8 @@ const startStudioServerV2 = async (graphPathArg: string | undefined, options: Fl
         return { graph: { ...graph, modelProfiles: Object.values(profiles) }, profiles };
     };
 
-    const buildLaunchOptions = async (graph: FlowStudioGraph, body: Record<string, unknown> | undefined): Promise<FlowStudioRunLaunchOptions> => {
-        const hydrated = await hydrateGraphProfiles(graph);
-        const providerAdapters = registerGraphRunnerAdapters(parseProviderAdapterOverrides(options['provider-exec'], hydrated.profiles, workspaceRoot), hydrated.graph, hydrated.profiles, workspaceRoot, options.simulate !== true, options['allow-graph-runners'] === true, allowCommands, allowRunnerHosts);
-        const toolAdapters = parseToolAdapterOverrides(options['tool-exec'], workspaceRoot);
-        const playbookAdapters = parsePlaybookAdapterOverrides(options['playbook-exec'], workspaceRoot);
-        if (options['allow-graph-tools']) toolAdapters['*'] = createGraphCommandToolAdapter(workspaceRoot, allowCommands);
-        const requestMemoryApprovals = parseMemoryApprovalPayload(body?.memoryApprovals);
-        return {
-            graph: hydrated.graph,
-            input: isRecord(body?.input) ? body?.input : {},
-            maxSteps: typeof body?.maxSteps === 'number' ? body.maxSteps : options['max-steps'],
-            defaultProvider: parseProviderBinding(body?.defaultProvider as FlowStudioProviderBinding | string | undefined)
-                || parseProviderModel(options.provider, options.model),
-            providerAdapters,
-            toolAdapters,
-            playbookAdapters,
-            memoryAdapter: options['memory-exec'] ? createCommandMemoryAdapter(options['memory-exec'], workspaceRoot) : createWorkspaceMemoryAdapter(workspaceRoot),
-            memoryApprovals: [...hostMemoryApprovals, ...requestMemoryApprovals],
-            modelProfiles: hydrated.profiles,
-            workspaceRoot,
-            resolveSubgraph: async ref => readGraphFile(await resolveWorkspaceFile(workspaceRoot, ref)),
-            gatePolicy: parseGatePolicy(body?.gatePolicy),
-            simulationMode: options.simulate === true
-        };
-    };
+    const launch = createLaunchBuilder({ workspaceRoot, graphPath, options });
+    const buildLaunchOptions = (graph: FlowStudioGraph, body: Record<string, unknown> | undefined): Promise<FlowStudioRunLaunchOptions> => launch.build(graph, body);
 
     const server = http.createServer(async (request, response) => {
         const parsed = new url.URL(request.url || '/', `http://${request.headers.host || `${host}:${port}`}`);
@@ -2091,7 +2133,7 @@ const startStudioServerV2 = async (graphPathArg: string | undefined, options: Fl
         setSecurityHeaders(response);
 
         try {
-            if (!isTrustedOrigin(request, host, port)) return sendJson(response, 403, { ok: false, error: 'Origin não permitida.' });
+            if (!isTrustedOrigin(request, host, port)) return sendJson(response, 403, { ok: false, error: t('server.originNotAllowed') });
             if (method === 'OPTIONS') {
                 response.writeHead(204);
                 response.end();
@@ -2099,11 +2141,16 @@ const startStudioServerV2 = async (graphPathArg: string | undefined, options: Fl
             }
             if (method === 'GET' && staticAssets.has(pathname)) {
                 const asset = staticAssets.get(pathname) as { body: Buffer | string; type: string };
-                response.writeHead(200, { 'Content-Type': asset.type, 'Cache-Control': pathname.startsWith('/vendor/') ? 'public, max-age=31536000, immutable' : 'no-store' });
+                response.writeHead(200, { 'Content-Type': asset.type, 'Cache-Control': pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-store' });
                 response.end(asset.body);
                 return;
             }
-            if (!authorized(request, parsed, token)) return sendJson(response, 401, { ok: false, error: 'Token de sessão ausente ou inválido.' });
+            if (method === 'GET' && isStudioPageRoute(pathname)) {
+                response.writeHead(200, { 'Content-Type': studioIndex.type, 'Cache-Control': 'no-store' });
+                response.end(studioIndex.body);
+                return;
+            }
+            if (!authorized(request, parsed, token)) return sendJson(response, 401, { ok: false, error: t('server.invalidToken') });
 
             if (method === 'GET' && pathname === '/api/health') return sendJson(response, 200, { status: 'ok', product: 'flow-studio-cli', version: FLOW_STUDIO_SCHEMA_VERSION, graphPath, workspaceRoot });
             if (method === 'GET' && pathname === '/api/schema') return sendJson(response, 200, FLOW_STUDIO_GRAPH_SCHEMA);
@@ -2124,7 +2171,7 @@ const startStudioServerV2 = async (graphPathArg: string | undefined, options: Fl
                 const catalog = await providerBroker.catalog();
                 const provider = catalog.providers.find(item => item.id === providerId);
                 const model = provider?.models.find(item => item.id === modelId || item.reference === modelId);
-                if (!provider || !model) return sendJson(response, 404, { ok: false, error: 'Provider ou modelo não encontrado no catálogo.' });
+                if (!provider || !model) return sendJson(response, 404, { ok: false, error: t('server.providerModelNotFound') });
                 const profileSource = provider.connectedSources?.includes('flow')
                     ? 'flow'
                     : provider.connectedSources?.find(source => source === 'cybervinci' || source === 'opencode') || 'flow';
@@ -2163,8 +2210,9 @@ const startStudioServerV2 = async (graphPathArg: string | undefined, options: Fl
             }
             if (method === 'POST' && pathname === '/api/graph') {
                 const body = await collectBody(request);
-                const graph = body?.graph as FlowStudioGraph | undefined;
-                if (!graph) return sendJson(response, 400, { ok: false, error: 'body deve conter graph.' });
+                // On save, routers with rules get their generated condition; invalid rules are reported by the validator.
+                const graph = body?.graph ? (() => { try { return applyGraphRules(body.graph as FlowStudioGraph); } catch { return body.graph as FlowStudioGraph; } })() : undefined;
+                if (!graph) return sendJson(response, 400, { ok: false, error: t('server.graphRequired') });
                 const validation = validateFlowStudioGraph((await hydrateGraphProfiles(graph)).graph);
                 if (!validation.valid) return sendJson(response, 400, validation);
                 const target = await resolveWorkspaceFile(workspaceRoot, typeof body?.path === 'string' ? body.path : graphPath);
@@ -2193,12 +2241,12 @@ const startStudioServerV2 = async (graphPathArg: string | undefined, options: Fl
             if (method === 'POST' && pathname === '/api/author') {
                 const body = await collectBody(request);
                 const instruction = typeof body?.instruction === 'string' ? body.instruction : '';
-                if (!instruction.trim()) return sendJson(response, 400, { ok: false, error: 'instruction é obrigatória.' });
+                if (!instruction.trim()) return sendJson(response, 400, { ok: false, error: t('server.instructionRequired') });
                 const currentGraph = isRecord(body?.currentGraph) ? body?.currentGraph as unknown as FlowStudioGraph : undefined;
                 const hydrated = await hydrateGraphProfiles(currentGraph || await readGraphFile(graphPath));
                 const requestedProfile = typeof body?.profileId === 'string' ? hydrated.profiles[body.profileId] : undefined;
-                const adapter = resolveAuthorAdapter(workspaceRoot, requestedProfile, options['author-exec']);
-                if (!adapter) return sendJson(response, 409, { ok: false, error: 'Nenhum autor disponível. Instale Codex/OpenCode CLI ou configure um comando no perfil.' });
+                const adapter = options.simulate === true && !options['author-exec'] ? createSimulatedAuthorAdapter() : resolveAuthorAdapter(workspaceRoot, requestedProfile, options['author-exec']);
+                if (!adapter) return sendJson(response, 409, { ok: false, error: t('server.authorUnavailable') });
                 const authoringGraph = currentGraph || hydrated.graph;
                 const result = await authorFlowStudioGraph({
                     instruction,
@@ -2215,22 +2263,23 @@ const startStudioServerV2 = async (graphPathArg: string | undefined, options: Fl
             if (method === 'POST' && pathname === '/api/run') {
                 const body = await collectBody(request);
                 const graph = body?.graph as FlowStudioGraph | undefined;
-                if (!graph) return sendJson(response, 400, { ok: false, error: 'body deve conter graph.' });
+                if (!graph) return sendJson(response, 400, { ok: false, error: t('server.graphRequired') });
                 const record = await manager.runAndWait(await buildLaunchOptions(graph, body));
                 return sendJson(response, record.status === 'failed' ? 500 : 200, { ok: record.status === 'completed' || record.status === 'waiting', run: record, result: record.result, events: record.events });
             }
             if (method === 'POST' && pathname === '/api/runs') {
                 const body = await collectBody(request);
                 const graph = body?.graph as FlowStudioGraph | undefined;
-                if (!graph) return sendJson(response, 400, { ok: false, error: 'body deve conter graph.' });
-                const record = await manager.start(await buildLaunchOptions(graph, body));
+                if (!graph) return sendJson(response, 400, { ok: false, error: t('server.graphRequired') });
+                const input = await resolveFeatureRunInput(graph, isRecord(body?.input) ? body.input : undefined, { interactive: false }, launch.feature);
+                const record = await manager.start(await buildLaunchOptions(graph, { ...body, input }));
                 return sendJson(response, 202, { ok: true, run: record });
             }
             if (method === 'GET' && pathname === '/api/runs') return sendJson(response, 200, { runs: await manager.list(Number(parsed.searchParams.get('limit') || 50)) });
             if (method === 'GET' && pathname === '/api/runs/compare') {
                 const leftId = parsed.searchParams.get('left');
                 const rightId = parsed.searchParams.get('right');
-                if (!leftId || !rightId) return sendJson(response, 400, { ok: false, error: 'left e right são obrigatórios.' });
+                if (!leftId || !rightId) return sendJson(response, 400, { ok: false, error: t('server.compareRequired') });
                 return sendJson(response, 200, { ok: true, comparison: compareRunRecords(await manager.status(leftId), await manager.status(rightId)) });
             }
 
@@ -2262,14 +2311,20 @@ const startStudioServerV2 = async (graphPathArg: string | undefined, options: Fl
                 }
             }
 
-            return sendJson(response, 404, { ok: false, error: `Rota não encontrada: ${pathname}` });
+            if (await handleFeatureRoute({
+                request, response, parsed, method, pathname, manager, graphPath, launch, feature: launch.feature,
+                sendJson: (status, payload) => sendJson(response, status, payload),
+                body: () => collectBody(request)
+            })) return;
+
+            return sendJson(response, 404, { ok: false, error: t('server.routeNotFound', { path: pathname }) });
         } catch (error) {
             const status = error instanceof HttpStatusError
                 ? error.status
                 : error instanceof FlowStudioRunRequestError
                     ? 400
                     : error instanceof FlowStudioRunConflictError ? 409 : 500;
-            return sendJson(response, status, { ok: false, error: error instanceof Error ? error.message : String(error) });
+            return sendJson(response, status, { ok: false, error: error instanceof Error ? error.message : String(error), ...(error instanceof FlowStudioRunRequestError && 'errors' in error ? { errors: error.errors } : {}) });
         }
     });
 
@@ -2278,28 +2333,41 @@ const startStudioServerV2 = async (graphPathArg: string | undefined, options: Fl
         server.listen(port, host, resolve);
     });
     const publicUrl = `http://${host}:${port}/?token=${encodeURIComponent(token)}`;
-    process.stdout.write(chalk.green(`Flow Studio server em ${publicUrl}\n`));
-    process.stdout.write(chalk.gray(`Workspace: ${workspaceRoot}\n`));
+    process.stdout.write(chalk.green(`${t('server.listening', { url: publicUrl })}\n`));
+    process.stdout.write(chalk.gray(`${t('server.workspace', { path: workspaceRoot })}\n`));
+    await startFeatures({ manager, launch }, launch.feature);
 };
 
-const loadStudioAssets = async (webDir: string): Promise<Map<string, { body: Buffer | string; type: string }>> => {
-    const assets = new Map<string, { body: Buffer | string; type: string }>();
-    assets.set('/', { body: await fs.readFile(path.join(webDir, 'index.html'), 'utf-8'), type: 'text/html; charset=utf-8' });
-    assets.set('/studio.css', { body: await fs.readFile(path.join(webDir, 'studio.css')), type: 'text/css; charset=utf-8' });
-    assets.set('/studio.js', { body: await fs.readFile(path.join(webDir, 'studio.js')), type: 'text/javascript; charset=utf-8' });
-    const packages: Array<[string, string, string, string]> = [
-        ['/vendor/react.js', 'react', 'umd/react.production.min.js', 'text/javascript; charset=utf-8'],
-        ['/vendor/react-dom.js', 'react-dom', 'umd/react-dom.production.min.js', 'text/javascript; charset=utf-8'],
-        ['/vendor/reactflow.js', 'reactflow', 'dist/umd/index.js', 'text/javascript; charset=utf-8'],
-        ['/vendor/reactflow.css', 'reactflow', 'dist/style.css', 'text/css; charset=utf-8']
-    ];
-    for (const [route, packageName, relative, type] of packages) {
-        const resolvedEntry = require.resolve(packageName);
-        const packageRoot = packageName === 'reactflow'
-            ? path.resolve(path.dirname(resolvedEntry), '..', '..')
-            : path.dirname(resolvedEntry);
-        assets.set(route, { body: await fs.readFile(path.join(packageRoot, relative)), type });
+/**
+ * Where the new Studio build (`@cybervinci/flow-studio-web`) is looked up, relative to `lib/`: the workspace build
+ * output when running from the repository (always the freshest), then the copy the CLI build puts in `lib/web`.
+ */
+const STUDIO_WEB_DIR_CANDIDATES = ['../../flow-studio-web/dist', 'web'];
+
+const STUDIO_ASSET_TYPES: Record<string, string> = {
+    '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+    '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json; charset=utf-8',
+    '.woff2': 'font/woff2', '.woff': 'font/woff', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8'
+};
+
+/** Client-side routes of the Studio: every GET outside the API and file-like paths. */
+const isStudioPageRoute = (pathname: string): boolean =>
+    !pathname.startsWith('/api/') && pathname !== '/api' && !path.posix.basename(pathname).includes('.');
+
+const readStudioBuild = async (assets: Map<string, { body: Buffer | string; type: string }>, root: string, relative = ''): Promise<void> => {
+    for (const entry of await fs.readdir(path.join(root, relative), { withFileTypes: true })) {
+        const child = path.posix.join(relative, entry.name);
+        if (entry.isDirectory()) await readStudioBuild(assets, root, child);
+        else assets.set(`/${child}`, { body: await fs.readFile(path.join(root, child)), type: STUDIO_ASSET_TYPES[path.extname(entry.name).toLowerCase()] || 'application/octet-stream' });
     }
+};
+
+/** The Studio build served at `/`: every file of the build at its own path, and the page itself at `/`. */
+const loadStudioAssets = async (studioDir: string): Promise<Map<string, { body: Buffer | string; type: string }>> => {
+    const assets = new Map<string, { body: Buffer | string; type: string }>();
+    await readStudioBuild(assets, studioDir);
+    assets.set('/', { body: await fs.readFile(path.join(studioDir, 'index.html'), 'utf-8'), type: 'text/html; charset=utf-8' });
+    assets.delete('/index.html');
     return assets;
 };
 
@@ -2334,7 +2402,7 @@ const authorized = (request: http.IncomingMessage, parsed: URL, token: string): 
 
 const assertInsideWorkspace = (workspaceRoot: string, candidate: string): void => {
     const relative = path.relative(path.resolve(workspaceRoot), path.resolve(candidate));
-    if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error(`Caminho fora do workspace: ${candidate}`);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error(t('cli.workspace.outside', { path: candidate }));
 };
 
 const resolveWorkspaceFile = async (workspaceRoot: string, candidate: string): Promise<string> => {
@@ -2360,7 +2428,7 @@ const assertCanonicalInsideWorkspace = async (workspaceRoot: string, candidate: 
     const relativeTail = path.relative(probe, path.resolve(candidate));
     const canonicalCandidate = path.resolve(canonicalExisting, relativeTail);
     const relative = path.relative(root, canonicalCandidate);
-    if (relative.startsWith('..') || path.isAbsolute(relative)) throw new HttpStatusError(403, `Caminho canônico fora do workspace: ${candidate}`);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) throw new HttpStatusError(403, t('cli.workspace.canonicalOutside', { path: candidate }));
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -2407,17 +2475,7 @@ const streamRunEvents = async (request: http.IncomingMessage, response: http.Ser
 
 const startStudioServer = startStudioServerV2;
 const printUsage = (): void => {
-    process.stdout.write(`
-Uso:
-  flow template [nome] [arquivo]
-  flow validate <arquivo>
-  flow providers [list|login|logout] [provider] [--source <flow|cybervinci|opencode>] [--method <nome>] [--api-key-stdin | --api-key-env <variavel>] [--base-url <url>] [--headers <json>] [--protocol <auto|openai|anthropic|google>] [--search <texto>] [--json]
-  flow models [provider] [--source <flow|cybervinci|opencode>] [--search <texto>] [--json]
-  flow author <pedido> [arquivo] [--profile <id>] [--author-exec <comando>] [--tool-exec <toolId=cmd>] [--playbook-exec <playbookId=cmd>]
-  flow run <arquivo> [--input <json|@arquivo>] [--provider <provider>] [--model <provider/model>] [--reasoning <none|low|medium|high|xhigh>] [--provider-exec <provider[:model]=cmd>] [--tool-exec <toolId=cmd>] [--playbook-exec <playbookId=cmd>] [--memory-exec <comando>] [--memory-approval <json|@arquivo>] [--allow-graph-tools --allow-command <pattern>] [--allow-graph-runners --allow-command <pattern> --allow-runner-host <host>] [--max-steps <numero>] [--watch] [--simulate]
-  flow serve [arquivo] [--host <host>] [--port <porta>] [--workspace <pasta>] [--token <token>] [--provider-host <flow|cybervinci|opencode>] [--author-exec <comando>] [--playbook-exec <playbookId=cmd>] [--memory-exec <comando>] [--memory-approval <json|@arquivo>] [--allow-graph-tools --allow-command <pattern>] [--allow-graph-runners --allow-command <pattern> --allow-runner-host <host>] [--simulate]
-  flow tui [arquivo] [as mesmas opcoes de host de run/serve]
-`);
+    process.stdout.write(`\n${t('cli.usage')}\n`);
 };
 
 const extractOptions = (args: ParsedArgs): FlowStudioCliOptions => {
@@ -2461,6 +2519,11 @@ const extractOptions = (args: ParsedArgs): FlowStudioCliOptions => {
         , 'base-url': toStringOption(args, 'base-url')
         , headers: toStringOption(args, 'headers')
         , protocol: toStringOption(args, 'protocol')
+        , clock: toStringOption(args, 'clock'), count: toNumberOption(args, 'count'), autostart: args.autostart === true
+        , 'value-env': toStringOption(args, 'value-env')
+        , action: toStringOption(args, 'action')
+        , set: toStringArrayOption(args, 'set')
+        , 'answer-json': toStringOption(args, 'json')
         , 'provider-host': providerHostOption(toStringOption(args, 'provider-host') || toStringOption(args, 'source'))
     };
     return result;
@@ -2473,7 +2536,7 @@ export async function createFlowStudioCli(argv: string[]): Promise<void> {
         return;
     }
     if (args.version === true) {
-        process.stdout.write('flow 1.74.0\n');
+        process.stdout.write('flow 1.75.0\n');
         return;
     }
 
@@ -2484,6 +2547,8 @@ export async function createFlowStudioCli(argv: string[]): Promise<void> {
 
     switch (command) {
         case 'template': {
+            // `flow template <id>` creates from a shipped template (E10); any other name keeps the blank template.
+            if (isFlowTemplateId(remaining[0])) { await findFeatureCommand('template')?.(remaining, createFeatureContext(path.resolve(options.workspace || process.cwd()), options)); break; }
             const [name, file] = [remaining[0], remaining[1]];
             await runTemplateCommand(args, { name, file });
             break;
@@ -2491,7 +2556,7 @@ export async function createFlowStudioCli(argv: string[]): Promise<void> {
         case 'validate': {
             const file = remaining[0] ?? fallbackPath;
             if (!file) {
-                throw new Error('validate exige <arquivo>.');
+                throw new Error(t('cli.command.validateRequiresFile'));
             }
             await runValidateCommand(file);
             break;
@@ -2504,7 +2569,7 @@ export async function createFlowStudioCli(argv: string[]): Promise<void> {
             break;
         case 'author': {
             const instruction = remaining[0];
-            if (!instruction) throw new Error('author exige <pedido>.');
+            if (!instruction) throw new Error(t('cli.command.authorRequiresRequest'));
             const file = options.out || remaining[1] || defaultGraphPath();
             await runAuthorCommand(instruction, file, options);
             break;
@@ -2512,7 +2577,7 @@ export async function createFlowStudioCli(argv: string[]): Promise<void> {
         case 'run': {
             const file = remaining[0] ?? fallbackPath;
             if (!file) {
-                throw new Error('run exige <arquivo>.');
+                throw new Error(t('cli.command.runRequiresFile'));
             }
             await handleRunCommand(file, {
                 input: options.input,
@@ -2564,11 +2629,17 @@ export async function createFlowStudioCli(argv: string[]): Promise<void> {
         case 'tui':
             await runFlowStudioTui(remaining[0] ?? fallbackPath, options);
             break;
-        default:
+        default: {
             if (!command) {
                 printUsage();
                 return;
             }
-            throw new Error(`Comando desconhecido: ${command}`);
+            const featureCommand = findFeatureCommand(command);
+            if (featureCommand) {
+                await featureCommand(remaining, createFeatureContext(path.resolve(options.workspace || process.cwd()), options));
+                break;
+            }
+            throw new Error(t('cli.command.unknown', { command }));
+        }
     }
 }

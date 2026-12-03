@@ -1,0 +1,15 @@
+{
+    "title": "Settings",
+    "summary": "Language and appearance of the Studio on this computer.",
+    "language": {
+        "title": "Language",
+        "help": "Chosen from your system the first time; your choice is remembered.",
+        "en": "English",
+        "pt-BR": "Português (Brasil)"
+    },
+    "theme": {
+        "title": "Theme",
+        "dark": "Dark",
+        "light": "Light"
+    }
+}

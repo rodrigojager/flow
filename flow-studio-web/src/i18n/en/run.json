@@ -1,0 +1,156 @@
+{
+    "title": "Run {runId}",
+    "summary": "Live node states, the timeline, results, checkpoints and effects of one run.",
+    "loading": "Loading the run…",
+    "notFound": "Run {runId} was not found.",
+    "loadFailed": "Could not load the run: {detail}",
+    "status": {
+        "running": "Running",
+        "waiting": "Needs you",
+        "completed": "Completed",
+        "failed": "Failed",
+        "cancelled": "Cancelled"
+    },
+    "header": {
+        "started": "Started",
+        "duration": "Duration",
+        "tokens": "Tokens",
+        "tokensValue": "{input} in · {output} out",
+        "cost": "Cost",
+        "budget": "Budget used",
+        "noBudget": "No limit",
+        "steps": "Steps",
+        "stepsOf": "{steps} of {max}",
+        "trigger": "Trigger: {kind}",
+        "replayOf": "Replay of {runId}"
+    },
+    "actions": {
+        "follow": "Follow the run",
+        "cancel": "Cancel",
+        "replay": "Replay from the last checkpoint",
+        "allRuns": "All runs"
+    },
+    "notice": {
+        "cancelled": "Cancel requested.",
+        "replayed": "Replay started.",
+        "resumed": "Run resumed."
+    },
+    "tabs": {
+        "aria": "Run details",
+        "live": "Live",
+        "result": "Result",
+        "checkpoints": "Checkpoints",
+        "effects": "Effects",
+        "history": "History"
+    },
+    "live": {
+        "needsYou": "Needs you",
+        "reviewCard": "Review",
+        "dialogLoading": "Loading the dialog…",
+        "running": "Running now",
+        "noneRunning": "No block is running.",
+        "timeline": "Timeline",
+        "noEvents": "No events yet."
+    },
+    "gate": {
+        "title": "Decision needed",
+        "evidence": "Evidence",
+        "evidenceRequired": "Evidence (required)",
+        "evidencePlaceholder": "Describe the check you made or the evidence you saw.",
+        "evidenceName": "Approval evidence",
+        "continue": "Continue",
+        "fail": "Fail",
+        "wait": "Wait",
+        "checking": "Checking memories…"
+    },
+    "memory": {
+        "title": "Proposed memories",
+        "count": "{count, plural, one {# candidate} other {# candidates}}",
+        "notice": "Nothing is approved automatically. Mark only the revisions that may be written; the server checks the content and makes a digest before the run continues.",
+        "identity": "Revision {revision} · {status}",
+        "status": {
+            "candidate": "Waiting for approval",
+            "approved": "Pre-approved",
+            "rejected": "Rejected",
+            "written": "Already written",
+            "failed": "Failed"
+        },
+        "target": "Write to",
+        "targetEmpty": "Choose a Write memory block",
+        "origin": "Found at {path}",
+        "notEligible": "This item cannot be approved in this gate because of its status.",
+        "needTarget": "Choose the Write memory block and the exact target before marking this candidate.",
+        "footnote": "Items left unmarked continue without permission to be written.",
+        "errorTarget": "Choose a Write memory block for the memory \"{id}\".",
+        "errorStatus": "The memory \"{id}\" cannot be approved in its current status.",
+        "errorDigest": "The server did not return a valid SHA-256 candidate digest. No memory was approved."
+    },
+    "wait": {
+        "signalTitle": "Signal needed",
+        "timerTitle": "Waiting for time",
+        "expected": "Expected event: {event}",
+        "untilText": "This flow continues at the scheduled time.",
+        "durationText": "This flow continues after the configured duration.",
+        "deadline": "Event deadline: {time} · On timeout: {action}",
+        "release": "Release at {time}",
+        "onTimeoutContinue": "continue",
+        "onTimeoutFail": "fail",
+        "remaining": "{remaining} left",
+        "reached": "Time reached. The flow can continue.",
+        "expired": "Deadline passed. Check it to apply the timeout policy.",
+        "unknown": "The deadline could not be determined.",
+        "event": "Event",
+        "correlation": "Correlation key",
+        "sendSignal": "Send signal",
+        "checkExpiry": "Check the deadline",
+        "continueFlow": "Continue the flow",
+        "checkDeadline": "Check the time"
+    },
+    "result": {
+        "artifacts": "Artifacts",
+        "noArtifacts": "This run has no artifacts yet.",
+        "compare": "Compare runs",
+        "compareWith": "Compare with",
+        "compareEmpty": "Choose another run",
+        "noOtherRuns": "There is no other run of this flow to compare with.",
+        "comparison": "Differences between runs",
+        "changedKeys": "Changed state keys",
+        "pathDiff": "Different path: only before [{left}] · only now [{right}]",
+        "delta": {
+            "costUsd": "Cost (USD)",
+            "inputTokens": "Input tokens",
+            "outputTokens": "Output tokens",
+            "durationMs": "Duration (ms)",
+            "steps": "Steps"
+        },
+        "state": "Final state",
+        "raw": "Raw JSON"
+    },
+    "checkpoints": {
+        "empty": "No checkpoints yet.",
+        "replay": "Replay from here",
+        "replayHint": "Start a new run from this snapshot",
+        "internal": "Internal snapshot",
+        "reason": {
+            "node-complete": "Block done",
+            "gate": "Gate",
+            "wait": "Wait",
+            "dialog": "Dialog",
+            "failure": "Failure",
+            "manual": "Manual"
+        }
+    },
+    "effects": {
+        "empty": "This run has no effects.",
+        "status": {
+            "started": "Started",
+            "completed": "Completed",
+            "failed": "Failed",
+            "uncertain": "Uncertain",
+            "skipped": "Skipped"
+        }
+    },
+    "history": {
+        "empty": "No runs of this flow yet."
+    }
+}

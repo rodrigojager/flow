@@ -1,0 +1,71 @@
+@import 'tailwindcss';
+@import './design/tokens.css';
+@import './design/widgets.css';
+
+@theme inline {
+    --color-bg: var(--bg);
+    --color-bg2: var(--bg2);
+    --color-panel: var(--panel);
+    --color-panel2: var(--panel2);
+    --color-raise: var(--raise);
+    --color-line: var(--line);
+    --color-line2: var(--line2);
+    --color-tx: var(--tx);
+    --color-tx2: var(--tx2);
+    --color-tx3: var(--tx3);
+    --color-blue: var(--blue);
+    --color-green: var(--green);
+    --color-amber: var(--amber);
+    --color-rose: var(--rose);
+    --color-violet: var(--violet);
+    --font-sans: var(--font-sans);
+    --font-mono: var(--font-mono);
+}
+
+html,
+body,
+#root {
+    height: 100%;
+    margin: 0;
+}
+
+body {
+    background: var(--bg);
+    color: var(--tx);
+    font: 13px/1.4 var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+button,
+input,
+select,
+textarea {
+    font: inherit;
+    color: inherit;
+}
+
+:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+
+code,
+kbd,
+.mono {
+    font-family: var(--font-mono);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+    }
+}

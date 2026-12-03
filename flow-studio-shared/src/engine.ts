@@ -4,12 +4,25 @@ import { promises as fs, realpathSync } from 'node:fs';
 import * as path from 'node:path';
 import { context as otelContext, metrics, Span, SpanStatusCode, trace } from '@opentelemetry/api';
 import { FLOW_STUDIO_SCHEMA_VERSION } from './types';
+import { blockHandlerFor, FLOW_STUDIO_NODE_TYPES } from './blocks/index';
+import { hostMatchesPattern } from './blocks/common';
+import { t } from './i18n';
+import './messages/engine';
+import { validateEntrySchema } from './input-schema';
+import { validateDialogAnswer, type FlowDialogFieldError } from './dialog/index';
+import { validateGraphTriggers } from './schedule';
+import { validateRouterRules } from './rules';
 import type {
     FlowStudioArtifact,
+    FlowStudioBlockHandler,
+    FlowStudioBlockOutcome,
+    FlowStudioBlockRuntime,
     FlowStudioBudgetSpec,
     FlowStudioCheckpoint,
     FlowStudioContext,
     FlowStudioContextPack,
+    FlowStudioDialogAnswer,
+    FlowStudioDialogConfig,
     FlowStudioConcurrencyLimiter,
     FlowStudioEdge,
     FlowStudioEffectKind,
@@ -60,8 +73,8 @@ export const FLOW_STUDIO_MAX_EVENT_TOTAL_BYTES = 32 * 1024 * 1024;
 export const FLOW_STUDIO_MAX_CHECKPOINTS = 4_096;
 export const FLOW_STUDIO_MAX_CHECKPOINT_TOTAL_BYTES = 128 * 1024 * 1024;
 const FLOW_STUDIO_MAX_DURATION_DEFAULT = 24 * 60 * 60 * 1_000;
-const FLOW_STUDIO_TRACER = trace.getTracer('@cybervinci/flow-engine', '1.74.0');
-const FLOW_STUDIO_METER = metrics.getMeter('@cybervinci/flow-engine', '1.74.0');
+const FLOW_STUDIO_TRACER = trace.getTracer('@cybervinci/flow-engine', '1.75.0');
+const FLOW_STUDIO_METER = metrics.getMeter('@cybervinci/flow-engine', '1.75.0');
 const FLOW_STUDIO_RUNS = FLOW_STUDIO_METER.createCounter('flow_studio.runs', { description: 'Flow Studio runs by terminal status.' });
 const FLOW_STUDIO_DURATION = FLOW_STUDIO_METER.createHistogram('flow_studio.run.duration', { unit: 'ms', description: 'End-to-end Flow Studio run duration.' });
 const FLOW_STUDIO_COST = FLOW_STUDIO_METER.createHistogram('flow_studio.run.cost', { unit: 'USD', description: 'Reported or estimated Flow Studio run cost.' });
@@ -74,11 +87,12 @@ type InternalFlowStudioRunRequest = FlowStudioRunRequest & {
     [INTERNAL_GRAPH_DIGEST]?: string;
 };
 
-const NODE_TYPES: FlowStudioNodeType[] = [
-    'input', 'context', 'agent', 'playbook', 'action', 'command', 'memory_write',
-    'router', 'fork', 'dynamic_parallel', 'tournament', 'join', 'gate',
-    'wait', 'subgraph', 'loop', 'transform', 'report', 'end'
-];
+const NODE_TYPES: readonly FlowStudioNodeType[] = FLOW_STUDIO_NODE_TYPES;
+
+/** Translates an `engine.*` message; parameters are passed as text so numbers keep today's unformatted output. */
+function msg(key: string, params?: Record<string, unknown>): string {
+    return t(`engine.${key}`, params && Object.fromEntries(Object.entries(params).map(([name, value]) => [name, String(value)])));
+}
 
 export const FLOW_STUDIO_DEFAULT_MODEL_PROFILES: Record<string, FlowStudioModelProfile> = {
     'cybervinci/default': {
@@ -287,24 +301,24 @@ function validateFlowStudioGraphInternal(graph: FlowStudioGraph, seen: Set<FlowS
     };
 
     if (!graph || typeof graph !== 'object' || Array.isArray(graph)) {
-        return { valid: false, errors: [{ kind: 'error', code: 'graph.invalid', message: 'O grafo deve ser um objeto.', path: 'root' }], warnings: [] };
+        return { valid: false, errors: [{ kind: 'error', code: 'graph.invalid', message: msg('validation.graphNotObject'), path: 'root' }], warnings: [] };
     }
     if (seen.has(graph)) {
-        return { valid: false, errors: [{ kind: 'error', code: 'graph.recursive-object', message: 'O GraphSpec contém uma referência circular em memória.', path: 'root' }], warnings: [] };
+        return { valid: false, errors: [{ kind: 'error', code: 'graph.recursive-object', message: msg('validation.graphRecursive'), path: 'root' }], warnings: [] };
     }
     seen.add(graph);
     for (const issue of validateGraphSpecSchema(graph)) {
         error('schema.invalid', issue.message, issue.path);
     }
     if (graph.version !== FLOW_STUDIO_SCHEMA_VERSION) {
-        error('graph.version', `A versão deve ser "${FLOW_STUDIO_SCHEMA_VERSION}".`, 'version', 'Crie um grafo v2; não há compatibilidade implícita com versões anteriores.');
+        error('graph.version', msg('validation.graphVersion', { version: FLOW_STUDIO_SCHEMA_VERSION }), 'version', msg('validation.graphVersionHint'));
     }
-    if (!graph.id?.trim()) error('graph.id', 'O id do fluxo é obrigatório.', 'id');
-    if (!graph.name?.trim()) error('graph.name', 'O nome do fluxo é obrigatório.', 'name');
-    if (!graph.start?.trim()) error('graph.start', 'O nó inicial é obrigatório.', 'start');
-    if (isRecord(graph.state?.initial) && hasReservedRoot(graph.state?.initial)) error('state.reserved', 'state.initial não pode declarar o namespace interno _flowStudio.', 'state/initial');
-    if (!Array.isArray(graph.nodes) || graph.nodes.length === 0) error('graph.nodes', 'O fluxo precisa de pelo menos um nó.', 'nodes');
-    if (!Array.isArray(graph.edges)) error('graph.edges', 'edges deve ser uma lista.', 'edges');
+    if (!graph.id?.trim()) error('graph.id', msg('validation.graphId'), 'id');
+    if (!graph.name?.trim()) error('graph.name', msg('validation.graphName'), 'name');
+    if (!graph.start?.trim()) error('graph.start', msg('validation.graphStart'), 'start');
+    if (isRecord(graph.state?.initial) && hasReservedRoot(graph.state?.initial)) error('state.reserved', msg('validation.stateReserved'), 'state/initial');
+    if (!Array.isArray(graph.nodes) || graph.nodes.length === 0) error('graph.nodes', msg('validation.graphNodes'), 'nodes');
+    if (!Array.isArray(graph.edges)) error('graph.edges', msg('validation.graphEdges'), 'edges');
 
     const nodes = Array.isArray(graph.nodes) ? graph.nodes : [];
     const edges = Array.isArray(graph.edges) ? graph.edges : [];
@@ -314,19 +328,19 @@ function validateFlowStudioGraphInternal(graph: FlowStudioGraph, seen: Set<FlowS
 
     for (const [index, runner] of (graph.runners || []).entries()) {
         const base = `runners/${index}`;
-        if (!runner.id?.trim() || !runner.name?.trim()) error('runner.invalid', 'Cada runner precisa de id e name.', base);
+        if (!runner.id?.trim() || !runner.name?.trim()) error('runner.invalid', msg('validation.runnerInvalid'), base);
         if (runner.kind === 'command' || runner.kind === 'mcp') {
-            if (!runner.command?.trim()) error('runner.command', `O runner "${runner.id}" exige command.`, `${base}/command`);
+            if (!runner.command?.trim()) error('runner.command', msg('validation.runnerCommand', { runnerId: runner.id }), `${base}/command`);
         }
         if (runner.kind === 'http' || runner.kind === 'worker' || runner.kind === 'llm') {
-            if (!runner.endpoint && !runner.command) error('runner.endpoint', `O runner "${runner.id}" exige endpoint ou command.`, base);
+            if (!runner.endpoint && !runner.command) error('runner.endpoint', msg('validation.runnerEndpoint', { runnerId: runner.id }), base);
             if (runner.endpoint) {
                 try {
                     const endpoint = new URL(runner.endpoint);
-                    if (!['http:', 'https:'].includes(endpoint.protocol)) error('runner.endpoint.protocol', `O endpoint de "${runner.id}" precisa usar HTTP(S).`, `${base}/endpoint`);
-                    if (!networkHostAllowed(endpoint, graph.permissions?.networkHosts || [])) error('runner.endpoint.permission', `O host ${endpoint.host} não está autorizado em permissions.networkHosts.`, `${base}/endpoint`);
+                    if (!['http:', 'https:'].includes(endpoint.protocol)) error('runner.endpoint.protocol', msg('validation.runnerEndpointProtocol', { runnerId: runner.id }), `${base}/endpoint`);
+                    if (!networkHostAllowed(endpoint, graph.permissions?.networkHosts || [])) error('runner.endpoint.permission', msg('validation.runnerEndpointPermission', { host: endpoint.host }), `${base}/endpoint`);
                 } catch {
-                    error('runner.endpoint.invalid', `O endpoint de "${runner.id}" não é uma URL válida.`, `${base}/endpoint`);
+                    error('runner.endpoint.invalid', msg('validation.runnerEndpointInvalid', { runnerId: runner.id }), `${base}/endpoint`);
                 }
             }
         }
@@ -335,142 +349,147 @@ function validateFlowStudioGraphInternal(graph: FlowStudioGraph, seen: Set<FlowS
     for (const [index, node] of nodes.entries()) {
         const base = `nodes/${index}`;
         if (!node || typeof node !== 'object') {
-            error('node.invalid', 'Cada nó deve ser um objeto.', base);
+            error('node.invalid', msg('validation.nodeInvalid'), base);
             continue;
         }
         if (!node.id?.trim()) {
-            error('node.id', 'Cada nó precisa de id.', `${base}/id`);
+            error('node.id', msg('validation.nodeId'), `${base}/id`);
             continue;
         }
-        if (nodeById.has(node.id)) error('node.duplicate', `Id de nó duplicado: "${node.id}".`, `${base}/id`);
+        if (nodeById.has(node.id)) error('node.duplicate', msg('validation.nodeDuplicate', { nodeId: node.id }), `${base}/id`);
         nodeById.set(node.id, node);
-        if (!isValidNodeType(node.type)) error('node.type', `Tipo não suportado: "${String(node.type)}".`, `${base}/type`);
-        if (!node.label?.trim()) error('node.label', `O nó "${node.id}" precisa de label.`, `${base}/label`);
+        if (!isValidNodeType(node.type)) error('node.type', msg('validation.nodeType', { nodeType: String(node.type) }), `${base}/type`);
+        if (!node.label?.trim()) error('node.label', msg('validation.nodeLabel', { nodeId: node.id }), `${base}/label`);
 
         const binding = node.runner || node.provider;
         if (['agent', 'report'].includes(node.type)) {
-            if (!node.prompt?.trim()) warn('node.prompt', `O nó "${node.id}" não possui prompt.`, `${base}/prompt`);
-            if (!binding?.providerId?.trim()) warn('node.runner.default', `O nó "${node.id}" usará o runner padrão da execução.`, `${base}/runner`);
+            if (!node.prompt?.trim()) warn('node.prompt', msg('validation.nodePrompt', { nodeId: node.id }), `${base}/prompt`);
+            if (!binding?.providerId?.trim()) warn('node.runner.default', msg('validation.nodeRunnerDefault', { nodeId: node.id }), `${base}/runner`);
         }
         if (binding) {
             const profile = resolveModel(binding, profileById);
-            if (binding.profileId && !profileById[binding.profileId]) error('runner.profile.unknown', `Perfil "${binding.profileId}" não existe.`, `${base}/runner/profileId`);
-            if (binding.modelId && !profile) error('runner.model.unknown', `Modelo "${binding.modelId}" não existe no catálogo.`, `${base}/runner/modelId`);
-            if (binding.runnerId && !runnerById.has(binding.runnerId)) error('runner.unknown', `Runner "${binding.runnerId}" não existe no catálogo.`, `${base}/runner/runnerId`);
+            if (binding.profileId && !profileById[binding.profileId]) error('runner.profile.unknown', msg('validation.runnerProfileUnknown', { profileId: binding.profileId }), `${base}/runner/profileId`);
+            if (binding.modelId && !profile) error('runner.model.unknown', msg('validation.runnerModelUnknown', { modelId: binding.modelId }), `${base}/runner/modelId`);
+            if (binding.runnerId && !runnerById.has(binding.runnerId)) error('runner.unknown', msg('validation.runnerUnknown', { runnerId: binding.runnerId }), `${base}/runner/runnerId`);
             const available = new Set<FlowStudioRunnerCapability>([
                 ...(profile?.capabilities || []), ...(binding.runnerId ? runnerById.get(binding.runnerId)?.capabilities || [] : [])
             ]);
             for (const capability of binding.requiredCapabilities || []) {
-                if (!available.has(capability)) error('runner.capability', `O runner de "${node.id}" não declara a capability "${capability}".`, `${base}/runner/requiredCapabilities`);
+                if (!available.has(capability)) error('runner.capability', msg('validation.runnerCapability', { nodeId: node.id, capability }), `${base}/runner/requiredCapabilities`);
             }
             for (const [fallbackIndex, fallback] of (binding.fallbacks || []).entries()) validateRunnerBindingTree(fallback, `${base}/runner/fallbacks/${fallbackIndex}`, profileById, runnerById, error);
         }
-        if (node.type === 'action' && (!node.tools?.length)) error('action.tools', `A Action "${node.id}" precisa de pelo menos uma ferramenta.`, `${base}/tools`);
+        if (node.type === 'action' && (!node.tools?.length)) error('action.tools', msg('validation.actionTools', { nodeId: node.id }), `${base}/tools`);
+        if (node.type === 'input' && node.input?.schema !== undefined) validateEntrySchema(node.input.schema, (kind, code, message, at) => issues.push({ kind, code, message, path: `${base}/input/schema${at ? `/${at}` : ''}` }));
+        if (node.rules) validateRouterRules(node, (kind, code, message, at) => issues.push({ kind, code, message, path: `${base}/${at}` }));
         if (node.type === 'context') {
             const config = node.context;
-            if (!config || (!config.query?.trim() && !config.statePaths?.length && !config.filePaths?.length && !config.tags?.length)) error('context.sources', `O Context "${node.id}" precisa de query, paths, arquivos ou tags.`, `${base}/context`);
+            if (!config || (!config.query?.trim() && !config.statePaths?.length && !config.filePaths?.length && !config.tags?.length)) error('context.sources', msg('validation.contextSources', { nodeId: node.id }), `${base}/context`);
             for (const [field, values] of [['statePaths', config?.statePaths], ['filePaths', config?.filePaths]] as Array<[string, string[] | undefined]>) {
-                for (const value of values || []) if (!isSafeStatePath(value.replace(/[\\/]/g, '.'))) error('context.path.unsafe', `O Context "${node.id}" contém path proibido.`, `${base}/context/${field}`);
+                for (const value of values || []) if (!isSafeStatePath(value.replace(/[\\/]/g, '.'))) error('context.path.unsafe', msg('validation.contextPathUnsafe', { nodeId: node.id }), `${base}/context/${field}`);
             }
-            if (config?.outputPath && !isSafeStatePath(config.outputPath)) error('context.output.unsafe', `O destino do Context "${node.id}" é proibido.`, `${base}/context/outputPath`);
-            if (config?.scopes?.includes('agent') && !config.scopeId?.trim()) error('context.scope.agent', `O Context "${node.id}" exige scopeId para o escopo agent.`, `${base}/context/scopeId`);
+            if (config?.outputPath && !isSafeStatePath(config.outputPath)) error('context.output.unsafe', msg('validation.contextOutputUnsafe', { nodeId: node.id }), `${base}/context/outputPath`);
+            if (config?.scopes?.includes('agent') && !config.scopeId?.trim()) error('context.scope.agent', msg('validation.contextScopeAgent', { nodeId: node.id }), `${base}/context/scopeId`);
         }
         if (node.type === 'command') {
             const config = node.command;
-            if (!config?.command?.trim()) error('command.required', `O Command "${node.id}" precisa de executável.`, `${base}/command/command`);
+            if (!config?.command?.trim()) error('command.required', msg('validation.commandRequired', { nodeId: node.id }), `${base}/command/command`);
             const effect = config?.effect || 'command';
-            if (effect !== 'none' && effect !== 'read' && !config?.idempotencyKey) error('command.idempotency', `O Command "${node.id}" mutável exige idempotencyKey.`, `${base}/command/idempotencyKey`);
-            if (effect !== 'none' && effect !== 'read' && (config?.retries || 0) > 0) error('command.retry.unsafe', `O Command "${node.id}" mutável não pode repetir automaticamente após resultado ambíguo.`, `${base}/command/retries`);
-            if (!hasPermissionDeclaration(graph.permissions, node.permissions, config?.requiredPermissions || [permissionForEffect(effect)])) warn('command.permission', `O Command "${node.id}" não possui permissão explícita.`, `${base}/permissions`);
+            if (effect !== 'none' && effect !== 'read' && !config?.idempotencyKey) error('command.idempotency', msg('validation.commandIdempotency', { nodeId: node.id }), `${base}/command/idempotencyKey`);
+            if (effect !== 'none' && effect !== 'read' && (config?.retries || 0) > 0) error('command.retry.unsafe', msg('validation.commandRetryUnsafe', { nodeId: node.id }), `${base}/command/retries`);
+            if (!hasPermissionDeclaration(graph.permissions, node.permissions, config?.requiredPermissions || [permissionForEffect(effect)])) warn('command.permission', msg('validation.commandPermission', { nodeId: node.id }), `${base}/permissions`);
         }
         if (node.type === 'memory_write') {
             const config = node.memoryWrite;
-            if (!config?.candidatesFrom?.trim()) error('memory.candidates', `O Memory Write "${node.id}" precisa de candidatesFrom.`, `${base}/memoryWrite/candidatesFrom`);
-            if (config?.candidatesFrom && !isSafeStatePath(config.candidatesFrom)) error('memory.candidates.unsafe', `O Memory Write "${node.id}" contém candidatesFrom proibido.`, `${base}/memoryWrite/candidatesFrom`);
-            if (config?.outputPath && !isSafeStatePath(config.outputPath)) error('memory.output.unsafe', `O destino do Memory Write "${node.id}" é proibido.`, `${base}/memoryWrite/outputPath`);
-            if (!config?.idempotencyKey) warn('memory.idempotency', `O Memory Write "${node.id}" usará a identidade candidato+revisão como chave idempotente.`, `${base}/memoryWrite/idempotencyKey`);
-            if (config?.scope === 'agent' && !config.scopeId?.trim()) error('memory.scope.agent', `O Memory Write "${node.id}" exige scopeId para o escopo agent.`, `${base}/memoryWrite/scopeId`);
+            if (!config?.candidatesFrom?.trim()) error('memory.candidates', msg('validation.memoryCandidates', { nodeId: node.id }), `${base}/memoryWrite/candidatesFrom`);
+            if (config?.candidatesFrom && !isSafeStatePath(config.candidatesFrom)) error('memory.candidates.unsafe', msg('validation.memoryCandidatesUnsafe', { nodeId: node.id }), `${base}/memoryWrite/candidatesFrom`);
+            if (config?.outputPath && !isSafeStatePath(config.outputPath)) error('memory.output.unsafe', msg('validation.memoryOutputUnsafe', { nodeId: node.id }), `${base}/memoryWrite/outputPath`);
+            if (!config?.idempotencyKey) warn('memory.idempotency', msg('validation.memoryIdempotency', { nodeId: node.id }), `${base}/memoryWrite/idempotencyKey`);
+            if (config?.scope === 'agent' && !config.scopeId?.trim()) error('memory.scope.agent', msg('validation.memoryScopeAgent', { nodeId: node.id }), `${base}/memoryWrite/scopeId`);
         }
         if (node.type === 'playbook') {
             const config = node.playbook;
-            if (!config?.playbookId?.trim()) error('playbook.id', `O Playbook "${node.id}" precisa de playbookId.`, `${base}/playbook/playbookId`);
-            if (!config?.graphId && !config?.graphRef && !config?.inline && !config?.idempotencyKey) error('playbook.idempotency', `O Playbook externo "${node.id}" exige idempotencyKey.`, `${base}/playbook/idempotencyKey`);
-            for (const [source, target] of Object.entries(config?.input || {})) if (!isSafeStatePath(source) || !isSafeStatePath(target)) error('playbook.input.unsafe', `Mapeamento de entrada proibido no Playbook "${node.id}".`, `${base}/playbook/input`);
-            for (const [source, target] of Object.entries(config?.output || {})) if (!isSafeStatePath(source) || !isSafeStatePath(target)) error('playbook.output.unsafe', `Mapeamento de saída proibido no Playbook "${node.id}".`, `${base}/playbook/output`);
+            if (!config?.playbookId?.trim()) error('playbook.id', msg('validation.playbookId', { nodeId: node.id }), `${base}/playbook/playbookId`);
+            if (!config?.graphId && !config?.graphRef && !config?.inline && !config?.idempotencyKey) error('playbook.idempotency', msg('validation.playbookIdempotency', { nodeId: node.id }), `${base}/playbook/idempotencyKey`);
+            for (const [source, target] of Object.entries(config?.input || {})) if (!isSafeStatePath(source) || !isSafeStatePath(target)) error('playbook.input.unsafe', msg('validation.playbookInputUnsafe', { nodeId: node.id }), `${base}/playbook/input`);
+            for (const [source, target] of Object.entries(config?.output || {})) if (!isSafeStatePath(source) || !isSafeStatePath(target)) error('playbook.output.unsafe', msg('validation.playbookOutputUnsafe', { nodeId: node.id }), `${base}/playbook/output`);
         }
-        if (node.type === 'router' && !node.condition?.trim() && !edges.some(edge => edge.from === node.id && edge.guard)) error('router.condition', `O Router "${node.id}" precisa de condição ou guards nas arestas.`, `${base}/condition`);
+        if (node.type === 'router' && !node.condition?.trim() && !edges.some(edge => edge.from === node.id && edge.guard)) error('router.condition', msg('validation.routerCondition', { nodeId: node.id }), `${base}/condition`);
         if (node.condition?.trim()) validateExpression(node.condition, `${base}/condition`, error);
         if (node.type === 'fork') {
-            if (!node.fork?.branches?.length) error('fork.branches', `O Fork "${node.id}" precisa de branches.`, `${base}/fork/branches`);
-            if (!node.fork?.join) error('fork.join', `O Fork "${node.id}" precisa indicar o Join.`, `${base}/fork/join`);
+            if (!node.fork?.branches?.length) error('fork.branches', msg('validation.forkBranches', { nodeId: node.id }), `${base}/fork/branches`);
+            if (!node.fork?.join) error('fork.join', msg('validation.forkJoin', { nodeId: node.id }), `${base}/fork/join`);
         }
         if (node.type === 'dynamic_parallel') {
             const config = node.dynamicParallel;
-            if (!config?.itemsFrom?.trim() || !config?.worker) error('dynamic.config', `O Dynamic Parallel "${node.id}" precisa de itemsFrom e worker.`, `${base}/dynamicParallel`);
+            if (!config?.itemsFrom?.trim() || !config?.worker) error('dynamic.config', msg('validation.dynamicConfig', { nodeId: node.id }), `${base}/dynamicParallel`);
             if (config?.itemsFrom) validateExpression(config.itemsFrom, `${base}/dynamicParallel/itemsFrom`, error);
-            if (config?.itemVariable && !isSafeStatePath(config.itemVariable)) error('dynamic.item_variable.unsafe', `itemVariable proibido no Dynamic Parallel "${node.id}".`, `${base}/dynamicParallel/itemVariable`);
-            if (config?.outputPath && !isSafeStatePath(config.outputPath)) error('dynamic.output.unsafe', `Destino proibido no Dynamic Parallel "${node.id}".`, `${base}/dynamicParallel/outputPath`);
-            if (config?.failurePolicy === 'threshold' && config.failureThreshold === undefined) error('dynamic.threshold', `O Dynamic Parallel "${node.id}" exige failureThreshold.`, `${base}/dynamicParallel/failureThreshold`);
+            if (config?.itemVariable && !isSafeStatePath(config.itemVariable)) error('dynamic.item_variable.unsafe', msg('validation.dynamicItemVariableUnsafe', { nodeId: node.id }), `${base}/dynamicParallel/itemVariable`);
+            if (config?.outputPath && !isSafeStatePath(config.outputPath)) error('dynamic.output.unsafe', msg('validation.dynamicOutputUnsafe', { nodeId: node.id }), `${base}/dynamicParallel/outputPath`);
+            if (config?.failurePolicy === 'threshold' && config.failureThreshold === undefined) error('dynamic.threshold', msg('validation.dynamicThreshold', { nodeId: node.id }), `${base}/dynamicParallel/failureThreshold`);
             if (config?.worker) validateEmbeddedNode(config.worker, `${base}/dynamicParallel/worker`, 'worker', error, graph, profileById, runnerById);
         }
         if (node.type === 'tournament') {
             const config = node.tournament;
-            if (!config?.candidatesFrom?.trim() || !config?.judge) error('tournament.config', `O Tournament "${node.id}" precisa de candidatesFrom e judge.`, `${base}/tournament`);
+            if (!config?.candidatesFrom?.trim() || !config?.judge) error('tournament.config', msg('validation.tournamentConfig', { nodeId: node.id }), `${base}/tournament`);
             if (config?.candidatesFrom) validateExpression(config.candidatesFrom, `${base}/tournament/candidatesFrom`, error);
-            if (!config?.criteria?.length || config.criteria.some(item => !item.trim())) error('tournament.criteria', `O Tournament "${node.id}" precisa de critérios não vazios.`, `${base}/tournament/criteria`);
-            if (config?.outputPath && !isSafeStatePath(config.outputPath)) error('tournament.output.unsafe', `Destino proibido no Tournament "${node.id}".`, `${base}/tournament/outputPath`);
+            if (!config?.criteria?.length || config.criteria.some(item => !item.trim())) error('tournament.criteria', msg('validation.tournamentCriteria', { nodeId: node.id }), `${base}/tournament/criteria`);
+            if (config?.outputPath && !isSafeStatePath(config.outputPath)) error('tournament.output.unsafe', msg('validation.tournamentOutputUnsafe', { nodeId: node.id }), `${base}/tournament/outputPath`);
             if (config?.judge) validateEmbeddedNode(config.judge, `${base}/tournament/judge`, 'judge', error, graph, profileById, runnerById);
         }
         if (node.type === 'join') {
             const inbound = edges.filter(edge => edge.to === node.id).length;
             if (inbound < 2) warn('join.inbound', `O Join "${node.id}" possui menos de duas entradas.`, base);
-            if (node.join?.strategy === 'quorum' && (!node.join.quorum || node.join.quorum < 1)) error('join.quorum', `O Join "${node.id}" exige quorum positivo.`, `${base}/join/quorum`);
+            if (node.join?.strategy === 'quorum' && (!node.join.quorum || node.join.quorum < 1)) error('join.quorum', msg('validation.joinQuorum', { nodeId: node.id }), `${base}/join/quorum`);
         }
         if (node.type === 'loop') {
-            if (!node.loop?.bodyStart || !node.loop.condition) error('loop.config', `O Loop "${node.id}" precisa de bodyStart e condition.`, `${base}/loop`);
-            if (!Number.isInteger(node.loop?.maxIterations) || (node.loop?.maxIterations || 0) < 1) error('loop.bound', `O Loop "${node.id}" exige maxIterations positivo.`, `${base}/loop/maxIterations`);
+            if (!node.loop?.bodyStart || !node.loop.condition) error('loop.config', msg('validation.loopConfig', { nodeId: node.id }), `${base}/loop`);
+            if (!Number.isInteger(node.loop?.maxIterations) || (node.loop?.maxIterations || 0) < 1) error('loop.bound', msg('validation.loopBound', { nodeId: node.id }), `${base}/loop/maxIterations`);
             if (node.loop?.condition) validateExpression(node.loop.condition, `${base}/loop/condition`, error);
             if (node.loop?.breakWhen) validateExpression(node.loop.breakWhen, `${base}/loop/breakWhen`, error);
         }
         if (node.type === 'wait') validateWait(node, base, error);
-        if (node.type === 'subgraph' && !node.subgraph?.inline && !node.subgraph?.graphId && !node.subgraph?.graphRef) error('subgraph.ref', `O Subgraph "${node.id}" precisa de inline, graphId ou graphRef.`, `${base}/subgraph`);
+        if (node.type === 'subgraph' && !node.subgraph?.inline && !node.subgraph?.graphId && !node.subgraph?.graphRef) error('subgraph.ref', msg('validation.subgraphRef', { nodeId: node.id }), `${base}/subgraph`);
         if (node.type === 'gate') validateGate(node, base, warn, error);
+        blockHandlerFor(node.type)?.validate(node, (kind, code, message, relativePath) => {
+            issues.push({ kind, code, message, path: relativePath ? `${base}/${relativePath}` : base });
+        }, graph);
 
         for (const tool of node.tools || []) {
-            if (!tool.id?.trim() || !tool.command?.trim()) error('tool.invalid', `Ferramenta inválida no nó "${node.id}".`, `${base}/tools`);
-            if (tool.effect && tool.effect !== 'none' && tool.effect !== 'read' && !tool.idempotencyKey) warn('effect.idempotency', `A ferramenta "${tool.id}" deve declarar idempotencyKey para replay seguro.`, `${base}/tools/${tool.id}`);
+            if (!tool.id?.trim() || !tool.command?.trim()) error('tool.invalid', msg('validation.toolInvalid', { nodeId: node.id }), `${base}/tools`);
+            if (tool.effect && tool.effect !== 'none' && tool.effect !== 'read' && !tool.idempotencyKey) warn('effect.idempotency', msg('validation.effectIdempotency', { toolId: tool.id }), `${base}/tools/${tool.id}`);
             const inferredPermission = permissionForEffect(tool.effect || 'command');
             if (!hasPermissionDeclaration(graph.permissions, node.permissions, tool.requiredPermissions || [inferredPermission])) {
-                warn('permission.undeclared', `O efeito da ferramenta "${tool.id}" não possui permissão/approval explícito.`, `${base}/tools/${tool.id}/requiredPermissions`);
+                warn('permission.undeclared', msg('validation.permissionUndeclared', { toolId: tool.id }), `${base}/tools/${tool.id}/requiredPermissions`);
             }
         }
         for (const [source, target] of Object.entries(node.outputs || {})) {
-            if (!source.trim() || !target.trim()) error('state.output.invalid', `Mapeamento de saída inválido no nó "${node.id}".`, `${base}/outputs`);
-            if (!isSafeStatePath(source) || !isSafeStatePath(target)) error('state.output.unsafe', `Mapeamento de saída contém caminho proibido no nó "${node.id}".`, `${base}/outputs/${source}`);
+            if (!source.trim() || !target.trim()) error('state.output.invalid', msg('validation.stateOutputInvalid', { nodeId: node.id }), `${base}/outputs`);
+            if (!isSafeStatePath(source) || !isSafeStatePath(target)) error('state.output.unsafe', msg('validation.stateOutputUnsafe', { nodeId: node.id }), `${base}/outputs/${source}`);
             const namespace = target.split('.')[0];
-            if (graph.state?.strictWrites && !graph.state.namespaces?.[namespace]) error('state.namespace.unknown', `A saída "${target}" escreve em namespace não declarado.`, `${base}/outputs/${source}`);
+            if (graph.state?.strictWrites && !graph.state.namespaces?.[namespace]) error('state.namespace.unknown', msg('validation.stateNamespaceUnknown', { target }), `${base}/outputs/${source}`);
         }
         for (const target of configuredOutputPaths(node)) {
-            if (!isSafeStatePath(target)) error('state.output.unsafe', `O destino "${target}" do nó "${node.id}" é proibido.`, base);
+            if (!isSafeStatePath(target)) error('state.output.unsafe', msg('validation.stateOutputTargetUnsafe', { target, nodeId: node.id }), base);
             const namespace = target.split('.')[0];
-            if (graph.state?.strictWrites && !graph.state.namespaces?.[namespace]) error('state.namespace.unknown', `A saída "${target}" escreve em namespace não declarado.`, base);
+            if (graph.state?.strictWrites && !graph.state.namespaces?.[namespace]) error('state.namespace.unknown', msg('validation.stateNamespaceUnknown', { target }), base);
         }
-        if (node.next && !nodes.some(candidate => candidate.id === node.next)) error('node.next', `O próximo nó "${node.next}" não existe.`, `${base}/next`);
+        if (node.next && !nodes.some(candidate => candidate.id === node.next)) error('node.next', msg('validation.nodeNext', { next: node.next }), `${base}/next`);
     }
 
-    if (graph.start && !nodeById.has(graph.start)) error('graph.start.unknown', `O nó inicial "${graph.start}" não existe.`, 'start');
+    if (graph.start && !nodeById.has(graph.start)) error('graph.start.unknown', msg('validation.graphStartUnknown', { start: graph.start }), 'start');
     const edgeIds = new Set<string>();
     for (const [index, edge] of edges.entries()) {
         const base = `edges/${index}`;
         if (!edge?.from || !edge.to) {
-            error('edge.endpoints', 'Cada aresta precisa de from e to.', base);
+            error('edge.endpoints', msg('validation.edgeEndpoints'), base);
             continue;
         }
-        if (!nodeById.has(edge.from)) error('edge.from', `Origem inexistente: "${edge.from}".`, `${base}/from`);
-        if (!nodeById.has(edge.to)) error('edge.to', `Destino inexistente: "${edge.to}".`, `${base}/to`);
+        if (!nodeById.has(edge.from)) error('edge.from', msg('validation.edgeFrom', { from: edge.from }), `${base}/from`);
+        if (!nodeById.has(edge.to)) error('edge.to', msg('validation.edgeTo', { to: edge.to }), `${base}/to`);
         if (edge.guard?.trim()) validateExpression(edge.guard, `${base}/guard`, error);
         const id = edge.id || `${edge.from}->${edge.to}`;
-        if (edgeIds.has(id)) error('edge.duplicate', `Aresta duplicada: "${id}".`, base);
+        if (edgeIds.has(id)) error('edge.duplicate', msg('validation.edgeDuplicate', { id }), base);
         edgeIds.add(id);
     }
 
@@ -480,31 +499,32 @@ function validateFlowStudioGraphInternal(graph: FlowStudioGraph, seen: Set<FlowS
             ...((node.fork?.branches || []).map((ref): [string, string] => [ref, 'fork/branches'])),
             ...((node.gateDecisions || []).map((decision): [string | undefined, string] => [decision.toNodeId, `gateDecisions/${decision.id}`]))
         ];
-        for (const [ref, field] of refs) if (ref && !nodeById.has(ref)) error('node.reference', `O nó "${node.id}" referencia "${ref}", que não existe.`, `nodes/${node.id}/${field}`);
-        if (node.type === 'fork' && node.fork?.join && nodeById.get(node.fork.join)?.type !== 'join') error('fork.join.type', `O destino "${node.fork.join}" precisa ser um Join.`, `nodes/${node.id}/fork/join`);
+        for (const [ref, field] of refs) if (ref && !nodeById.has(ref)) error('node.reference', msg('validation.nodeReference', { nodeId: node.id, ref }), `nodes/${node.id}/${field}`);
+        if (node.type === 'fork' && node.fork?.join && nodeById.get(node.fork.join)?.type !== 'join') error('fork.join.type', msg('validation.forkJoinType', { join: node.fork.join }), `nodes/${node.id}/fork/join`);
         if (node.type === 'fork' && node.fork?.join && nodeById.get(node.fork.join)?.type === 'join') {
             const branches = node.fork.branches || [];
-            if (new Set(branches).size !== branches.length) error('fork.branch.duplicate', `O Fork "${node.id}" contém branches duplicadas.`, `nodes/${node.id}/fork/branches`);
+            if (new Set(branches).size !== branches.length) error('fork.branch.duplicate', msg('validation.forkBranchDuplicate', { nodeId: node.id }), `nodes/${node.id}/fork/branches`);
             for (const branch of branches) {
-                if (nodeById.has(branch) && !canReachNode(graph, branch, node.fork.join)) error('fork.branch.join', `A branch "${branch}" não alcança o Join "${node.fork.join}".`, `nodes/${node.id}/fork/branches`);
+                if (nodeById.has(branch) && !canReachNode(graph, branch, node.fork.join)) error('fork.branch.join', msg('validation.forkBranchJoin', { branch, join: node.fork.join }), `nodes/${node.id}/fork/branches`);
             }
             const join = nodeById.get(node.fork.join)?.join || { strategy: 'all' as const };
-            if (requiredJoinResults(join, branches.length) > branches.length) error('join.impossible', `O Join "${node.fork.join}" exige mais resultados do que o Fork pode produzir.`, `nodes/${node.fork.join}/join`);
+            if (requiredJoinResults(join, branches.length) > branches.length) error('join.impossible', msg('validation.joinImpossible', { join: node.fork.join }), `nodes/${node.fork.join}/join`);
         }
     }
 
     const reachable = collectReachable(graph, nodeById);
-    for (const node of nodes) if (!reachable.has(node.id)) warn('node.unreachable', `O nó "${node.id}" é inalcançável a partir de "${graph.start}".`, `nodes/${node.id}`);
-    if (!nodes.some(node => node.type === 'end')) warn('graph.no-end', 'O fluxo não possui nó End explícito.', 'nodes');
-    if (!graph.budget?.maxCostUsd && nodes.some(node => node.type === 'agent' || node.type === 'report')) warn('budget.cost.unbounded', 'O fluxo usa modelos sem limite global de custo.', 'budget/maxCostUsd');
-    if (!graph.budget?.maxDurationMs) warn('budget.duration.unbounded', 'Defina maxDurationMs para execuções duráveis previsíveis.', 'budget/maxDurationMs');
+    for (const node of nodes) if (!reachable.has(node.id)) warn('node.unreachable', msg('validation.nodeUnreachable', { nodeId: node.id, start: graph.start }), `nodes/${node.id}`);
+    if (!nodes.some(node => node.type === 'end')) warn('graph.no-end', msg('validation.graphNoEnd'), 'nodes');
+    if (!graph.budget?.maxCostUsd && nodes.some(node => node.type === 'agent' || node.type === 'report')) warn('budget.cost.unbounded', msg('validation.budgetCostUnbounded'), 'budget/maxCostUsd');
+    if (!graph.budget?.maxDurationMs) warn('budget.duration.unbounded', msg('validation.budgetDurationUnbounded'), 'budget/maxDurationMs');
     for (const [namespace, spec] of Object.entries(graph.state?.namespaces || {})) {
-        if (!isSafeStatePath(namespace)) error('state.namespace.unsafe', `Namespace proibido: "${namespace}".`, `state/namespaces/${namespace}`);
+        if (!isSafeStatePath(namespace)) error('state.namespace.unsafe', msg('validation.stateNamespaceUnsafe', { namespace }), `state/namespaces/${namespace}`);
         if (spec.reducer?.kind === 'custom') {
-            if (!spec.reducer.expression) error('state.reducer.expression', `Reducer custom de "${namespace}" exige expression.`, `state/namespaces/${namespace}/reducer/expression`);
+            if (!spec.reducer.expression) error('state.reducer.expression', msg('validation.stateReducerExpression', { namespace }), `state/namespaces/${namespace}/reducer/expression`);
             else validateExpression(spec.reducer.expression, `state/namespaces/${namespace}/reducer/expression`, error);
         }
     }
+    validateGraphTriggers(graph, (kind, code, message, at) => issues.push({ kind, code, message, path: at }));
     validateForkWriteConflicts(graph, nodeById, warn);
 
     const nestedGraphs: Array<{ path: string; graph: FlowStudioGraph }> = [
@@ -534,26 +554,26 @@ function validateGraphSpecSchema(value: unknown): Array<{ path: string; message:
 
 function validateWait(node: FlowStudioNode, base: string, error: IssueWriter): void {
     const wait = node.wait;
-    if (!wait) return error('wait.config', `O Wait "${node.id}" precisa de configuração.`, `${base}/wait`);
-    if (wait.kind === 'duration' && (!wait.durationMs || wait.durationMs < 1)) error('wait.duration', `O Wait "${node.id}" exige durationMs positivo.`, `${base}/wait/durationMs`);
+    if (!wait) return error('wait.config', msg('validation.waitConfig', { nodeId: node.id }), `${base}/wait`);
+    if (wait.kind === 'duration' && (!wait.durationMs || wait.durationMs < 1)) error('wait.duration', msg('validation.waitDuration', { nodeId: node.id }), `${base}/wait/durationMs`);
     if (wait.kind === 'until' && (!wait.until || !Number.isFinite(Date.parse(wait.until)))) {
-        error('wait.until', `O Wait "${node.id}" exige uma data válida em until.`, `${base}/wait/until`);
+        error('wait.until', msg('validation.waitUntil', { nodeId: node.id }), `${base}/wait/until`);
     }
-    if (wait.kind === 'event' && !wait.eventName) error('wait.event', `O Wait "${node.id}" exige eventName.`, `${base}/wait/eventName`);
+    if (wait.kind === 'event' && !wait.eventName) error('wait.event', msg('validation.waitEvent', { nodeId: node.id }), `${base}/wait/eventName`);
 }
 
 function validateGate(node: FlowStudioNode, base: string, warn: IssueWriter, error: IssueWriter): void {
     const gate = normalizeGate(node);
     validateGateConfig(gate, `${base}/gate`, node, error);
     const decisions = declaredGateDecisions(node);
-    if (!decisions.some(item => item.decision === 'fail')) warn('gate.failure-path', `O Gate "${node.id}" não declara um caminho de falha.`, `${base}/gateDecisions`);
+    if (!decisions.some(item => item.decision === 'fail')) warn('gate.failure-path', msg('validation.gateFailurePath', { nodeId: node.id }), `${base}/gateDecisions`);
 }
 
 function validateGateConfig(gate: FlowStudioGateConfig, base: string, node: FlowStudioNode, error: IssueWriter): void {
-    if (gate.kind === 'deterministic' && !gate.expression) error('gate.expression', `O Gate "${node.id}" exige expression.`, `${base}/expression`);
-    if (gate.kind === 'policy' && !gate.rules?.length) error('gate.rules', `O Gate "${node.id}" exige regras.`, `${base}/rules`);
-    if (gate.kind === 'ai' && !gate.reviewer && !node.runner && !node.provider) error('gate.reviewer', `O Gate IA "${node.id}" exige reviewer/runner.`, `${base}/reviewer`);
-    if (gate.kind === 'composite' && !gate.children?.length) error('gate.children', `O Gate composto "${node.id}" exige children.`, `${base}/children`);
+    if (gate.kind === 'deterministic' && !gate.expression) error('gate.expression', msg('validation.gateExpression', { nodeId: node.id }), `${base}/expression`);
+    if (gate.kind === 'policy' && !gate.rules?.length) error('gate.rules', msg('validation.gateRules', { nodeId: node.id }), `${base}/rules`);
+    if (gate.kind === 'ai' && !gate.reviewer && !node.runner && !node.provider) error('gate.reviewer', msg('validation.gateReviewer', { nodeId: node.id }), `${base}/reviewer`);
+    if (gate.kind === 'composite' && !gate.children?.length) error('gate.children', msg('validation.gateChildren', { nodeId: node.id }), `${base}/children`);
     if (gate.expression) validateExpression(gate.expression, `${base}/expression`, error);
     for (const [index, rule] of (gate.rules || []).entries()) {
         if (rule.expression) validateExpression(rule.expression, `${base}/rules/${index}/expression`, error);
@@ -576,7 +596,7 @@ function validateForkWriteConflicts(graph: FlowStudioGraph, nodeById: Map<string
         for (const [namespace, owners] of writes) {
             if (owners.length < 2) continue;
             const reducer = graph.state?.namespaces?.[namespace]?.reducer;
-            if (!reducer) warn('state.concurrent-write', `Branches ${owners.join(', ')} escrevem em "${namespace}" sem reducer.`, `nodes/${node.id}/fork`, 'Defina um reducer de namespace ou use namespaces separados.');
+            if (!reducer) warn('state.concurrent-write', `Branches ${owners.join(', ')} escrevem em "${namespace}" sem reducer.`, `nodes/${node.id}/fork`, msg('validation.concurrentWriteHint'));
         }
     }
 }
@@ -757,17 +777,17 @@ class FlowStudioRuntime {
 
     async run(): Promise<FlowStudioRunResult> {
         const validation = validateFlowStudioGraph(this.graph);
-        if (!validation.valid) throw new Error(`Grafo inválido: ${validation.errors.map(issue => issue.message).join('; ')}`);
-        if (!(this.request as InternalFlowStudioRunRequest)[INTERNAL_RUN_REQUEST]) assertNoReservedRoot(this.request.input, 'input da execução');
+        if (!validation.valid) throw new Error(msg('error.graphInvalid', { errors: validation.errors.map(issue => issue.message).join('; ') }));
+        if (!(this.request as InternalFlowStudioRunRequest)[INTERNAL_RUN_REQUEST]) assertNoReservedRoot(this.request.input, msg('label.runInput'));
 
         const resume = this.request.resume;
         if (resume && (resume.checkpoint.graphId !== this.graph.id || resume.checkpoint.graphVersion !== this.graph.version || resume.checkpoint.graphDigest !== this.graphDigest)) {
-            throw new Error(`Checkpoint incompatível: esperado ${this.graph.id}@${this.graph.version}, recebido ${resume.checkpoint.graphId}@${resume.checkpoint.graphVersion}.`);
+            throw new Error(msg('error.checkpointIncompatible', { graphId: this.graph.id, graphVersion: this.graph.version, checkpointGraphId: resume.checkpoint.graphId, checkpointGraphVersion: resume.checkpoint.graphVersion }));
         }
         if (resume?.checkpoint.metadata?.replayable === false) {
             throw new Error(typeof resume.checkpoint.metadata.replayBlockedReason === 'string'
                 ? resume.checkpoint.metadata.replayBlockedReason
-                : 'Este checkpoint pertence ao interior de uma região estruturada e não representa um snapshot global consistente.');
+                : msg('error.checkpointInsideRegion'));
         }
         if (resume) {
             this.visited.push(...resume.checkpoint.visited);
@@ -786,7 +806,7 @@ class FlowStudioRuntime {
         let context = resume ? clone(resume.checkpoint.context) : initialContext(this.graph, this.request.input || {});
         if (resume?.signal) context = deepMerge(context, { signal: resume.signal });
         const start = resume?.checkpoint.nextNodeId || this.graph.start;
-        this.emit(resume ? 'run.resumed' : 'run.started', undefined, undefined, resume ? `Execução retomada do checkpoint ${resume.checkpoint.id}.` : `Executando "${this.graph.name}".`);
+        this.emit(resume ? 'run.resumed' : 'run.started', undefined, undefined, resume ? msg('event.runResumed', { checkpointId: resume.checkpoint.id }) : msg('event.runStarted', { graphName: this.graph.name }));
 
         try {
             this.assertContextSize(context);
@@ -807,24 +827,40 @@ class FlowStudioRuntime {
                 if (waitResolution === 'waiting') {
                     const waitingContext = clone(resume.checkpoint.context);
                     const checkpoint = await this.refreshWaitingCheckpoint(resume.checkpoint, waitingContext);
-                    throw new WaitingSignal('A condição de espera ainda não foi atendida.', waitingContext, {
+                    throw new WaitingSignal(msg('event.waitPending'), waitingContext, {
                         nodeId: checkpoint.nodeId,
                         kind: 'wait',
                         checkpointId: checkpoint.id,
                         detail: { wait: checkpoint.wait, ...checkpoint.metadata }
                     });
                 }
-                if (waitResolution === 'timeout-fail') throw new Error(`Wait "${resume.checkpoint.nodeId}" excedeu o prazo configurado.`);
-                this.emit('wait.resolved', resume.checkpoint.nodeId, undefined, 'Espera resolvida; execução retomada.', { signal: resume.signal });
+                if (waitResolution === 'timeout-fail') throw new Error(msg('error.waitTimeout', { nodeId: resume.checkpoint.nodeId }));
+                this.emit('wait.resolved', resume.checkpoint.nodeId, undefined, msg('event.waitResolved'), { signal: resume.signal });
                 if (start) {
                     const outcome = await this.executeFrom(start, context);
                     context = outcome.context;
                 }
+            } else if (resume?.checkpoint.reason === 'dialog') {
+                const answer = resume.answer || dialogTimeoutAnswer(resume.checkpoint, this.nodeById.get(resume.checkpoint.nodeId));
+                const rejected = answer ? this.dialogAnswerErrors(resume.checkpoint, answer) : undefined;
+                if (!answer || rejected) {
+                    const waitingContext = clone(resume.checkpoint.context);
+                    const checkpoint = await this.refreshWaitingCheckpoint(resume.checkpoint, waitingContext);
+                    if (rejected) this.emit('node.output', checkpoint.nodeId, undefined, t('dialog.event.invalid', { title: this.nodeById.get(checkpoint.nodeId)?.dialog?.title || checkpoint.nodeId, errors: rejected.map(error => error.message).join(' ') }), { errors: rejected });
+                    throw new WaitingSignal(t('engine.dialogWaiting'), waitingContext, {
+                        nodeId: checkpoint.nodeId,
+                        kind: 'dialog',
+                        checkpointId: checkpoint.id,
+                        detail: { ...checkpoint.metadata, interaction: readInteractionEnvelope(checkpoint.metadata), ...(rejected ? { answerErrors: rejected } : {}) }
+                    });
+                }
+                const outcome = await this.resumeDialog(resume.checkpoint, context, answer);
+                context = outcome.context;
             } else if (resume?.checkpoint.reason === 'gate') {
                 if (!resume.gate) {
                     const waitingContext = clone(resume.checkpoint.context);
                     const checkpoint = await this.refreshWaitingCheckpoint(resume.checkpoint, waitingContext);
-                    throw new WaitingSignal('Aguardando uma decisão declarada para o Gate.', waitingContext, {
+                    throw new WaitingSignal(msg('event.gateWaitingDecision'), waitingContext, {
                         nodeId: checkpoint.nodeId,
                         kind: 'gate',
                         checkpointId: checkpoint.id,
@@ -834,7 +870,7 @@ class FlowStudioRuntime {
                 const resolution = await this.resolveGateCheckpoint(resume.checkpoint, context, resume.gate, this.request.signal);
                 if (resolution.result.action === 'wait') await this.pauseForGate(resolution.node, context, resolution.result);
                 this.emit('gate.resolved', resolution.node.id, undefined, resolution.result.message
-                    || (resolution.permissionGate ? 'Permissão aprovada.' : `Gate resolvido: ${resolution.result.decisionId || resolution.result.action || 'continue'}.`));
+                    || (resolution.permissionGate ? msg('event.permissionApproved') : msg('event.gateResolved', { decision: resolution.result.decisionId || resolution.result.action || 'continue' })));
                 const outcome = await this.executeFrom(resolution.start as string, context);
                 context = outcome.context;
             } else if (start) {
@@ -843,7 +879,7 @@ class FlowStudioRuntime {
             }
             if (this.status === 'running') {
                 this.status = 'completed';
-                this.emit('run.completed', undefined, undefined, 'Fluxo concluído.');
+                this.emit('run.completed', undefined, undefined, msg('event.runCompleted'));
             }
         } catch (caught) {
             if (caught instanceof WaitingSignal) {
@@ -853,7 +889,7 @@ class FlowStudioRuntime {
                 context = caught.context;
             } else if (isAbortError(caught) || this.request.signal?.aborted) {
                 this.status = 'cancelled';
-                this.statusMessage = 'Execução cancelada.';
+                this.statusMessage = msg('event.runCancelled');
                 this.emit('run.cancelled', undefined, undefined, this.statusMessage);
             } else {
                 this.status = 'failed';
@@ -914,7 +950,7 @@ class FlowStudioRuntime {
             this.assertRuntimeBudget(signal);
             if (stopAt.has(nodeId)) return { context, stoppedAt: nodeId };
             const node = this.nodeById.get(nodeId);
-            if (!node) throw new Error(`Nó desconhecido: "${nodeId}".`);
+            if (!node) throw new Error(msg('error.nodeUnknown', { nodeId }));
             this.enterNode(node, signal);
             const outgoing = this.outgoing.get(node.id) || [];
             let nextNodeId: string | undefined;
@@ -932,7 +968,7 @@ class FlowStudioRuntime {
                 const playbook = await this.runPlaybook(node, context, signal);
                 context = playbook.context;
                 if (playbook.stop) {
-                    this.emit('node.success', node.id, undefined, `Playbook "${node.label}" solicitou encerramento.`);
+                    this.emit('node.success', node.id, undefined, msg('event.playbookEnded', { nodeLabel: node.label }));
                     await this.checkpoint(node, context, undefined, 'node-complete');
                     return { context, terminal: true };
                 }
@@ -948,29 +984,29 @@ class FlowStudioRuntime {
                 nextNodeId = pickNextEdge(node, outgoing, context)?.to;
             } else if (node.type === 'transform') {
                 const transformed = evaluate(node.condition || node.prompt || '({})', context, {});
-                if (!isRecord(transformed)) throw new Error(`Transform "${node.id}" precisa retornar um objeto.`);
-                assertNoReservedRoot(transformed, `saída do Transform "${node.id}"`);
+                if (!isRecord(transformed)) throw new Error(msg('error.transformNotObject', { nodeId: node.id }));
+                assertNoReservedRoot(transformed, msg('label.transformOutput', { nodeId: node.id }));
                 context = applyNodeOutputs(context, node, transformed, this.graph.state?.strictWrites === true);
-                this.emit('node.output', node.id, undefined, `Transform "${node.label}" produziu ${Object.keys(transformed).length} campos.`, transformed);
-                this.emit('node.success', node.id, undefined, `Transform "${node.label}" concluído.`);
+                this.emit('node.output', node.id, undefined, msg('event.transformOutput', { nodeLabel: node.label, count: Object.keys(transformed).length }), transformed);
+                this.emit('node.success', node.id, undefined, msg('event.transformCompleted', { nodeLabel: node.label }));
                 nextNodeId = pickNextEdge(node, outgoing, context)?.to;
             } else if (node.type === 'router') {
                 const condition = node.condition ? evaluateBoolean(node.condition, context, false, { nodeId: node.id }) : undefined;
                 nextNodeId = pickNextEdge(node, outgoing, context, { condition })?.to;
-                if (!nextNodeId) this.emit('node.skipped', node.id, undefined, `Router "${node.label}" não encontrou rota.`);
-                else this.emit('node.success', node.id, undefined, `Router escolheu "${nextNodeId}".`, { condition });
+                if (!nextNodeId) this.emit('node.skipped', node.id, undefined, msg('event.routerNoRoute', { nodeLabel: node.label }));
+                else this.emit('node.success', node.id, undefined, msg('event.routerChose', { nextNodeId }), { condition });
             } else if (node.type === 'gate') {
                 const result = enforceGateEvidence(node, normalizeGateResult(node, await this.runGate(node, context, signal)));
                 if (result.action === 'wait') await this.pauseForGate(node, context, result);
                 if (result.action === 'fail') {
-                    this.emit('gate.resolved', node.id, undefined, result.message || `Gate "${node.label}" bloqueou a execução.`, { action: 'fail', score: result.score, blockers: result.blockers, warnings: result.warnings });
-                    throw new Error(result.message || `Gate "${node.label}" bloqueou a execução.`);
+                    this.emit('gate.resolved', node.id, undefined, result.message || msg('error.gateBlocked', { nodeLabel: node.label }), { action: 'fail', score: result.score, blockers: result.blockers, warnings: result.warnings });
+                    throw new Error(result.message || msg('error.gateBlocked', { nodeLabel: node.label }));
                 }
                 this.recordMemoryApprovals(result.memoryApprovals);
                 nextNodeId = this.resolveGateRoute(node, result, context);
-                if (!nextNodeId) throw new Error(`Gate "${node.id}" não possui rota de continuação.`);
+                if (!nextNodeId) throw new Error(msg('error.gateNoContinuation', { nodeId: node.id }));
                 if (result.evidence?.length) this.addArtifacts(result.evidence);
-                this.emit('gate.resolved', node.id, undefined, result.message || `Gate "${node.label}" aprovado.`, { decisionId: result.decisionId, toNodeId: nextNodeId, score: result.score, blockers: result.blockers, warnings: result.warnings });
+                this.emit('gate.resolved', node.id, undefined, result.message || msg('event.gateApproved', { nodeLabel: node.label }), { decisionId: result.decisionId, toNodeId: nextNodeId, score: result.score, blockers: result.blockers, warnings: result.warnings });
             } else if (node.type === 'wait') {
                 nextNodeId = pickNextEdge(node, outgoing, context)?.to;
                 await this.pauseForWait(node, context, nextNodeId);
@@ -984,7 +1020,7 @@ class FlowStudioRuntime {
                 context = await this.runTournament(node, context, signal);
                 nextNodeId = pickNextEdge(node, outgoing, context)?.to;
             } else if (node.type === 'join') {
-                this.emit('node.success', node.id, undefined, `Join "${node.label}" consolidado com estratégia ${node.join?.strategy || 'all'}.`);
+                this.emit('node.success', node.id, undefined, msg('event.joinCompleted', { nodeLabel: node.label, strategy: node.join?.strategy || 'all' }));
                 nextNodeId = pickNextEdge(node, outgoing, context)?.to;
             } else if (node.type === 'loop') {
                 context = await this.runLoop(node, context, signal);
@@ -995,9 +1031,15 @@ class FlowStudioRuntime {
             } else if (node.type === 'end') {
                 this.assertContextSize(context);
                 this.assertStateSchemas(context, node);
-                this.emit('node.success', node.id, undefined, `End "${node.label}" alcançado.`);
+                this.emit('node.success', node.id, undefined, msg('event.endReached', { nodeLabel: node.label }));
                 await this.checkpoint(node, context, undefined, 'node-complete');
                 return { context, terminal: true };
+            } else {
+                const handler = blockHandlerFor(node.type);
+                if (!handler) throw new Error(t('engine.nodeTypeUnsupported', { type: String(node.type) }));
+                const outcome = await this.runBlock(handler, node, context, signal);
+                context = outcome.context;
+                nextNodeId = outcome.nextNodeId ?? pickNextEdge(node, outgoing, context)?.to;
             }
 
             this.assertContextSize(context);
@@ -1014,7 +1056,7 @@ class FlowStudioRuntime {
         const count = (this.visits.get(node.id) || 0) + 1;
         this.visits.set(node.id, count);
         const maxVisits = node.budget?.maxSteps || FLOW_STUDIO_MAX_VISITS_PER_NODE_DEFAULT;
-        if (count > maxVisits) throw new Error(`O nó "${node.id}" excedeu ${maxVisits} visitas.`);
+        if (count > maxVisits) throw new Error(msg('error.nodeMaxVisits', { nodeId: node.id, maxVisits }));
         this.visited.push(node.id);
         this.nodeEnteredAt.set(node.id, [...(this.nodeEnteredAt.get(node.id) || []), Date.now()]);
         const parent = trace.setSpan(otelContext.active(), this.runSpan);
@@ -1027,7 +1069,7 @@ class FlowStudioRuntime {
             'flow.node.visit': count
         } }, parent);
         this.nodeSpans.set(node.id, [...(this.nodeSpans.get(node.id) || []), span]);
-        this.emit('node.enter', node.id, undefined, `Entrando em ${node.type} "${node.label}".`);
+        this.emit('node.enter', node.id, undefined, msg('event.nodeEnter', { nodeType: node.type, nodeLabel: node.label }));
     }
 
     private async runAgent(node: FlowStudioNode, context: FlowStudioContext, signal = this.request.signal): Promise<FlowStudioContext> {
@@ -1061,18 +1103,18 @@ class FlowStudioRuntime {
                         signal: attemptSignal, onEvent: event => this.forwardAdapterEvent(node.id, event)
                     }), this.nodeRuntimeTimeout(node, node.timeoutMs, binding.timeoutMs), signal), signal),
                     node.retries || 0, node.retryDelayMs || 0,
-                    attempt => this.emit('node.requeued', node.id, undefined, `Tentativa ${attempt} de "${node.label}".`),
+                    attempt => this.emit('node.requeued', node.id, undefined, msg('event.nodeAttempt', { attempt, nodeLabel: node.label })),
                     signal, () => this.runtimeTimeout()
                 );
                 selectedBinding = effectiveBinding;
                 break;
             } catch (caught) {
                 lastError = caught;
-                if (index < bindings.length - 1) this.emit('node.requeued', node.id, undefined, `Runner ${binding.providerId} falhou; usando fallback ${bindings[index + 1].providerId}.`);
+                if (index < bindings.length - 1) this.emit('node.requeued', node.id, undefined, msg('event.runnerFallback', { providerId: binding.providerId, fallbackId: bindings[index + 1].providerId }));
             }
         }
-        if (!output) throw lastError instanceof Error ? lastError : new Error(`Nenhum runner executou "${node.label}".`);
-        assertNoReservedRoot(output.output, `saída do runner em "${node.id}"`);
+        if (!output) throw lastError instanceof Error ? lastError : new Error(msg('error.noRunner', { nodeLabel: node.label }));
+        assertNoReservedRoot(output.output, msg('label.runnerOutput', { nodeId: node.id }));
         this.consumeRunnerOutput(node, output, selectedModel);
         let next = applyNodeOutputs(context, node, output.output || {}, this.graph.state?.strictWrites === true);
         if (output.sessionId && selectedBinding) {
@@ -1083,8 +1125,8 @@ class FlowStudioRuntime {
             const declared = new Map((node.tools || []).map(tool => [tool.id, tool]));
             const requested = output.toolCalls.map(call => {
                 const tool = declared.get(call.toolId);
-                if (!tool) throw new Error(`O agente "${node.id}" solicitou ferramenta não declarada: "${call.toolId}".`);
-                if (call.args && !call.args.every(item => typeof item === 'string')) throw new Error(`Argumentos inválidos para a ferramenta "${call.toolId}".`);
+                if (!tool) throw new Error(msg('error.agentToolUndeclared', { nodeId: node.id, toolId: call.toolId }));
+                if (call.args && !call.args.every(item => typeof item === 'string')) throw new Error(msg('error.toolArgsInvalid', { toolId: call.toolId }));
                 const args = call.args || tool.args;
                 return {
                     ...tool,
@@ -1096,8 +1138,8 @@ class FlowStudioRuntime {
             });
             next = await this.runAction({ ...node, type: 'action', label: `${node.label} · ferramentas`, tools: requested, outputs: undefined }, next, signal);
         }
-        this.emit('node.output', node.id, undefined, `Saída de "${node.label}".`, output.output || {});
-        this.emit('node.success', node.id, undefined, output.summary || `Agente "${node.label}" concluído.`);
+        this.emit('node.output', node.id, undefined, msg('event.nodeOutput', { nodeLabel: node.label }), output.output || {});
+        this.emit('node.success', node.id, undefined, output.summary || msg('event.agentCompleted', { nodeLabel: node.label }));
         return next;
     }
 
@@ -1112,18 +1154,18 @@ class FlowStudioRuntime {
         const duplicatedKey = effectKeys.find((key, index) => effectKeys.indexOf(key) !== index);
         if (duplicatedKey) {
             unlinkAbortController(actionController);
-            throw new Error(`A Action "${node.id}" gerou chave idempotente duplicada "${duplicatedKey}". Nenhum efeito foi iniciado.`);
+            throw new Error(msg('error.actionDuplicateKey', { nodeId: node.id, duplicatedKey }));
         }
         const execute = async (tool: FlowStudioToolBinding, key: string): Promise<FlowStudioRunnerOutput | undefined> => {
             const permission = permissionOverride || permissionForEffect(tool.effect || 'command');
             await this.authorizeTool(node, tool, permission, context, actionController.signal);
             const previous = [...this.effects].reverse().find(effect => effect.idempotencyKey === key);
             if (previous?.status === 'completed') {
-                this.emit('effect.skipped', node.id, undefined, `Efeito "${tool.name}" já concluído; replay não o repetiu.`, { idempotencyKey: key });
+                this.emit('effect.skipped', node.id, undefined, msg('event.toolEffectSkipped', { toolName: tool.name }), { idempotencyKey: key });
                 return { output: previous.output || {} };
             }
             if (previous?.status === 'started' || previous?.status === 'uncertain') {
-                throw new Error(`Efeito "${tool.name}" possui receipt iniciado sem conclusão comprovada (estado ambíguo). Reconcilie o efeito antes de retomar para evitar duplicação.`);
+                throw new Error(msg('error.toolEffectAmbiguous', { toolName: tool.name }));
             }
             const effect: FlowStudioEffectRecord = {
                 id: randomHex(), idempotencyKey: key, runId: this.runId, nodeId: node.id, toolId: tool.id,
@@ -1131,7 +1173,7 @@ class FlowStudioRuntime {
             };
             this.effects.push(effect);
             await this.request.onEffect?.(clone(effect));
-            this.emit('effect.started', node.id, undefined, `Efeito "${tool.name}" iniciado.`, { effectId: effect.id, kind: effect.kind });
+            this.emit('effect.started', node.id, undefined, msg('event.toolEffectStarted', { toolName: tool.name }), { effectId: effect.id, kind: effect.kind });
             try {
                 const localAdapter = resolveToolAdapter(localAdapters, tool);
                 const adapter = localAdapter || resolveToolAdapter(this.request.toolAdapters || {}, tool)
@@ -1141,16 +1183,16 @@ class FlowStudioRuntime {
                 const output = await withRetry(
                     () => this.concurrencyLimiter.run(() => withAbortableTimeout(attemptSignal => adapter({ nodeId: node.id, runId: this.runId, context: clone(context), tool, node, signal: attemptSignal, onEvent: event => this.forwardAdapterEvent(node.id, event) }), timeoutMs, actionController.signal), actionController.signal),
                     mutating ? 0 : tool.retries ?? node.retries ?? 0, tool.retryDelayMs ?? node.retryDelayMs ?? 0,
-                    attempt => this.emit('node.requeued', node.id, undefined, `Tentativa ${attempt} da ferramenta "${tool.name}".`),
+                    attempt => this.emit('node.requeued', node.id, undefined, msg('event.toolAttempt', { attempt, toolName: tool.name })),
                     actionController.signal, () => this.runtimeTimeout()
                 );
-                if (!localAdapter) assertNoReservedRoot(output.output, `saída da ferramenta "${tool.id}"`);
+                if (!localAdapter) assertNoReservedRoot(output.output, msg('label.toolOutput', { toolId: tool.id }));
                 effect.status = 'completed';
                 effect.finishedAt = new Date().toISOString();
                 effect.output = output.output || {};
                 await this.request.onEffect?.(clone(effect));
                 this.consumeRunnerOutput(node, output);
-                this.emit('effect.completed', node.id, undefined, `Efeito "${tool.name}" concluído.`, { effectId: effect.id });
+                this.emit('effect.completed', node.id, undefined, msg('event.toolEffectCompleted', { toolName: tool.name }), { effectId: effect.id });
                 return output;
             } catch (caught) {
                 const mutating = !['none', 'read'].includes(tool.effect || 'command');
@@ -1159,7 +1201,7 @@ class FlowStudioRuntime {
                 effect.error = caught instanceof Error ? caught.message : String(caught);
                 await this.request.onEffect?.(clone(effect));
                 if (mutating || !node.continueOnError) throw caught;
-                this.emit('node.failed', node.id, undefined, `Ferramenta "${tool.name}" falhou; continueOnError manteve o fluxo.`, { error: effect.error });
+                this.emit('node.failed', node.id, undefined, msg('event.toolFailedContinue', { toolName: tool.name }), { error: effect.error });
                 return undefined;
             }
         };
@@ -1193,20 +1235,20 @@ class FlowStudioRuntime {
 
     private async runContext(node: FlowStudioNode, context: FlowStudioContext, signal = this.request.signal): Promise<FlowStudioContext> {
         const config = node.context;
-        if (!config) throw new Error(`Context "${node.id}" sem configuração.`);
+        if (!config) throw new Error(msg('error.contextConfig', { nodeId: node.id }));
         const adapter = this.request.memoryAdapter;
         if (!adapter && !this.request.simulationMode) {
-            if (config.required === true) throw new Error(`Context "${node.id}" exige um MemoryAdapter do host.`);
-            this.emit('node.skipped', node.id, undefined, `Context "${node.label}" ignorado: MemoryAdapter indisponível.`);
+            if (config.required === true) throw new Error(msg('error.contextAdapterRequired', { nodeId: node.id }));
+            this.emit('node.skipped', node.id, undefined, msg('event.contextSkipped', { nodeLabel: node.label }));
             return context;
         }
         const toolId = `context:${node.id}`;
         const localAdapter: FlowStudioToolAdapter = async args => {
             if (!adapter) {
-                return { output: { contextPack: { summary: 'Contexto simulado.', provenance: [] } } };
+                return { output: { contextPack: { summary: msg('label.simulatedContext'), provenance: [] } } };
             }
             const loaded = await adapter.loadContext({ node, runId: this.runId, graph: this.graph, context: clone(args.context), config, workspaceRoot: this.request.workspaceRoot, signal: args.signal });
-            if (config.required && !hasContextPackContent(loaded.pack)) throw new Error(`Context "${node.id}" não encontrou conteúdo nas fontes obrigatórias.`);
+            if (config.required && !hasContextPackContent(loaded.pack)) throw new Error(msg('error.contextEmpty', { nodeId: node.id }));
             return { output: { contextPack: loaded.pack }, artifacts: loaded.artifacts };
         };
         const synthetic: FlowStudioNode = {
@@ -1216,13 +1258,13 @@ class FlowStudioRuntime {
             outputs: { contextPack: config.outputPath || 'context.pack' }
         };
         const result = await this.runAction(synthetic, context, signal, { [toolId]: localAdapter }, false, 'memory:read');
-        this.emit('node.success', node.id, undefined, `Context "${node.label}" carregado.`);
+        this.emit('node.success', node.id, undefined, msg('event.contextLoaded', { nodeLabel: node.label }));
         return result;
     }
 
     private async runCommand(node: FlowStudioNode, context: FlowStudioContext, signal = this.request.signal): Promise<FlowStudioContext> {
         const config = node.command;
-        if (!config?.command) throw new Error(`Command "${node.id}" sem executável.`);
+        if (!config?.command) throw new Error(msg('error.commandMissing', { nodeId: node.id }));
         const tool: FlowStudioToolBinding = {
             id: `command:${node.id}`,
             name: node.label,
@@ -1241,11 +1283,11 @@ class FlowStudioRuntime {
 
     private async runMemoryWrite(node: FlowStudioNode, context: FlowStudioContext, signal = this.request.signal): Promise<FlowStudioContext> {
         const config = node.memoryWrite;
-        if (!config) throw new Error(`Memory Write "${node.id}" sem configuração.`);
+        if (!config) throw new Error(msg('error.memoryConfig', { nodeId: node.id }));
         const resolved = evaluateCollection(config.candidatesFrom, context);
         const requested = new Set(config.candidateIds || []);
         const scopeMismatch = resolved.find(value => isMemoryCandidate(value) && ['candidate', 'approved'].includes(value.status) && value.scope !== undefined && value.scope !== config.scope);
-        if (scopeMismatch && isMemoryCandidate(scopeMismatch)) throw new Error(`Candidato "${scopeMismatch.id}" tentou gravar no escopo "${scopeMismatch.scope}", diferente do escopo autorizado "${config.scope}".`);
+        if (scopeMismatch && isMemoryCandidate(scopeMismatch)) throw new Error(msg('error.memoryScopeMismatch', { candidateId: scopeMismatch.id, scope: scopeMismatch.scope, allowedScope: config.scope }));
         const candidates = resolved.filter((value): value is FlowStudioMemoryCandidate => isMemoryCandidate(value))
             .filter(candidate => ['candidate', 'approved'].includes(candidate.status)
                 && this.memoryApprovalReceipts.has(memoryApprovalKey({
@@ -1260,11 +1302,11 @@ class FlowStudioRuntime {
                 }))
                 && (!requested.size || requested.has(candidate.id)));
         if (!candidates.length) {
-            if ((config.onEmpty || 'skip') === 'fail') throw new Error(`Memory Write "${node.id}" não encontrou candidatos aprovados.`);
-            this.emit('node.skipped', node.id, undefined, `Memory Write "${node.label}" não encontrou candidatos aprovados; nada foi persistido.`);
+            if ((config.onEmpty || 'skip') === 'fail') throw new Error(msg('error.memoryNoCandidates', { nodeId: node.id }));
+            this.emit('node.skipped', node.id, undefined, msg('event.memoryNoCandidates', { nodeLabel: node.label }));
             return context;
         }
-        if (!this.request.memoryAdapter && !this.request.simulationMode) throw new Error(`Memory Write "${node.id}" exige um MemoryAdapter do host.`);
+        if (!this.request.memoryAdapter && !this.request.simulationMode) throw new Error(msg('error.memoryAdapterRequired', { nodeId: node.id }));
         const tools: FlowStudioToolBinding[] = [];
         const localAdapters: Record<string, FlowStudioToolAdapter> = {};
         const candidateKeys = new Set<string>();
@@ -1280,10 +1322,10 @@ class FlowStudioRuntime {
                 nodeId: node.id,
                 candidateDigest
             });
-            if (candidateKeys.has(candidateKey)) throw new Error(`Memory Write "${node.id}" recebeu o candidato duplicado "${source.id}" revisão "${source.revision}". Nenhum efeito foi iniciado.`);
+            if (candidateKeys.has(candidateKey)) throw new Error(msg('error.memoryDuplicateCandidate', { nodeId: node.id, sourceId: source.id, revision: source.revision }));
             candidateKeys.add(candidateKey);
             const approval = this.memoryApprovalReceipts.get(candidateKey);
-            if (!approval) throw new Error(`Approval receipt ausente para "${source.id}".`);
+            if (!approval) throw new Error(msg('error.memoryApprovalMissing', { sourceId: source.id }));
             const candidate = clone({
                 ...source,
                 status: 'approved' as const,
@@ -1295,7 +1337,7 @@ class FlowStudioRuntime {
             const toolId = `memory:${candidate.id}:${candidate.revision}`;
             tools.push({
                 id: toolId,
-                name: `Gravar memória · ${candidate.id}`,
+                name: msg('label.memoryWriteEffect', { candidateId: candidate.id }),
                 command: 'flow-studio:memory-write',
                 args: [candidate.id, String(candidate.revision)],
                 effect: 'write',
@@ -1313,20 +1355,20 @@ class FlowStudioRuntime {
                     || record.scope !== candidate.scope
                     || (record.scopeId || '') !== (config.scopeId || '')
                     || (record.storeId || '') !== (config.storeId || '')) {
-                    throw new Error(`MemoryAdapter devolveu receipt inválido para "${candidate.id}".`);
+                    throw new Error(msg('error.memoryReceiptInvalid', { candidateId: candidate.id }));
                 }
                 return { output: { memoryWritesById: { [candidate.id]: record } } };
             };
         }
         const outputPath = config.outputPath || 'memory.writes';
         const result = await this.runAction({ ...node, type: 'action', tools, outputs: { memoryWritesById: outputPath } }, context, signal, localAdapters, false, 'memory:write');
-        this.emit('node.success', node.id, undefined, `Memory Write "${node.label}" persistiu ${candidates.length} candidato(s) aprovado(s).`);
+        this.emit('node.success', node.id, undefined, msg('event.memoryPersisted', { nodeLabel: node.label, count: candidates.length }));
         return result;
     }
 
     private async runPlaybook(node: FlowStudioNode, context: FlowStudioContext, signal = this.request.signal): Promise<{ context: FlowStudioContext; stop: boolean }> {
         const config = node.playbook;
-        if (!config) throw new Error(`Playbook "${node.id}" sem configuração.`);
+        if (!config) throw new Error(msg('error.playbookConfig', { nodeId: node.id }));
         const graphId = config.graphId || (this.graph.subgraphs?.[config.playbookId] ? config.playbookId : undefined);
         if (config.inline || graphId || config.graphRef) {
             const playbookContext = deepMerge(context, { _flowStudio: { playbook: { id: config.playbookId, parameters: config.parameters || {}, prompt: node.prompt } } });
@@ -1345,14 +1387,14 @@ class FlowStudioRuntime {
             return { context: withoutInternalPlaybookState(result), stop: false };
         }
         const adapter = this.request.playbookAdapters?.[config.playbookId] || this.request.playbookAdapters?.['*'];
-        if (!adapter && !this.request.simulationMode) throw new Error(`Playbook "${config.playbookId}" não possui adapter disponível no host.`);
+        if (!adapter && !this.request.simulationMode) throw new Error(msg('error.playbookAdapterMissing', { playbookId: config.playbookId }));
         const toolId = `playbook:${config.playbookId}`;
         let stop = false;
         const localAdapter: FlowStudioToolAdapter = async args => {
             if (!adapter) return { output: { playbook: { id: config.playbookId, ok: true, simulated: true } } };
             const adapterContext = config.input ? projectContext(args.context, config.input) : config.isolated ? {} : clone(args.context);
             const result = await adapter({ node, runId: this.runId, graph: this.graph, context: adapterContext, config, workspaceRoot: this.request.workspaceRoot, signal: args.signal, onEvent: event => this.forwardAdapterEvent(node.id, event) });
-            if (!result.ok) throw new Error(result.message || `Playbook "${config.playbookId}" falhou.`);
+            if (!result.ok) throw new Error(result.message || msg('error.playbookFailed', { playbookId: config.playbookId }));
             stop = result.stop === true;
             return {
                 output: {
@@ -1387,7 +1429,7 @@ class FlowStudioRuntime {
         };
         this.consumeGlobalStep(node.id);
         this.visited.push(node.id);
-        this.emit('node.enter', node.id, undefined, `Executando ${node.type} embutido "${node.label}".`, { parentNodeId: parent.id, invocationKey });
+        this.emit('node.enter', node.id, undefined, msg('event.embeddedEnter', { nodeType: node.type, nodeLabel: node.label }), { parentNodeId: parent.id, invocationKey });
         if (node.type === 'agent' || node.type === 'report') return this.runAgent(node, context, signal);
         if (node.type === 'action') return this.runAction(node, context, signal);
         if (node.type === 'command') return this.runCommand(node, context, signal);
@@ -1397,11 +1439,11 @@ class FlowStudioRuntime {
         if (node.type === 'subgraph') return this.runSubgraph(node, context, signal);
         if (node.type === 'transform') {
             const transformed = evaluate(node.condition || node.prompt || '({})', context, {});
-            if (!isRecord(transformed)) throw new Error(`Transform embutido "${node.id}" precisa retornar objeto.`);
-            assertNoReservedRoot(transformed, `saída do Transform embutido "${node.id}"`);
+            if (!isRecord(transformed)) throw new Error(msg('error.embeddedTransformNotObject', { nodeId: node.id }));
+            assertNoReservedRoot(transformed, msg('label.embeddedTransformOutput', { nodeId: node.id }));
             return applyNodeOutputs(context, node, transformed, this.graph.state?.strictWrites === true);
         }
-        throw new Error(`Tipo embutido não suportado: "${node.type}".`);
+        throw new Error(msg('error.embeddedTypeUnsupported', { nodeType: node.type }));
     }
 
     private async runDynamicParallel(node: FlowStudioNode, context: FlowStudioContext, signal = this.request.signal): Promise<FlowStudioContext> {
@@ -1414,9 +1456,9 @@ class FlowStudioRuntime {
 
     private async runDynamicParallelWithinDeadline(node: FlowStudioNode, context: FlowStudioContext, signal: AbortSignal): Promise<FlowStudioContext> {
         const config = node.dynamicParallel;
-        if (!config) throw new Error(`Dynamic Parallel "${node.id}" sem configuração.`);
+        if (!config) throw new Error(msg('error.dynamicConfig', { nodeId: node.id }));
         const items = evaluateCollection(config.itemsFrom, context);
-        if (!items.length) throw new Error(`Dynamic Parallel "${node.id}" recebeu uma coleção vazia.`);
+        if (!items.length) throw new Error(msg('error.dynamicEmpty', { nodeId: node.id }));
         if (items.length > (config.maxItems || 0)) throw new Error(`Dynamic Parallel "${node.id}" recebeu ${items.length} itens, acima do limite ${config.maxItems}.`);
         const concurrency = Math.max(1, Math.min(items.length, config.concurrency || 4, node.budget?.maxParallelism || Number.POSITIVE_INFINITY, this.graph.budget?.maxParallelism || Number.POSITIVE_INFINITY));
         const results: DynamicItemResult[] = new Array(items.length);
@@ -1440,19 +1482,19 @@ class FlowStudioRuntime {
                 const key = `${index}:${digest(item).slice(0, 12)}`;
                 const controller = linkedAbortController(signal);
                 controllers.add(controller);
-                this.emit('parallel.item.started', node.id, undefined, `Item ${index + 1}/${items.length} iniciado.`, { index, key });
+                this.emit('parallel.item.started', node.id, undefined, msg('event.itemStarted', { index: index + 1, total: items.length }), { index, key });
                 try {
                     const itemContext = clone(context);
                     this.writeState(node, itemContext, config.itemVariable || 'item', item);
                     setPath(itemContext, '_flowStudio.dynamic', { parentNodeId: node.id, index, key, count: items.length });
                     const output = await this.executeEmbeddedNode(node, config.worker, itemContext, `item-${index}`, controller.signal);
                     results[index] = { index, key, item: clone(item), status: 'completed', output: contextDelta(itemContext, output) };
-                    this.emit('parallel.item.completed', node.id, undefined, `Item ${index + 1}/${items.length} concluído.`, { index, key });
+                    this.emit('parallel.item.completed', node.id, undefined, msg('event.itemCompleted', { index: index + 1, total: items.length }), { index, key });
                 } catch (error) {
-                    if (isAbortError(error) && cancelled) results[index] = { index, key, item: clone(item), status: 'cancelled', error: 'Cancelado pela política de falha.' };
+                    if (isAbortError(error) && cancelled) results[index] = { index, key, item: clone(item), status: 'cancelled', error: msg('label.cancelledByFailurePolicy') };
                     else {
                         results[index] = { index, key, item: clone(item), status: 'failed', error: error instanceof Error ? error.message : String(error) };
-                        this.emit('parallel.item.failed', node.id, undefined, `Item ${index + 1}/${items.length} falhou.`, { index, key, error: results[index].error });
+                        this.emit('parallel.item.failed', node.id, undefined, msg('event.itemFailed', { index: index + 1, total: items.length }), { index, key, error: results[index].error });
                     }
                 } finally {
                     controllers.delete(controller);
@@ -1465,19 +1507,19 @@ class FlowStudioRuntime {
             }
         };
         await Promise.all(Array.from({ length: concurrency }, () => worker()));
-        for (let index = 0; index < items.length; index += 1) if (!results[index]) results[index] = { index, key: `${index}:${digest(items[index]).slice(0, 12)}`, item: clone(items[index]), status: 'cancelled', error: 'Não iniciado após cancelamento.' };
+        for (let index = 0; index < items.length; index += 1) if (!results[index]) results[index] = { index, key: `${index}:${digest(items[index]).slice(0, 12)}`, item: clone(items[index]), status: 'cancelled', error: msg('label.notStartedAfterCancel') };
         const failures = results.filter(item => item.status === 'failed').length;
-        if ((config.joinStrategy || 'collect') === 'require_all' && failures) throw new Error(`Dynamic Parallel "${node.id}" exige todos os itens, mas ${failures} falharam.`);
+        if ((config.joinStrategy || 'collect') === 'require_all' && failures) throw new Error(msg('error.dynamicRequireAll', { nodeId: node.id, failures }));
         if (thresholdExceeded()) {
             const firstFailure = results.find(item => item.status === 'failed')?.error;
-            throw new Error(`Dynamic Parallel "${node.id}" ultrapassou a política de falhas (${failures}/${items.length})${firstFailure ? `: ${firstFailure}` : '.'}`);
+            throw new Error(msg('error.dynamicFailurePolicy', { nodeId: node.id, failures, total: items.length, suffix: firstFailure ? `: ${firstFailure}` : '.' }));
         }
         const visible = config.joinStrategy === 'best_effort' ? results.filter(item => item.status === 'completed') : results;
         const aggregate = { type: 'dynamic_parallel', itemCount: items.length, successCount: results.filter(item => item.status === 'completed').length, failureCount: failures, results: visible };
         const next = clone(context);
         this.writeState(node, next, config.outputPath || 'parallel.results', aggregate);
         this.addArtifacts([createArtifact(node.id, 'json', `${node.id}.dynamic-parallel.json`, aggregate)]);
-        this.emit('node.output', node.id, undefined, `Dynamic Parallel "${node.label}" produziu ${visible.length} resultado(s).`, aggregate);
+        this.emit('node.output', node.id, undefined, msg('event.dynamicOutput', { nodeLabel: node.label, count: visible.length }), aggregate);
         return next;
     }
 
@@ -1491,9 +1533,9 @@ class FlowStudioRuntime {
 
     private async runTournamentWithinDeadline(node: FlowStudioNode, context: FlowStudioContext, signal: AbortSignal): Promise<FlowStudioContext> {
         const config = node.tournament;
-        if (!config) throw new Error(`Tournament "${node.id}" sem configuração.`);
+        if (!config) throw new Error(msg('error.tournamentConfig', { nodeId: node.id }));
         const values = evaluateCollection(config.candidatesFrom, context);
-        if (values.length < 2) throw new Error(`Tournament "${node.id}" exige ao menos dois candidatos.`);
+        if (values.length < 2) throw new Error(msg('error.tournamentTooFew', { nodeId: node.id }));
         if ((config.winnerCount || 1) > values.length) throw new Error(`Tournament "${node.id}" pede mais vencedores do que candidatos.`);
         const candidates: TournamentCandidate[] = values.map((value, index) => ({ id: `candidate-${digest({ graphId: this.graph.id, nodeId: node.id, index, value }).slice(0, 12)}`, index, value: clone(value) }));
         const maxComparisons = config.maxComparisons || 1;
@@ -1502,12 +1544,12 @@ class FlowStudioRuntime {
         const tieBreaker = config.tieBreaker || 'judge_again';
         const reservedTieComparisons = strategy === 'round_robin' && tieBreaker === 'judge_again' ? Math.max(1, config.maxTieRounds || 1) : 0;
         if (mandatoryComparisons + reservedTieComparisons > maxComparisons) {
-            throw new Error(`Tournament "${node.id}" exige orçamento de ao menos ${mandatoryComparisons + reservedTieComparisons} comparação(ões), mas maxComparisons=${maxComparisons}. Nenhum juiz foi chamado.`);
+            throw new Error(msg('error.tournamentBudget', { nodeId: node.id, required: mandatoryComparisons + reservedTieComparisons, maxComparisons }));
         }
         let comparisons = 0;
         const judgments: Array<{ candidates: string[]; judgment: TournamentJudgment }> = [];
         const judge = async (pool: TournamentCandidate[], phase: string, requestedWinners = Math.min(config.winnerCount || 1, pool.length)): Promise<TournamentJudgment> => {
-            if (++comparisons > maxComparisons) throw new Error(`Tournament "${node.id}" excedeu maxComparisons=${maxComparisons}.`);
+            if (++comparisons > maxComparisons) throw new Error(msg('error.tournamentExceeded', { nodeId: node.id, maxComparisons }));
             this.assertRuntimeBudget(signal);
             const visiblePool = config.blind === false ? [...pool] : [...pool].sort((left, right) =>
                 digest({ runId: this.runId, nodeId: node.id, phase, comparison: comparisons, candidateId: left.id })
@@ -1520,11 +1562,11 @@ class FlowStudioRuntime {
                 outputs: undefined,
                 prompt: [config.judge.prompt || 'Julgue os candidatos.', 'Responda em JSON com winnerIds (ids permitidos), scores numéricos por id, reason e evidence.', `Critérios: ${(config.criteria || []).join('; ')}`].join('\n\n')
             };
-            this.emit('tournament.comparison.started', node.id, undefined, `Comparação ${comparisons} iniciada.`, { comparison: comparisons, phase, candidateIds: pool.map(item => item.id) });
+            this.emit('tournament.comparison.started', node.id, undefined, msg('event.comparisonStarted', { comparisons }), { comparison: comparisons, phase, candidateIds: pool.map(item => item.id) });
             const output = await this.executeEmbeddedNode(node, judgeNode, judgeContext, `comparison-${comparisons}`, signal);
             const judgment = parseTournamentJudgment(output, pool, requestedWinners);
             judgments.push({ candidates: pool.map(item => item.id), judgment });
-            this.emit('tournament.comparison.completed', node.id, undefined, `Comparação ${comparisons} concluída.`, { comparison: comparisons, phase, winnerIds: judgment.winnerIds });
+            this.emit('tournament.comparison.completed', node.id, undefined, msg('event.comparisonCompleted', { comparisons }), { comparison: comparisons, phase, winnerIds: judgment.winnerIds });
             return judgment;
         };
         let winners: TournamentCandidate[];
@@ -1602,15 +1644,15 @@ class FlowStudioRuntime {
         const next = clone(context);
         this.writeState(node, next, config.outputPath || 'tournament.result', aggregate);
         this.addArtifacts([createArtifact(node.id, 'json', `${node.id}.tournament.json`, aggregate)]);
-        this.emit('node.output', node.id, undefined, `Tournament "${node.label}" selecionou ${winners.length} vencedor(es).`, aggregate);
+        this.emit('node.output', node.id, undefined, msg('event.tournamentOutput', { nodeLabel: node.label, count: winners.length }), aggregate);
         return next;
     }
 
     private async runFork(node: FlowStudioNode, context: FlowStudioContext, signal = this.request.signal): Promise<FlowStudioContext> {
         const config = node.fork;
-        if (!config) throw new Error(`Fork "${node.id}" sem configuração.`);
+        if (!config) throw new Error(msg('error.forkConfig', { nodeId: node.id }));
         const joinNode = this.nodeById.get(config.join);
-        if (!joinNode || joinNode.type !== 'join') throw new Error(`Fork "${node.id}" aponta para Join inválido.`);
+        if (!joinNode || joinNode.type !== 'join') throw new Error(msg('error.forkJoinInvalid', { nodeId: node.id }));
         const join = joinNode.join || { strategy: 'all' };
         const saved = this.forkResumeOverrides.get(node.id) || readForkResumeState(this.request.resume?.checkpoint.metadata);
         const required = requiredJoinResults(join, config.branches.length);
@@ -1638,8 +1680,8 @@ class FlowStudioRuntime {
             const interaction = readInteractionEnvelope(childCheckpoint.metadata);
             const state: ForkResumeState = { forkNodeId: node.id, baseContext: clone(context), branches: clone(results) };
             const parentCheckpoint = await this.checkpoint(node, context, node.id, childCheckpoint.reason === 'wait' ? 'wait' : 'gate', childCheckpoint.wait, { forkState: state });
-            this.emit('branch.waiting', node.id, undefined, `Fork "${node.label}" aguarda a branch "${first.branch}".`, { branch: first.branch, childNodeId: childCheckpoint.nodeId });
-            throw new WaitingSignal(`Branch "${first.branch}" aguarda entrada.`, context, {
+            this.emit('branch.waiting', node.id, undefined, msg('event.forkWaiting', { nodeLabel: node.label, branch: first.branch }), { branch: first.branch, childNodeId: childCheckpoint.nodeId });
+            throw new WaitingSignal(msg('event.branchWaiting', { branch: first.branch }), context, {
                 nodeId: childCheckpoint.nodeId,
                 kind: childCheckpoint.reason === 'wait' ? 'wait' : 'gate',
                 checkpointId: parentCheckpoint.id,
@@ -1657,11 +1699,11 @@ class FlowStudioRuntime {
         let merged = mergeBranchContexts(this.graph, context, selected.map(item => item.context));
         if (join.reducer && !this.graph.state?.namespaces?.[join.reducer]) {
             const reduced = evaluate(join.reducer, { base: context, branches: selected.map(item => item.context), merged }, {});
-            if (!isRecord(reduced)) throw new Error(`Reducer do Join "${joinNode.id}" precisa retornar um objeto.`);
+            if (!isRecord(reduced)) throw new Error(msg('error.joinReducerNotObject', { joinNodeId: joinNode.id }));
             merged = deepMerge(context, reduced);
         }
         if (successful.length < config.branches.length && !config.continueOnError && !node.continueOnError && join.strategy === 'all') {
-            throw new Error(`Fork "${node.id}" possui branch com falha e não permite continueOnError.`);
+            throw new Error(msg('error.forkBranchFailed', { nodeId: node.id }));
         }
         this.emit('node.success', node.id, undefined, `Fork "${node.label}" concluiu ${successful.length}/${config.branches.length} branches.`);
         return merged;
@@ -1689,16 +1731,16 @@ class FlowStudioRuntime {
                 const branch = config.branches[index];
                 const controller = linkedAbortController(signal);
                 controllers.add(controller);
-                this.emit('branch.started', node.id, undefined, `Branch "${branch}" iniciada.`, { branch });
+                this.emit('branch.started', node.id, undefined, msg('event.branchStarted', { branch }), { branch });
                 const state = await this.executeForkBranch(branch, context, config.join, controller.signal);
                 controllers.delete(controller);
                 unlinkAbortController(controller);
                 if (state.status === 'completed') {
                     state.completionOrder = ++completionOrder;
                     successes += 1;
-                    this.emit('branch.completed', node.id, undefined, `Branch "${branch}" concluída.`, { branch, completionOrder });
+                    this.emit('branch.completed', node.id, undefined, msg('event.branchCompleted', { branch }), { branch, completionOrder });
                 } else if (state.status === 'failed') {
-                    this.emit('node.failed', node.id, undefined, `Branch "${branch}" falhou.`, { error: state.error, branch });
+                    this.emit('node.failed', node.id, undefined, msg('event.branchFailed', { branch }), { error: state.error, branch });
                 }
                 results[index] = state;
                 if (join.cancelRemaining && successes >= required) {
@@ -1709,7 +1751,7 @@ class FlowStudioRuntime {
         };
         await Promise.all(Array.from({ length: Math.min(concurrency, config.branches.length) }, () => worker()));
         for (let index = 0; index < config.branches.length; index += 1) {
-            if (!results[index]) results[index] = { branch: config.branches[index], status: 'cancelled', error: 'Cancelada após o Join atingir o resultado necessário.' };
+            if (!results[index]) results[index] = { branch: config.branches[index], status: 'cancelled', error: msg('label.cancelledAfterJoin') };
         }
         return results;
     }
@@ -1717,15 +1759,15 @@ class FlowStudioRuntime {
     private async executeForkBranch(branch: string, context: FlowStudioContext, joinNodeId: string, signal?: AbortSignal): Promise<ForkBranchState> {
         try {
             const outcome = await this.executeFrom(branch, clone(context), new Set([joinNodeId]), signal);
-            if (outcome.stoppedAt !== joinNodeId) return { branch, status: 'failed', error: `Branch "${branch}" não alcançou o Join "${joinNodeId}".` };
+            if (outcome.stoppedAt !== joinNodeId) return { branch, status: 'failed', error: msg('error.branchMissedJoin', { branch, joinNodeId }) };
             return { branch, status: 'completed', context: outcome.context };
         } catch (caught) {
             if (caught instanceof WaitingSignal) {
                 const checkpoint = this.checkpoints.find(item => item.id === caught.waiting.checkpointId);
-                if (!checkpoint) return { branch, status: 'failed', error: 'Branch aguardou sem checkpoint persistido.' };
+                if (!checkpoint) return { branch, status: 'failed', error: msg('label.branchWaitNoCheckpoint') };
                 return { branch, status: 'waiting', context: caught.context, checkpoint: clone(checkpoint) };
             }
-            if (signal?.aborted && !this.request.signal?.aborted) return { branch, status: 'cancelled', error: 'Branch cancelada pelo Join.' };
+            if (signal?.aborted && !this.request.signal?.aborted) return { branch, status: 'cancelled', error: msg('label.branchCancelledByJoin') };
             return { branch, status: 'failed', error: caught instanceof Error ? caught.message : String(caught) };
         }
     }
@@ -1770,8 +1812,8 @@ class FlowStudioRuntime {
             if (checkpoint.reason === 'wait') {
                 const resolution = resolveWaitResume(checkpoint.wait, checkpoint.metadata, resume.signal);
                 if (resolution === 'waiting') return state;
-                if (resolution === 'timeout-fail') throw new Error(`Wait "${checkpoint.nodeId}" excedeu o prazo configurado.`);
-                this.emit('wait.resolved', checkpoint.nodeId, undefined, 'Espera da branch resolvida.', { branch: state.branch, signal: resume.signal });
+                if (resolution === 'timeout-fail') throw new Error(msg('error.waitTimeout', { nodeId: checkpoint.nodeId }));
+                this.emit('wait.resolved', checkpoint.nodeId, undefined, msg('event.branchWaitResolved'), { branch: state.branch, signal: resume.signal });
                 start = checkpoint.nextNodeId;
             } else {
                 if (!resume.gate) return state;
@@ -1782,12 +1824,12 @@ class FlowStudioRuntime {
                     } catch (caught) {
                         if (!(caught instanceof WaitingSignal)) throw caught;
                         const nextCheckpoint = this.checkpoints.find(item => item.id === caught.waiting.checkpointId);
-                        if (!nextCheckpoint) throw new Error('Gate da branch aguardou sem checkpoint persistido.');
+                        if (!nextCheckpoint) throw new Error(msg('error.branchGateNoCheckpoint'));
                         return { branch: state.branch, status: 'waiting', context: caught.context, checkpoint: clone(nextCheckpoint) };
                     }
                 }
                 start = resolution.start;
-                this.emit('gate.resolved', resolution.node.id, undefined, resolution.result.message || 'Gate da branch resolvido.', { branch: state.branch });
+                this.emit('gate.resolved', resolution.node.id, undefined, resolution.result.message || msg('event.branchGateResolved'), { branch: state.branch });
             }
             if (!start) return { branch: state.branch, status: 'completed', context, completionOrder: state.completionOrder || Date.now() };
             const resumed = await this.executeForkBranch(start, context, joinNodeId, signal);
@@ -1798,41 +1840,41 @@ class FlowStudioRuntime {
     }
 
     private async runLoop(node: FlowStudioNode, context: FlowStudioContext, signal = this.request.signal): Promise<FlowStudioContext> {
-        if (!node.loop) throw new Error(`Loop "${node.id}" sem configuração.`);
+        if (!node.loop) throw new Error(msg('error.loopConfig', { nodeId: node.id }));
         const saved = this.loopResumeOverrides.get(node.id) || readLoopResumeState(this.request.resume?.checkpoint.metadata);
         let current = clone(saved?.context || context);
         let iteration = saved?.iteration || 0;
         if (saved?.loopNodeId === node.id) {
             const resumed = await this.resumeForkBranch({ branch: node.loop.bodyStart, status: 'waiting', checkpoint: saved.checkpoint }, node, node.id, signal);
             if (resumed.status === 'waiting' && resumed.checkpoint) await this.pauseLoopBranch(node, current, iteration, resumed.checkpoint);
-            if (resumed.status === 'failed') throw new Error(resumed.error || `Loop "${node.id}" não pôde ser retomado.`);
-            if (resumed.status !== 'completed' || !resumed.context) throw new Error(`Loop "${node.id}" retornou estado inválido ao retomar.`);
+            if (resumed.status === 'failed') throw new Error(resumed.error || msg('error.loopResumeFailed', { nodeId: node.id }));
+            if (resumed.status !== 'completed' || !resumed.context) throw new Error(msg('error.loopResumeInvalid', { nodeId: node.id }));
             current = resumed.context;
             iteration += 1;
             if (node.loop.breakWhen && evaluateBoolean(node.loop.breakWhen, current, false, { iteration })) {
-                this.emit('node.success', node.id, undefined, `Loop "${node.label}" encerrou após ${iteration} iteração(ões).`, { iteration });
+                this.emit('node.success', node.id, undefined, msg('event.loopEnded', { nodeLabel: node.label, iteration }), { iteration });
                 return current;
             }
         }
         while (iteration < node.loop.maxIterations && evaluateBoolean(node.loop.condition, current, false, { iteration })) {
-            this.emit('loop.iteration', node.id, undefined, `Iteração ${iteration + 1}/${node.loop.maxIterations}.`, { iteration: iteration + 1 });
+            this.emit('loop.iteration', node.id, undefined, msg('event.loopIteration', { iteration: iteration + 1, maxIterations: node.loop.maxIterations }), { iteration: iteration + 1 });
             let outcome: ExecutionOutcome;
             try {
                 outcome = await this.executeFrom(node.loop.bodyStart, current, new Set([node.id]), signal);
             } catch (caught) {
                 if (!(caught instanceof WaitingSignal)) throw caught;
                 const childCheckpoint = this.checkpoints.find(item => item.id === caught.waiting.checkpointId);
-                if (!childCheckpoint) throw new Error(`Loop "${node.id}" aguardou sem checkpoint persistido.`);
+                if (!childCheckpoint) throw new Error(msg('error.loopWaitNoCheckpoint', { nodeId: node.id }));
                 await this.pauseLoopBranch(node, current, iteration, childCheckpoint);
                 throw caught;
             }
-            if (outcome.terminal) throw new Error(`O corpo do Loop "${node.id}" alcançou End antes de retornar ao próprio Loop.`);
-            if (outcome.stoppedAt !== node.id) throw new Error(`O corpo do Loop "${node.id}" escapou da região iterativa sem retornar ao Loop.`);
+            if (outcome.terminal) throw new Error(msg('error.loopBodyEnded', { nodeId: node.id }));
+            if (outcome.stoppedAt !== node.id) throw new Error(msg('error.loopBodyEscaped', { nodeId: node.id }));
             current = outcome.context;
             iteration += 1;
             if (node.loop.breakWhen && evaluateBoolean(node.loop.breakWhen, current, false, { iteration })) break;
         }
-        this.emit('node.success', node.id, undefined, `Loop "${node.label}" encerrou após ${iteration} iteração(ões).`, { iteration });
+        this.emit('node.success', node.id, undefined, msg('event.loopEnded', { nodeLabel: node.label, iteration }), { iteration });
         return current;
     }
 
@@ -1841,7 +1883,7 @@ class FlowStudioRuntime {
         const interaction = readInteractionEnvelope(childCheckpoint.metadata);
         const state: LoopResumeState = { loopNodeId: node.id, iteration, context: clone(context), checkpoint: clone(childCheckpoint) };
         const parentCheckpoint = await this.checkpoint(node, context, node.id, childCheckpoint.reason === 'wait' ? 'wait' : 'gate', childCheckpoint.wait, { loopState: state });
-        throw new WaitingSignal(`Loop "${node.label}" aguarda entrada.`, context, {
+        throw new WaitingSignal(msg('event.loopWaiting', { nodeLabel: node.label }), context, {
             nodeId: childCheckpoint.nodeId,
             kind: childCheckpoint.reason === 'wait' ? 'wait' : 'gate',
             checkpointId: parentCheckpoint.id,
@@ -1851,13 +1893,13 @@ class FlowStudioRuntime {
 
     private async runSubgraph(node: FlowStudioNode, context: FlowStudioContext, signal = this.request.signal): Promise<FlowStudioContext> {
         const config = node.subgraph;
-        if (!config) throw new Error(`Subgraph "${node.id}" sem configuração.`);
+        if (!config) throw new Error(msg('error.subgraphConfig', { nodeId: node.id }));
         const depth = this.request.subgraphDepth || 0;
         const maxDepth = this.request.maxSubgraphDepth || 12;
-        if (depth >= maxDepth) throw new Error(`Subgraph "${node.id}" excedeu a profundidade máxima de ${maxDepth}.`);
+        if (depth >= maxDepth) throw new Error(msg('error.subgraphDepth', { nodeId: node.id, maxDepth }));
         let graph = config.inline || (config.graphId ? this.graph.subgraphs?.[config.graphId] : undefined);
         if (!graph && config.graphRef && this.request.resolveSubgraph) graph = await this.request.resolveSubgraph(config.graphRef, this.graph);
-        if (!graph) throw new Error(`Subgrafo de "${node.id}" não encontrado.`);
+        if (!graph) throw new Error(msg('error.subgraphNotFound', { nodeId: node.id }));
         const effectivePermissions = intersectPermissions(this.graph.permissions, node.permissions, this.request.workspaceRoot);
         // Runtime restrictions may contain a shrinking duration/cost/token budget. That
         // effective budget must keep enforcing the parent's remaining allowance, but it
@@ -1935,7 +1977,7 @@ class FlowStudioRuntime {
             const checkpoint = child.checkpoints.find(item => item.id === child.waiting?.checkpointId)
                 || (childCheckpoint?.id === child.waiting?.checkpointId ? childCheckpoint : undefined)
                 || child.checkpoints[child.checkpoints.length - 1];
-            if (!checkpoint) throw new Error(`Subgrafo "${graph.name}" aguardou sem produzir checkpoint.`);
+            if (!checkpoint) throw new Error(msg('error.subgraphWaitNoCheckpoint', { graphName: graph.name }));
             const parentCheckpoint = await this.checkpoint(node, context, node.id, checkpoint.reason === 'wait' ? 'wait' : 'gate', checkpoint.wait, {
                 subgraphCheckpoint: checkpoint,
                 childGraphId: graph.id,
@@ -1943,16 +1985,16 @@ class FlowStudioRuntime {
                 childWaiting: child.waiting,
                 interaction: child.waiting?.detail?.interaction
             });
-            throw new WaitingSignal(child.statusMessage || `Subgrafo "${graph.name}" aguarda entrada.`, context, {
+            throw new WaitingSignal(child.statusMessage || msg('event.subgraphWaiting', { graphName: graph.name }), context, {
                 nodeId: checkpoint.nodeId,
                 kind: checkpoint.reason === 'wait' ? 'wait' : 'gate',
                 checkpointId: parentCheckpoint.id,
                 detail: { childGraphId: graph.id, childNodeId: checkpoint.nodeId, childWaiting: child.waiting, interaction: child.waiting?.detail?.interaction }
             });
         }
-        if (child.status !== 'completed') throw new Error(child.error || `Subgrafo "${graph.name}" terminou em ${child.status}.`);
+        if (child.status !== 'completed') throw new Error(child.error || msg('error.subgraphEnded', { graphName: graph.name, status: child.status }));
         const mapped = config.output ? projectContext(child.finalContext, config.output) : config.isolated ? {} : child.finalContext;
-        this.emit('node.success', node.id, undefined, `Subgrafo "${graph.name}" concluído.`, { childRunId: child.runId });
+        this.emit('node.success', node.id, undefined, msg('event.subgraphCompleted', { graphName: graph.name }), { childRunId: child.runId });
         return config.isolated ? deepMerge(context, mapped) : deepMerge(context, child.finalContext, mapped);
     }
 
@@ -1963,7 +2005,7 @@ class FlowStudioRuntime {
         signal = this.request.signal
     ): Promise<GateCheckpointResolution> {
         const node = this.nodeById.get(checkpoint.nodeId);
-        if (!node) throw new Error(`Nó de gate não encontrado: ${checkpoint.nodeId}`);
+        if (!node) throw new Error(msg('error.gateNodeNotFound', { nodeId: checkpoint.nodeId }));
         const compositeState = readCompositeGateState(checkpoint.metadata);
         let normalized: FlowStudioGateResult;
         if (node.type === 'gate' && normalizeGate(node).kind === 'composite' && compositeState) {
@@ -1984,7 +2026,7 @@ class FlowStudioRuntime {
                         action: 'fail',
                         decisionId: humanDecision.decisionId,
                         toNodeId: humanDecision.toNodeId,
-                        message: humanDecision.message || compositeResult.message || `Gate "${node.label}" recusado pela decisão humana.`
+                        message: humanDecision.message || compositeResult.message || msg('error.gateRejectedByHuman', { nodeLabel: node.label })
                     };
                 } else if (humanDecision.action === 'continue' && compositeResult.action === 'continue') {
                     // The composite aggregation intentionally recalculates criteria, but
@@ -2002,12 +2044,12 @@ class FlowStudioRuntime {
             normalized = enforceGateEvidence(node, normalizeGateResult(node, supplied, true));
         }
         if (normalized.action === 'wait') return { node, result: normalized, permissionGate: node.type !== 'gate' };
-        if (normalized.action === 'fail') throw new Error(normalized.message || `Gate "${node.label}" recusado.`);
+        if (normalized.action === 'fail') throw new Error(normalized.message || msg('error.gateRejected', { nodeLabel: node.label }));
         if (normalized.evidence?.length) this.addArtifacts(normalized.evidence);
         this.recordMemoryApprovals(normalized.memoryApprovals);
         if (node.type === 'gate') {
             const start = this.resolveGateRoute(node, normalized, context);
-            if (!start) throw new Error(`Gate "${node.id}" não possui rota aprovada.`);
+            if (!start) throw new Error(msg('error.gateNoApprovedRoute', { nodeId: node.id }));
             return { node, result: normalized, start, permissionGate: false };
         }
         const approval = readPermissionApprovalRequest(checkpoint.metadata);
@@ -2024,7 +2066,7 @@ class FlowStudioRuntime {
                 if (gate.kind !== 'human') return this.evaluateGateConfig(node, gate, context, attemptSignal, 'root', humanResults);
                 if (this.request.onGate) return normalizeGateResult(node, await this.request.onGate(this.gateRequest(node, gate, context)), true);
                 const fallback = this.request.gatePolicy?.defaultAction;
-                return fallback ? { action: fallback, toNodeId: this.request.gatePolicy?.defaultToNodeId } : { action: 'wait', message: 'Aguardando decisão humana.' };
+                return fallback ? { action: fallback, toNodeId: this.request.gatePolicy?.defaultToNodeId } : { action: 'wait', message: msg('event.waitingHumanDecision') };
             }, this.nodeRuntimeTimeout(node, gate.timeoutMs), signal);
             const composite = evaluated as CompositeGateEvaluation;
             if (gate.kind === 'composite' && composite.action === 'wait' && composite.pendingHumanPaths?.length) {
@@ -2039,7 +2081,7 @@ class FlowStudioRuntime {
             return result;
         } catch (caught) {
             if (gate.timeoutMs && caught instanceof Error && caught.message.startsWith('Timeout')) {
-                return { action: gate.onTimeout || 'fail', message: `Gate "${node.label}" excedeu ${gate.timeoutMs}ms.` };
+                return { action: gate.onTimeout || 'fail', message: msg('error.gateTimeout', { nodeLabel: node.label, timeoutMs: gate.timeoutMs }) };
             }
             throw caught;
         }
@@ -2071,16 +2113,16 @@ class FlowStudioRuntime {
                 humanResults[path] = clone(response);
                 return { ...response, humanResults };
             }
-            return { action: 'wait', message: `Gate composto aguarda decisão humana (${path}).`, pendingHumanPaths: [path], humanResults };
+            return { action: 'wait', message: msg('event.compositeGateWaiting', { path }), pendingHumanPaths: [path], humanResults };
         }
         if (gate.kind === 'deterministic') {
             const approved = evaluateBoolean(gate.expression || 'false', context, false, {});
             return {
                 action: approved ? 'continue' : 'fail',
-                message: approved ? undefined : gate.prompt || 'Condição do gate não atendida.',
+                message: approved ? undefined : gate.prompt || msg('label.gateConditionUnmet'),
                 score: approved ? 1 : 0,
-                blockers: approved ? [] : [gate.prompt || 'Condição determinística não atendida.'],
-                evidence: gate.requireEvidence ? [gateEvidenceArtifact(node, 'Avaliação determinística', { expression: gate.expression || 'false', approved })] : undefined
+                blockers: approved ? [] : [gate.prompt || msg('label.deterministicConditionUnmet')],
+                evidence: gate.requireEvidence ? [gateEvidenceArtifact(node, msg('label.deterministicEvaluation'), { expression: gate.expression || 'false', approved })] : undefined
             };
         }
         if (gate.kind === 'policy') {
@@ -2095,7 +2137,7 @@ class FlowStudioRuntime {
                 score,
                 blockers: blockers.map(rule => rule.message || rule.id),
                 warnings: warnings.map(rule => rule.message || rule.id),
-                evidence: gate.requireEvidence ? [gateEvidenceArtifact(node, 'Avaliação de política', { rules: gate.rules || [], score, blockers: blockers.map(rule => rule.id), warnings: warnings.map(rule => rule.id) })] : undefined
+                evidence: gate.requireEvidence ? [gateEvidenceArtifact(node, msg('label.policyEvaluation'), { rules: gate.rules || [], score, blockers: blockers.map(rule => rule.id), warnings: warnings.map(rule => rule.id) })] : undefined
             };
         }
         if (gate.kind === 'ai') {
@@ -2136,7 +2178,7 @@ class FlowStudioRuntime {
                         }), this.nodeRuntimeTimeout(node, gate.timeoutMs, effectiveBinding.timeoutMs), signal), signal),
                         node.retries || 0,
                         node.retryDelayMs || 0,
-                        attempt => this.emit('node.requeued', node.id, undefined, `Tentativa ${attempt} do revisor de IA "${node.label}".`),
+                        attempt => this.emit('node.requeued', node.id, undefined, msg('event.reviewerAttempt', { attempt, nodeLabel: node.label })),
                         signal,
                         () => this.nodeRuntimeTimeout(node, gate.timeoutMs, effectiveBinding.timeoutMs)
                     );
@@ -2144,10 +2186,10 @@ class FlowStudioRuntime {
                     break;
                 } catch (caught) {
                     lastError = caught;
-                    if (index < bindings.length - 1) this.emit('node.requeued', node.id, undefined, `Revisor ${binding.providerId} falhou; usando fallback ${bindings[index + 1].providerId}.`);
+                    if (index < bindings.length - 1) this.emit('node.requeued', node.id, undefined, msg('event.reviewerFallback', { providerId: binding.providerId, fallbackId: bindings[index + 1].providerId }));
                 }
             }
-            if (!output) throw lastError instanceof Error ? lastError : new Error(`Nenhum revisor de IA executou o gate "${node.label}".`);
+            if (!output) throw lastError instanceof Error ? lastError : new Error(msg('error.noReviewer', { nodeLabel: node.label }));
             this.consumeRunnerOutput(node, output, selectedModel);
             if (output.sessionId && selectedBinding) {
                 if (!this.runnerSessions[sessionOwner]) this.runnerSessions[sessionOwner] = {};
@@ -2155,9 +2197,9 @@ class FlowStudioRuntime {
             }
             const approved = output.output?.approved === true || output.output?.decision === 'continue';
             const evidence = [...(output.artifacts || [])];
-            if (evidence.length === 0 && output.output?.evidence !== undefined) evidence.push(gateEvidenceArtifact(node, 'Evidência do revisor de IA', output.output.evidence));
-            if (gate.requireEvidence && evidence.length === 0) return { action: 'fail', message: 'Gate IA não apresentou evidência.' };
-            const blockers = Array.isArray(output.output?.blockers) ? output.output.blockers.filter((item): item is string => typeof item === 'string') : approved ? [] : [output.summary || 'Revisor de IA recusou o gate.'];
+            if (evidence.length === 0 && output.output?.evidence !== undefined) evidence.push(gateEvidenceArtifact(node, msg('label.reviewerEvidence'), output.output.evidence));
+            if (gate.requireEvidence && evidence.length === 0) return { action: 'fail', message: msg('label.aiGateNoEvidence') };
+            const blockers = Array.isArray(output.output?.blockers) ? output.output.blockers.filter((item): item is string => typeof item === 'string') : approved ? [] : [output.summary || msg('label.aiReviewerRejected')];
             const warnings = Array.isArray(output.output?.warnings) ? output.output.warnings.filter((item): item is string => typeof item === 'string') : [];
             const score = typeof output.output?.score === 'number' ? output.output.score : approved ? 1 : 0;
             return { action: approved ? 'continue' : 'fail', message: output.summary, evidence, score, blockers, warnings };
@@ -2174,8 +2216,8 @@ class FlowStudioRuntime {
             const pendingHumanPaths = results.flatMap(result => result.pendingHumanPaths || []);
             const memoryApprovals = results.filter(result => result.action === 'continue').flatMap(result => result.memoryApprovals || []);
             const common = { score, blockers, warnings, pendingHumanPaths, humanResults, memoryApprovals };
-            if (approved >= required) return { ...common, action: 'continue', evidence: gate.requireEvidence && evidence.length === 0 ? [gateEvidenceArtifact(node, 'Avaliação de gate composto', { results, score, blockers, warnings })] : evidence };
-            if (approved + waiting >= required) return { ...common, action: 'wait', message: pendingHumanPaths.length ? `Gate composto aguarda decisão humana (${pendingHumanPaths[0]}).` : 'Gate composto aguarda decisões pendentes.' };
+            if (approved >= required) return { ...common, action: 'continue', evidence: gate.requireEvidence && evidence.length === 0 ? [gateEvidenceArtifact(node, msg('label.compositeEvaluation'), { results, score, blockers, warnings })] : evidence };
+            if (approved + waiting >= required) return { ...common, action: 'wait', message: pendingHumanPaths.length ? msg('event.compositeGateWaiting', { path: pendingHumanPaths[0] }) : msg('event.compositeGatePending') };
             return { ...common, action: 'fail', message: results.filter(item => item.action !== 'continue').map(item => item.message).filter(Boolean).join('; ') };
         }
         return { action: 'wait' };
@@ -2189,13 +2231,13 @@ class FlowStudioRuntime {
     }
 
     private async pauseForGate(node: FlowStudioNode, context: FlowStudioContext, result: FlowStudioGateResult): Promise<never> {
-        this.emit('gate.required', node.id, undefined, result.message || `Gate "${node.label}" aguarda decisão.`);
+        this.emit('gate.required', node.id, undefined, result.message || msg('event.gateWaiting', { nodeLabel: node.label }));
         const compositeState = this.pendingCompositeGateState ? clone(this.pendingCompositeGateState) : undefined;
         const interaction = gateInteractionEnvelope(this.graph, node, compositeState?.pendingHumanPath);
         const metadata = { ...(compositeState ? { compositeGate: compositeState } : {}), interaction };
         const checkpoint = await this.checkpoint(node, context, undefined, 'gate', undefined, metadata);
         this.pendingCompositeGateState = undefined;
-        throw new WaitingSignal(result.message || 'Aguardando gate.', context, {
+        throw new WaitingSignal(result.message || msg('event.waitingGate'), context, {
             nodeId: node.id,
             kind: 'gate',
             checkpointId: checkpoint.id,
@@ -2203,13 +2245,127 @@ class FlowStudioRuntime {
         });
     }
 
+    /** Writes a 'dialog' checkpoint that resumes at the same node and leaves the run waiting. */
+    private async pauseForDialog(node: FlowStudioNode, context: FlowStudioContext, interaction: FlowStudioInteractionEnvelope, detail: Record<string, unknown>): Promise<never> {
+        const metadata = { ...clone(detail), interaction: clone(interaction) };
+        const checkpoint = await this.checkpoint(node, context, node.id, 'dialog', undefined, metadata);
+        throw new WaitingSignal(t('engine.dialogWaiting'), context, { nodeId: node.id, kind: 'dialog', checkpointId: checkpoint.id, detail: metadata });
+    }
+
+    /** Field errors of an answer to the dialog of `checkpoint`; undefined when the answer is valid. */
+    private dialogAnswerErrors(checkpoint: FlowStudioCheckpoint, answer: FlowStudioDialogAnswer): FlowDialogFieldError[] | undefined {
+        const node = this.nodeById.get(checkpoint.nodeId);
+        if (!node?.dialog) throw new Error(t('dialog.error.notDialog', { nodeId: checkpoint.nodeId }));
+        if (answer.channel === 'timeout') return node.dialog.actions.some(action => action.id === answer.action) ? undefined : [{ field: '', code: 'action', message: t('dialog.check.actionUnknown', { action: answer.action }) }];
+        const validation = validateDialogAnswer(node.dialog, answer);
+        return validation.valid ? undefined : validation.errors;
+    }
+
+    /**
+     * Records a valid answer `{ action, data, by, at, channel }` at the dialog's `outputPath` and as an evidence
+     * artifact, emits `dialog.answered` (and `dialog.timeout`), tells the dialog service, then routes by the action:
+     * `decision: 'fail'` fails the run, `next` names the next node, otherwise the node's edges decide (guards see
+     * `decision` as the action id).
+     */
+    private async resumeDialog(checkpoint: FlowStudioCheckpoint, context: FlowStudioContext, answer: FlowStudioDialogAnswer): Promise<ExecutionOutcome> {
+        const node = this.nodeById.get(checkpoint.nodeId) as FlowStudioNode;
+        const dialog = node.dialog as FlowStudioDialogConfig;
+        const action = dialog.actions.find(item => item.id === answer.action) as FlowStudioDialogConfig['actions'][number];
+        const recorded: FlowStudioDialogAnswer = { action: action.id, data: clone(answer.data || {}), by: answer.by, at: answer.at, channel: answer.channel };
+        const title = typeof (checkpoint.metadata?.dialog as { title?: unknown } | undefined)?.title === 'string' ? String((checkpoint.metadata?.dialog as { title: string }).title) : dialog.title;
+        assertNoReservedRoot(writeAt({}, dialog.outputPath, recorded), t('engine.blockOutputLabel', { nodeId: node.id }));
+        const next = writeAt(context, dialog.outputPath, recorded);
+        this.addArtifacts([{ id: randomHex(), nodeId: node.id, kind: 'evidence', name: t('dialog.evidence.name'), payload: clone(recorded), mimeType: 'application/json', createdAt: new Date().toISOString() }]);
+        if (answer.channel === 'timeout') this.emit('dialog.timeout', node.id, undefined, t('dialog.event.timeout', { title, action: action.id }), { ...recorded });
+        this.emit('dialog.answered', node.id, undefined, t('dialog.event.answered', { title, action: action.label, by: recorded.by, channel: recorded.channel }), { ...recorded });
+        await this.request.services?.dialog?.closed(this.runId, node.id, clone(recorded)).catch(() => undefined);
+        if (action.decision === 'fail') throw new Error(t('dialog.error.failAction', { nodeId: node.id, action: action.id }));
+        const nextNodeId = action.next || pickNextEdge(node, this.outgoing.get(node.id) || [], next, { decision: action.id })?.to;
+        this.assertContextSize(next);
+        this.assertStateSchemas(next, node);
+        await this.checkpoint(node, next, nextNodeId, 'node-complete');
+        this.emit('node.success', node.id, undefined, t('engine.blockSucceeded', { type: node.type, label: node.label }));
+        if (!nextNodeId) return { context: next };
+        return this.executeFrom(nextNodeId, next);
+    }
+
+    private async runBlock(handler: FlowStudioBlockHandler, node: FlowStudioNode, context: FlowStudioContext, signal = this.request.signal): Promise<FlowStudioBlockOutcome> {
+        const outcome = await withAbortableTimeout(
+            blockSignal => handler.execute(node, clone(context), this.blockRuntime(node, context, blockSignal)),
+            this.nodeRuntimeTimeout(node, node.timeoutMs),
+            signal
+        );
+        if (!isRecord(outcome?.context)) throw new Error(t('engine.blockInvalidOutcome', { nodeId: node.id }));
+        if (outcome.nextNodeId !== undefined && !this.nodeById.has(outcome.nextNodeId)) {
+            throw new Error(t('engine.blockUnknownNext', { nodeId: node.id, nextNodeId: outcome.nextNodeId }));
+        }
+        assertNoReservedRoot(contextDelta(context, outcome.context), t('engine.blockOutputLabel', { nodeId: node.id }));
+        this.emit('node.success', node.id, undefined, t('engine.blockSucceeded', { type: node.type, label: node.label }));
+        return { context: outcome.context, nextNodeId: outcome.nextNodeId };
+    }
+
+    private blockRuntime(node: FlowStudioNode, context: FlowStudioContext, signal: AbortSignal): FlowStudioBlockRuntime {
+        return {
+            runId: this.runId,
+            graph: this.graph,
+            workspaceRoot: this.request.workspaceRoot,
+            simulation: this.request.simulationMode === true,
+            signal,
+            services: this.request.services || {},
+            emit: (kind, message, detail) => this.emit(kind, node.id, undefined, message, detail),
+            authorize: permission => this.authorizePermission(node, permission, context, signal),
+            withEffect: (kind, idempotencyKey, run) => this.runBlockEffect(node, kind, idempotencyKey, run),
+            addArtifact: artifact => {
+                const created: FlowStudioArtifact = { ...clone(artifact), id: randomHex(), nodeId: node.id, createdAt: new Date().toISOString() };
+                this.addArtifacts([created]);
+                return clone(created);
+            },
+            resolveTemplate: (text, values) => renderPrompt(text, values),
+            pause: (interaction, detail) => this.pauseForDialog(node, context, interaction, detail),
+            t
+        };
+    }
+
+    /** Same receipt discipline as tool effects: write-ahead, replay-safe, ambiguous mutations never repeat. */
+    private async runBlockEffect<T>(node: FlowStudioNode, kind: FlowStudioEffectKind, idempotencyKey: string, run: () => Promise<T>): Promise<T> {
+        const key = node.id.includes('::') ? `${idempotencyKey}:occurrence:${node.id}` : idempotencyKey;
+        const previous = [...this.effects].reverse().find(effect => effect.idempotencyKey === key);
+        if (previous?.status === 'completed') {
+            this.emit('effect.skipped', node.id, undefined, t('engine.effectSkipped', { label: node.label }), { idempotencyKey: key });
+            return clone(previous.output?.value) as T;
+        }
+        if (previous?.status === 'started' || previous?.status === 'uncertain') throw new Error(t('engine.effectAmbiguous', { label: node.label }));
+        const effect: FlowStudioEffectRecord = {
+            id: randomHex(), idempotencyKey: key, runId: this.runId, nodeId: node.id, toolId: `block:${node.type}`,
+            kind, status: 'started', startedAt: new Date().toISOString(), inputDigest: digest({ key })
+        };
+        this.effects.push(effect);
+        await this.request.onEffect?.(clone(effect));
+        this.emit('effect.started', node.id, undefined, t('engine.effectStarted', { label: node.label }), { effectId: effect.id, kind });
+        try {
+            const value = await run();
+            effect.status = 'completed';
+            effect.finishedAt = new Date().toISOString();
+            effect.output = { value: value === undefined ? null : clone(value) };
+            await this.request.onEffect?.(clone(effect));
+            this.emit('effect.completed', node.id, undefined, t('engine.effectCompleted', { label: node.label }), { effectId: effect.id });
+            return value;
+        } catch (caught) {
+            effect.status = ['none', 'read'].includes(kind) ? 'failed' : 'uncertain';
+            effect.finishedAt = new Date().toISOString();
+            effect.error = caught instanceof Error ? caught.message : String(caught);
+            await this.request.onEffect?.(clone(effect));
+            throw caught;
+        }
+    }
+
     private async pauseForWait(node: FlowStudioNode, context: FlowStudioContext, nextNodeId?: string): Promise<never> {
         const wait = node.wait as FlowStudioWaitConfig;
         const dueAt = resolveDueAt(wait);
         const interaction = waitInteractionEnvelope(this.graph, node, wait, dueAt);
-        this.emit('wait.started', node.id, undefined, `Wait "${node.label}" aguardando ${wait.kind}.`, { wait, dueAt });
+        this.emit('wait.started', node.id, undefined, msg('event.waitStarted', { nodeLabel: node.label, waitKind: wait.kind }), { wait, dueAt });
         const checkpoint = await this.checkpoint(node, context, nextNodeId, 'wait', wait, { dueAt, interaction });
-        throw new WaitingSignal(`Aguardando ${wait.kind}.`, context, { nodeId: node.id, kind: 'wait', checkpointId: checkpoint.id, detail: { wait, dueAt, interaction } });
+        throw new WaitingSignal(msg('event.waitingFor', { waitKind: wait.kind }), context, { nodeId: node.id, kind: 'wait', checkpointId: checkpoint.id, detail: { wait, dueAt, interaction } });
     }
 
     private resolveGateRoute(node: FlowStudioNode, result: FlowStudioGateResult, context: FlowStudioContext): string | undefined {
@@ -2220,14 +2376,14 @@ class FlowStudioRuntime {
     private async authorizePermission(node: FlowStudioNode, permission: string, context: FlowStudioContext, signal = this.request.signal): Promise<void> {
         const declared = hasPermissionDeclaration(this.graph.permissions, node.permissions, [permission]);
         const decision = permissionDecision(this.graph.permissions, node.permissions, permission);
-        if (decision === 'deny') throw new Error(`Permissão negada para "${permission}" no nó "${node.id}"${declared ? '' : ' (não declarada)'}.`);
+        if (decision === 'deny') throw new Error(msg(declared ? 'error.permissionDenied' : 'error.permissionDeniedUndeclared', { permission, nodeId: node.id }));
         const approval: PermissionApprovalReceipt = { permission, nodeId: node.id, inputDigest: digest({ permission, context }) };
         if (decision !== 'approval' || this.permissionApprovalReceipts.has(permissionApprovalKey(approval))) return;
         if (!this.request.onGate) {
             const interaction = permissionInteractionEnvelope(this.graph, node, permission);
-            this.emit('gate.required', node.id, undefined, `A permissão "${permission}" exige aprovação humana.`, { permission });
+            this.emit('gate.required', node.id, undefined, msg('event.permissionNeedsApproval', { permission }), { permission });
             const checkpoint = await this.checkpoint(node, context, node.id, 'gate', undefined, { approvalRequest: approval, interaction });
-            throw new WaitingSignal(`Aguardando aprovação de "${permission}".`, context, { nodeId: node.id, kind: 'gate', checkpointId: checkpoint.id, detail: { permission, interaction } });
+            throw new WaitingSignal(msg('event.waitingPermission', { permission }), context, { nodeId: node.id, kind: 'gate', checkpointId: checkpoint.id, detail: { permission, interaction } });
         }
         const response = normalizeGateResult(node, await withTimeout(this.request.onGate({
             runId: this.runId,
@@ -2238,7 +2394,7 @@ class FlowStudioRuntime {
             context: clone(context),
             payload: { permission }
         }), this.nodeRuntimeTimeout(node, node.timeoutMs), signal), true);
-        if (response.action !== 'continue') throw new Error(response.message || `Permissão "${permission}" não aprovada.`);
+        if (response.action !== 'continue') throw new Error(response.message || msg('error.permissionNotApproved', { permission }));
         this.recordPermissionApproval(approval, response);
         this.recordMemoryApprovals(response.memoryApprovals);
     }
@@ -2248,21 +2404,21 @@ class FlowStudioRuntime {
         const required = [...new Set([permission, ...(tool.requiredPermissions || [])])];
         for (const item of required) {
             const decision = permissionDecision(this.graph.permissions, node.permissions, item);
-            if (decision === 'deny') throw new Error(`Permissão negada para "${item}" no nó "${node.id}".`);
+            if (decision === 'deny') throw new Error(msg('error.permissionDenied', { permission: item, nodeId: node.id }));
             if (decision === 'approval') {
                 const approval: PermissionApprovalReceipt = { permission: item, nodeId: node.id, toolId: tool.id, inputDigest: digest({ item, context, tool }) };
                 if (this.permissionApprovalReceipts.has(permissionApprovalKey(approval))) continue;
                 if (!this.request.onGate) {
                     const interaction = permissionInteractionEnvelope(this.graph, node, item, tool.id, tool.name);
-                    this.emit('gate.required', node.id, undefined, `A permissão "${item}" exige aprovação humana.`, { permission: item, toolId: tool.id });
+                    this.emit('gate.required', node.id, undefined, msg('event.permissionNeedsApproval', { permission: item }), { permission: item, toolId: tool.id });
                     const checkpoint = await this.checkpoint(node, context, node.id, 'gate', undefined, { approvalRequest: approval, interaction });
-                    throw new WaitingSignal(`Aguardando aprovação de "${item}".`, context, { nodeId: node.id, kind: 'gate', checkpointId: checkpoint.id, detail: { permission: item, toolId: tool.id, interaction } });
+                    throw new WaitingSignal(msg('event.waitingPermission', { permission: item }), context, { nodeId: node.id, kind: 'gate', checkpointId: checkpoint.id, detail: { permission: item, toolId: tool.id, interaction } });
                 }
                 const response = normalizeGateResult(node, await withTimeout(this.request.onGate({
                     runId: this.runId, nodeId: node.id, label: `Autorizar ${item} para ${tool.name}?`, kind: 'human',
                     decisions: defaultGateDecisions(node), context: clone(context), payload: { permission: item, tool }
                 }), this.nodeRuntimeTimeout(node, tool.timeoutMs, node.timeoutMs), signal), true);
-                if (response.action !== 'continue') throw new Error(response.message || `Permissão "${item}" não aprovada.`);
+                if (response.action !== 'continue') throw new Error(response.message || msg('error.permissionNotApproved', { permission: item }));
                 this.recordPermissionApproval(approval, response);
                 this.recordMemoryApprovals(response.memoryApprovals);
             }
@@ -2290,16 +2446,16 @@ class FlowStudioRuntime {
     }
 
     private writeState(node: FlowStudioNode, context: FlowStudioContext, statePath: string, value: unknown): void {
-        if (!isSafeStatePath(statePath)) throw new Error(`O nó "${node.id}" tentou escrever no caminho reservado ou inválido "${statePath}".`);
+        if (!isSafeStatePath(statePath)) throw new Error(msg('error.stateWriteReserved', { nodeId: node.id, statePath }));
         const namespace = statePath.split('.')[0];
         if (this.graph.state?.strictWrites && !this.graph.state.namespaces?.[namespace]) {
-            throw new Error(`O nó "${node.id}" tentou escrever no namespace não declarado "${namespace}".`);
+            throw new Error(msg('error.stateWriteUndeclared', { nodeId: node.id, namespace }));
         }
         setPath(context, statePath, value);
     }
 
     private consumeRunnerOutput(node: FlowStudioNode, output: FlowStudioRunnerOutput, model?: FlowStudioModelProfile): void {
-        assertSerializedLimit(output.output || {}, FLOW_STUDIO_MAX_NODE_OUTPUT_BYTES, `Saída do nó "${node.id}"`);
+        assertSerializedLimit(output.output || {}, FLOW_STUDIO_MAX_NODE_OUTPUT_BYTES, msg('label.nodeOutput', { nodeId: node.id }));
         if (output.artifacts?.length) this.addArtifacts(output.artifacts.map(artifact => ({ ...artifact, createdAt: artifact.createdAt || new Date().toISOString() })));
         const usage = normalizeUsage(output.usage);
         if (!usage.costUsd && model) usage.costUsd = estimateCost(usage, model);
@@ -2315,7 +2471,7 @@ class FlowStudioRuntime {
             this.usageByNode.set(embeddedParent.id, parentUsage);
             this.assertNodeBudget(embeddedParent, parentUsage);
         }
-        this.emit('budget.updated', node.id, undefined, `Uso atualizado: $${this.usage.costUsd.toFixed(4)}, ${this.usage.inputTokens + this.usage.outputTokens} tokens.`, { usage: { ...this.usage } });
+        this.emit('budget.updated', node.id, undefined, msg('event.usageUpdated', { cost: this.usage.costUsd.toFixed(4), tokens: this.usage.inputTokens + this.usage.outputTokens }), { usage: { ...this.usage } });
         this.assertNodeBudget(node, nodeUsage);
         this.assertRuntimeBudget();
     }
@@ -2323,22 +2479,22 @@ class FlowStudioRuntime {
     private assertNodeBudget(node: FlowStudioNode, usage: FlowStudioUsage): void {
         const budget = node.budget;
         if (!budget) return;
-        if (budget.maxCostUsd !== undefined && usage.costUsd > budget.maxCostUsd) throw new Error(`Nó "${node.id}" excedeu custo de $${budget.maxCostUsd}.`);
-        if (budget.maxInputTokens !== undefined && usage.inputTokens > budget.maxInputTokens) throw new Error(`Nó "${node.id}" excedeu tokens de entrada.`);
-        if (budget.maxOutputTokens !== undefined && usage.outputTokens > budget.maxOutputTokens) throw new Error(`Nó "${node.id}" excedeu tokens de saída.`);
-        if (budget.maxDurationMs !== undefined && (this.nodeWallTimeMs.get(node.id) || 0) > budget.maxDurationMs) throw new Error(`Nó "${node.id}" excedeu duração acumulada de ${budget.maxDurationMs}ms.`);
+        if (budget.maxCostUsd !== undefined && usage.costUsd > budget.maxCostUsd) throw new Error(msg('error.nodeCost', { nodeId: node.id, maxCostUsd: budget.maxCostUsd }));
+        if (budget.maxInputTokens !== undefined && usage.inputTokens > budget.maxInputTokens) throw new Error(msg('error.nodeInputTokens', { nodeId: node.id }));
+        if (budget.maxOutputTokens !== undefined && usage.outputTokens > budget.maxOutputTokens) throw new Error(msg('error.nodeOutputTokens', { nodeId: node.id }));
+        if (budget.maxDurationMs !== undefined && (this.nodeWallTimeMs.get(node.id) || 0) > budget.maxDurationMs) throw new Error(msg('error.nodeDuration', { nodeId: node.id, maxDurationMs: budget.maxDurationMs }));
     }
 
     private assertStateSchemas(context: FlowStudioContext, node: FlowStudioNode): void {
         for (const [namespace, spec] of Object.entries(this.graph.state?.namespaces || {})) {
             if (!spec.schema) continue;
             const errors = validateJsonValue(getPath(context, namespace), spec.schema, namespace);
-            if (errors.length) throw new Error(`Estado inválido após "${node.id}": ${errors.join('; ')}`);
+            if (errors.length) throw new Error(msg('error.stateInvalid', { nodeId: node.id, errors: errors.join('; ') }));
         }
     }
 
     private assertContextSize(context: FlowStudioContext): void {
-        assertSerializedLimit(context, FLOW_STUDIO_MAX_CONTEXT_BYTES, 'Contexto da execução');
+        assertSerializedLimit(context, FLOW_STUDIO_MAX_CONTEXT_BYTES, msg('label.runContext'));
     }
 
     private addArtifacts(items: FlowStudioArtifact[]): void {
@@ -2348,9 +2504,9 @@ class FlowStudioRuntime {
             const key = artifact.id || `${artifact.kind}:${artifact.uri || ''}:${artifact.name}`;
             if (keys.has(key)) continue;
             const bytes = serializedSize(artifact);
-            if (bytes > FLOW_STUDIO_MAX_ARTIFACT_BYTES) throw new Error(`Artefato "${artifact.name}" excedeu ${FLOW_STUDIO_MAX_ARTIFACT_BYTES} bytes.`);
-            if (this.artifacts.length >= FLOW_STUDIO_MAX_ARTIFACTS) throw new Error(`Execução excedeu ${FLOW_STUDIO_MAX_ARTIFACTS} artefatos.`);
-            if (this.artifactBytes + bytes > FLOW_STUDIO_MAX_ARTIFACT_TOTAL_BYTES) throw new Error(`Artefatos da execução excederam ${FLOW_STUDIO_MAX_ARTIFACT_TOTAL_BYTES} bytes.`);
+            if (bytes > FLOW_STUDIO_MAX_ARTIFACT_BYTES) throw new Error(msg('error.artifactTooLarge', { artifactName: artifact.name, limit: FLOW_STUDIO_MAX_ARTIFACT_BYTES }));
+            if (this.artifacts.length >= FLOW_STUDIO_MAX_ARTIFACTS) throw new Error(msg('error.artifactCount', { limit: FLOW_STUDIO_MAX_ARTIFACTS }));
+            if (this.artifactBytes + bytes > FLOW_STUDIO_MAX_ARTIFACT_TOTAL_BYTES) throw new Error(msg('error.artifactTotal', { limit: FLOW_STUDIO_MAX_ARTIFACT_TOTAL_BYTES }));
             this.artifacts.push(artifact);
             this.artifactBytes += bytes;
             keys.add(key);
@@ -2360,7 +2516,7 @@ class FlowStudioRuntime {
     private runtimeTimeout(...localLimits: Array<number | undefined>): number {
         const graphLimit = this.graph.budget?.maxDurationMs || FLOW_STUDIO_MAX_DURATION_DEFAULT;
         const remaining = graphLimit - this.activeDurationMs();
-        if (remaining <= 0) throw new Error('Execução excedeu o limite de duração.');
+        if (remaining <= 0) throw new Error(msg('error.runDuration'));
         const limits = localLimits.filter((value): value is number => typeof value === 'number' && value > 0);
         return Math.max(1, Math.min(remaining, ...limits));
     }
@@ -2370,7 +2526,7 @@ class FlowStudioRuntime {
         const entered = this.nodeEnteredAt.get(node.id)?.at(-1);
         const current = entered === undefined ? 0 : Date.now() - entered;
         const nodeRemaining = node.budget?.maxDurationMs === undefined ? undefined : node.budget.maxDurationMs - completed - current;
-        if (nodeRemaining !== undefined && nodeRemaining <= 0) throw new Error(`Nó "${node.id}" excedeu duração acumulada de ${node.budget?.maxDurationMs}ms.`);
+        if (nodeRemaining !== undefined && nodeRemaining <= 0) throw new Error(msg('error.nodeDuration', { nodeId: node.id, maxDurationMs: node.budget?.maxDurationMs }));
         return this.runtimeTimeout(nodeRemaining, ...localLimits);
     }
 
@@ -2378,16 +2534,16 @@ class FlowStudioRuntime {
         if (signal?.aborted) throw abortError();
         const budget: FlowStudioBudgetSpec = { ...this.graph.budget };
         const duration = this.activeDurationMs();
-        if (duration > (budget.maxDurationMs || FLOW_STUDIO_MAX_DURATION_DEFAULT)) throw new Error('Execução excedeu o limite de duração.');
-        if (budget.maxCostUsd !== undefined && this.usage.costUsd > budget.maxCostUsd) throw new Error(`Execução excedeu o orçamento de $${budget.maxCostUsd}.`);
-        if (budget.maxInputTokens !== undefined && this.usage.inputTokens > budget.maxInputTokens) throw new Error('Execução excedeu tokens de entrada.');
-        if (budget.maxOutputTokens !== undefined && this.usage.outputTokens > budget.maxOutputTokens) throw new Error('Execução excedeu tokens de saída.');
+        if (duration > (budget.maxDurationMs || FLOW_STUDIO_MAX_DURATION_DEFAULT)) throw new Error(msg('error.runDuration'));
+        if (budget.maxCostUsd !== undefined && this.usage.costUsd > budget.maxCostUsd) throw new Error(msg('error.runCost', { maxCostUsd: budget.maxCostUsd }));
+        if (budget.maxInputTokens !== undefined && this.usage.inputTokens > budget.maxInputTokens) throw new Error(msg('error.runInputTokens'));
+        if (budget.maxOutputTokens !== undefined && this.usage.outputTokens > budget.maxOutputTokens) throw new Error(msg('error.runOutputTokens'));
     }
 
     private consumeGlobalStep(nodeId: string): void {
-        if (this.stepLedger.count >= this.stepLedger.maxSteps) throw new Error(`Execução excedeu ${this.stepLedger.maxSteps} passos de nós antes de entrar em "${nodeId}".`);
+        if (this.stepLedger.count >= this.stepLedger.maxSteps) throw new Error(msg('error.runMaxSteps', { maxSteps: this.stepLedger.maxSteps, nodeId }));
         const localMaxSteps = this.graph.budget?.maxSteps;
-        if (localMaxSteps !== undefined && this.visited.length >= localMaxSteps) throw new Error(`Execução local excedeu ${localMaxSteps} passos de nós antes de entrar em "${nodeId}".`);
+        if (localMaxSteps !== undefined && this.visited.length >= localMaxSteps) throw new Error(msg('error.localMaxSteps', { maxSteps: localMaxSteps, nodeId }));
         this.stepLedger.count += 1;
     }
 
@@ -2408,10 +2564,10 @@ class FlowStudioRuntime {
         const replayMetadata = !contextWithinLimit
             ? {
                 replayable: false,
-                replayBlockedReason: `Checkpoint de falha não reproduzível: o contexto excedeu ${FLOW_STUDIO_MAX_CONTEXT_BYTES} bytes e o snapshot foi omitido. Execute o fluxo novamente desde o início.`
+                replayBlockedReason: msg('error.failureCheckpointNotReplayable', { limit: FLOW_STUDIO_MAX_CONTEXT_BYTES })
             }
             : this.structurallyScopedNodes.has(node.id)
-                ? { replayable: false, replayBlockedReason: `Checkpoint interno de "${node.label}"; use o checkpoint de limite do Fork/Loop para preservar todo o estado.` }
+                ? { replayable: false, replayBlockedReason: msg('error.internalCheckpoint', { nodeLabel: node.label }) }
                 : {};
         const checkpoint: FlowStudioCheckpoint = {
             id: randomHex(), runId: this.runId, graphId: this.graph.id, graphVersion: this.graph.version, graphDigest: this.graphDigest,
@@ -2430,7 +2586,7 @@ class FlowStudioRuntime {
         const checkpointBytes = serializedSize(checkpoint);
         if (this.checkpoints.length >= FLOW_STUDIO_MAX_CHECKPOINTS || this.checkpointBytes + checkpointBytes > FLOW_STUDIO_MAX_CHECKPOINT_TOTAL_BYTES) {
             if (reason === 'failure') return checkpoint;
-            throw new Error(`Execução excedeu o limite de checkpoints (${FLOW_STUDIO_MAX_CHECKPOINTS} itens ou ${FLOW_STUDIO_MAX_CHECKPOINT_TOTAL_BYTES} bytes).`);
+            throw new Error(msg('error.checkpointLimit', { limit: FLOW_STUDIO_MAX_CHECKPOINTS, limitBytes: FLOW_STUDIO_MAX_CHECKPOINT_TOTAL_BYTES }));
         }
         this.checkpoints.push(checkpoint);
         this.checkpointBytes += checkpointBytes;
@@ -2442,14 +2598,14 @@ class FlowStudioRuntime {
             span.end();
         }
         await this.request.onCheckpoint?.(clone(checkpoint));
-        if (reason !== 'failure') this.emit('checkpoint.created', node.id, undefined, `Checkpoint após "${node.label}".`, { checkpointId: checkpoint.id, reason });
+        if (reason !== 'failure') this.emit('checkpoint.created', node.id, undefined, msg('event.checkpointCreated', { nodeLabel: node.label }), { checkpointId: checkpoint.id, reason });
         return checkpoint;
     }
 
     private async refreshWaitingCheckpoint(source: FlowStudioCheckpoint, context: FlowStudioContext): Promise<FlowStudioCheckpoint> {
-        if (source.reason !== 'gate' && source.reason !== 'wait') throw new Error(`Checkpoint "${source.id}" não representa uma espera retomável.`);
+        if (source.reason !== 'gate' && source.reason !== 'wait' && source.reason !== 'dialog') throw new Error(msg('error.checkpointNotResumable', { sourceId: source.id }));
         const node = this.nodeById.get(source.nodeId);
-        if (!node) throw new Error(`Nó desconhecido no checkpoint de espera: "${source.nodeId}".`);
+        if (!node) throw new Error(msg('error.waitCheckpointNodeUnknown', { nodeId: source.nodeId }));
         // A failed resume attempt is still active runtime work. Persist a successor so
         // its duration, receipts and ledgers become the next authoritative boundary;
         // reusing the source would let repeated polling reset cumulative duration.
@@ -2466,7 +2622,7 @@ class FlowStudioRuntime {
         const bytes = serializedSize(event);
         if (this.events.length >= FLOW_STUDIO_MAX_EVENTS || this.eventBytes + bytes > FLOW_STUDIO_MAX_EVENT_TOTAL_BYTES) {
             if (kind === 'run.failed' || kind === 'run.cancelled' || kind === 'run.completed') return;
-            throw new Error(`Execução excedeu o limite de eventos (${FLOW_STUDIO_MAX_EVENTS} itens ou ${FLOW_STUDIO_MAX_EVENT_TOTAL_BYTES} bytes).`);
+            throw new Error(msg('error.eventLimit', { limit: FLOW_STUDIO_MAX_EVENTS, limitBytes: FLOW_STUDIO_MAX_EVENT_TOTAL_BYTES }));
         }
         this.events.push(event);
         this.eventBytes += bytes;
@@ -2598,6 +2754,12 @@ function configuredOutputPaths(node: FlowStudioNode): string[] {
     if (node.type === 'playbook') paths.push(...Object.values(node.playbook?.output || {}));
     if (node.type === 'dynamic_parallel') paths.push(node.dynamicParallel?.itemVariable || 'item', node.dynamicParallel?.outputPath || 'parallel.results');
     if (node.type === 'tournament') paths.push(node.tournament?.outputPath || 'tournament.result');
+    const handler = blockHandlerFor(node.type);
+    if (handler) {
+        const config = (node as unknown as Record<string, unknown>)[handler.configKey];
+        const outputPath = isRecord(config) ? config.outputPath : undefined;
+        if (typeof outputPath === 'string') paths.push(outputPath);
+    }
     return paths.filter((value): value is string => Boolean(value));
 }
 
@@ -2636,8 +2798,8 @@ function normalizeBinding(binding: FlowStudioProviderBinding): FlowStudioRunnerB
 function flattenRunnerBindings(primary: FlowStudioRunnerBinding, maxDepth = 4): FlowStudioRunnerBinding[] {
     const result: FlowStudioRunnerBinding[] = [];
     const visit = (binding: FlowStudioRunnerBinding, depth: number, ancestry: Set<FlowStudioRunnerBinding>): void => {
-        if (depth > maxDepth) throw new Error(`Fallback de runner excedeu a profundidade máxima ${maxDepth}.`);
-        if (ancestry.has(binding)) throw new Error('Fallback de runner contém ciclo.');
+        if (depth > maxDepth) throw new Error(msg('error.fallbackDepth', { maxDepth }));
+        if (ancestry.has(binding)) throw new Error(msg('error.fallbackCycle'));
         const nextAncestry = new Set(ancestry).add(binding);
         const normalized = normalizeBinding(binding);
         result.push({ ...normalized, fallbacks: undefined });
@@ -2685,13 +2847,13 @@ async function renderRag(node: FlowStudioNode, context: FlowStudioContext, graph
         const graphRoots = await Promise.all((graphPermissions?.fileRoots?.length ? graphPermissions.fileRoots : workspaceRoot ? [workspaceRoot] : []).map(root => fs.realpath(path.resolve(base, root))));
         const nodeRoots = await Promise.all((node.permissions?.fileRoots || []).map(root => fs.realpath(path.resolve(base, root))));
         const roots = nodeRoots.length ? intersectRoots(graphRoots, nodeRoots) : graphRoots;
-        if (!roots.length) throw new Error(`RAG filePath de "${node.id}" exige uma raiz de workspace ou permissions.fileRoots.`);
+        if (!roots.length) throw new Error(msg('error.ragRootRequired', { nodeId: node.id }));
         const resolved = path.resolve(base, node.rag.filePath);
         const canonical = await fs.realpath(resolved);
-        if (!roots.some(root => isPathInside(canonical, root))) throw new Error(`RAG filePath fora das raízes permitidas: ${resolved}`);
+        if (!roots.some(root => isPathInside(canonical, root))) throw new Error(msg('error.ragOutsideRoots', { resolved }));
         const stat = await fs.stat(canonical);
         const maxBytes = node.rag.maxBytes || 1_000_000;
-        if (!stat.isFile() || stat.size > maxBytes) throw new Error(`Arquivo RAG inválido ou maior que ${maxBytes} bytes: ${resolved}`);
+        if (!stat.isFile() || stat.size > maxBytes) throw new Error(msg('error.ragFileInvalid', { maxBytes, resolved }));
         const contents = await fs.readFile(canonical, 'utf-8');
         markdown = [markdown, contents].filter(Boolean).join('\n\n');
     }
@@ -2724,7 +2886,7 @@ const EXPRESSION_RESERVED_BINDINGS = new Set([
 ]);
 
 function assertSafeExpressionSource(expression: string): void {
-    if (EXPRESSION_FORBIDDEN_NAMES.test(expression)) throw new Error('Expressão contém acesso a runtime/prototype proibido.');
+    if (EXPRESSION_FORBIDDEN_NAMES.test(expression)) throw new Error(msg('error.expressionForbidden'));
 }
 
 function isSafeExpressionBinding(key: string): boolean {
@@ -2916,7 +3078,7 @@ function applyReducer(spec: FlowStudioReducerSpec, base: unknown, values: unknow
 
 function enforceJoin(join: FlowStudioJoinConfig, successes: number, total: number, nodeId: string): void {
     const required = requiredJoinResults(join, total);
-    if (successes < required) throw new Error(`Join "${nodeId}" recebeu ${successes}/${required} resultados necessários.`);
+    if (successes < required) throw new Error(msg('error.joinResults', { nodeId, successes, required }));
 }
 
 function selectJoinResults<T>(join: FlowStudioJoinConfig, values: T[]): T[] { return join.strategy === 'any' ? values.slice(0, 1) : values; }
@@ -3090,31 +3252,31 @@ function resolveWaitResume(wait: FlowStudioWaitConfig | undefined, metadata: Rec
 }
 
 function normalizeGateResult(node: FlowStudioNode, value: unknown, requireDecisionId = false): FlowStudioGateResult {
-    if (!isRecord(value)) throw new Error(`Resposta de Gate inválida para "${node.id}": era esperado um objeto.`);
-    if (value.decisionId !== undefined && (typeof value.decisionId !== 'string' || !value.decisionId.trim())) throw new Error(`Resposta de Gate inválida para "${node.id}": decisionId deve ser uma string não vazia.`);
-    if (requireDecisionId && (typeof value.decisionId !== 'string' || !value.decisionId.trim())) throw new Error(`Resposta externa do Gate "${node.id}" exige decisionId declarado.`);
-    if (value.action !== undefined && !['continue', 'wait', 'fail'].includes(String(value.action))) throw new Error(`Resposta de Gate inválida para "${node.id}": action deve ser continue, wait ou fail.`);
-    if (value.toNodeId !== undefined && typeof value.toNodeId !== 'string') throw new Error(`Resposta de Gate inválida para "${node.id}": toNodeId deve ser string.`);
-    if (value.message !== undefined && typeof value.message !== 'string') throw new Error(`Resposta de Gate inválida para "${node.id}": message deve ser string.`);
-    if (value.score !== undefined && (typeof value.score !== 'number' || !Number.isFinite(value.score))) throw new Error(`Resposta de Gate inválida para "${node.id}": score deve ser finito.`);
+    if (!isRecord(value)) throw new Error(msg('error.gateResponseNotObject', { nodeId: node.id }));
+    if (value.decisionId !== undefined && (typeof value.decisionId !== 'string' || !value.decisionId.trim())) throw new Error(msg('error.gateResponseDecisionId', { nodeId: node.id }));
+    if (requireDecisionId && (typeof value.decisionId !== 'string' || !value.decisionId.trim())) throw new Error(msg('error.gateResponseDecisionRequired', { nodeId: node.id }));
+    if (value.action !== undefined && !['continue', 'wait', 'fail'].includes(String(value.action))) throw new Error(msg('error.gateResponseAction', { nodeId: node.id }));
+    if (value.toNodeId !== undefined && typeof value.toNodeId !== 'string') throw new Error(msg('error.gateResponseToNodeId', { nodeId: node.id }));
+    if (value.message !== undefined && typeof value.message !== 'string') throw new Error(msg('error.gateResponseMessage', { nodeId: node.id }));
+    if (value.score !== undefined && (typeof value.score !== 'number' || !Number.isFinite(value.score))) throw new Error(msg('error.gateResponseScore', { nodeId: node.id }));
     for (const field of ['blockers', 'warnings'] as const) {
         const items = value[field];
-        if (items !== undefined && (!Array.isArray(items) || items.some(item => typeof item !== 'string'))) throw new Error(`Resposta de Gate inválida para "${node.id}": ${field} deve conter somente strings.`);
+        if (items !== undefined && (!Array.isArray(items) || items.some(item => typeof item !== 'string'))) throw new Error(msg('error.gateResponseStrings', { nodeId: node.id, field }));
     }
-    if (value.evidence !== undefined && (!Array.isArray(value.evidence) || value.evidence.some(item => !isRecord(item)))) throw new Error(`Resposta de Gate inválida para "${node.id}": evidence deve conter artefatos.`);
+    if (value.evidence !== undefined && (!Array.isArray(value.evidence) || value.evidence.some(item => !isRecord(item)))) throw new Error(msg('error.gateResponseEvidence', { nodeId: node.id }));
     if (value.memoryApprovals !== undefined && (!Array.isArray(value.memoryApprovals) || value.memoryApprovals.some(item => !isMemoryApprovalReceipt(item)))) {
-        throw new Error(`Resposta de Gate inválida para "${node.id}": memoryApprovals contém receipt inválido.`);
+        throw new Error(msg('error.gateResponseApprovals', { nodeId: node.id }));
     }
     const result = value as unknown as FlowStudioGateResult;
     const decisions = declaredGateDecisions(node);
     const decision = result.decisionId ? decisions.find(item => item.id === result.decisionId) : undefined;
-    if (result.decisionId && !decision) throw new Error(`Decisão "${result.decisionId}" não existe no gate "${node.id}".`);
+    if (result.decisionId && !decision) throw new Error(msg('error.gateDecisionUnknown', { decisionId: result.decisionId, nodeId: node.id }));
     if (decision && result.toNodeId !== undefined && result.toNodeId !== decision.toNodeId) {
-        throw new Error(`Destino "${result.toNodeId}" não pertence à decisão "${decision.id}" do gate "${node.id}".`);
+        throw new Error(msg('error.gateTargetNotInDecision', { toNodeId: result.toNodeId, decisionId: decision.id, nodeId: node.id }));
     }
     const allowedTargets = new Set([node.next, ...decisions.map(item => item.toNodeId)].filter((item): item is string => Boolean(item)));
     const target = decision ? decision.toNodeId : result.toNodeId;
-    if (target && !allowedTargets.has(target)) throw new Error(`Destino "${target}" não foi declarado pelo gate "${node.id}".`);
+    if (target && !allowedTargets.has(target)) throw new Error(msg('error.gateTargetUndeclared', { target, nodeId: node.id }));
     return {
         ...result,
         action: decision?.decision || result.action || 'wait',
@@ -3124,14 +3286,14 @@ function normalizeGateResult(node: FlowStudioNode, value: unknown, requireDecisi
 
 function enforceGateEvidence(node: FlowStudioNode, result: FlowStudioGateResult): FlowStudioGateResult {
     if (normalizeGate(node).requireEvidence && result.action === 'continue' && !result.evidence?.length) {
-        return { ...result, action: 'fail', message: `Gate "${node.label}" exige evidência para aprovação.` };
+        return { ...result, action: 'fail', message: msg('label.gateEvidenceRequired', { nodeLabel: node.label }) };
     }
     return result;
 }
 
 function enforceGateConfigEvidence(node: FlowStudioNode, gate: FlowStudioGateConfig | undefined, result: FlowStudioGateResult): FlowStudioGateResult {
     if (gate?.requireEvidence && result.action === 'continue' && !result.evidence?.length) {
-        return { ...result, action: 'fail', message: `Critério humano do Gate "${node.label}" exige evidência para aprovação.` };
+        return { ...result, action: 'fail', message: msg('label.humanCriterionEvidenceRequired', { nodeLabel: node.label }) };
     }
     return result;
 }
@@ -3155,7 +3317,7 @@ function evaluateCollection(source: string, context: FlowStudioContext): unknown
     let value: unknown;
     if (isSafeStatePath(source) && hasPath(context, source)) value = getPath(context, source);
     else value = evaluate(source, context, {});
-    if (!Array.isArray(value)) throw new Error(`A fonte "${source}" precisa resultar em uma lista.`);
+    if (!Array.isArray(value)) throw new Error(msg('error.sourceNotList', { source }));
     return clone(value);
 }
 
@@ -3228,13 +3390,13 @@ function parseTournamentJudgment(output: FlowStudioContext, candidates: Tourname
         const candidate = candidates[Number(nested.winnerIndex)];
         if (candidate) winnerIds.push(candidate.id);
     }
-    if (winnerIds.length < requestedWinners) throw new Error(`O juiz retornou ${winnerIds.length} vencedor(es), mas eram necessários ${requestedWinners}.`);
-    if (new Set(winnerIds).size !== winnerIds.length || winnerIds.some(id => !allowed.has(id))) throw new Error('O juiz retornou winnerIds duplicados ou desconhecidos.');
+    if (winnerIds.length < requestedWinners) throw new Error(msg('error.judgeWinnerCount', { count: winnerIds.length, requestedWinners }));
+    if (new Set(winnerIds).size !== winnerIds.length || winnerIds.some(id => !allowed.has(id))) throw new Error(msg('error.judgeWinnerIds'));
     const rawScores = isRecord(nested.scores) ? nested.scores : {};
     const scores: Record<string, number> = {};
     for (const [id, raw] of Object.entries(rawScores)) {
         const score = typeof raw === 'number' ? raw : Number.NaN;
-        if (!allowed.has(id) || !Number.isFinite(score)) throw new Error(`Score inválido do juiz para "${id}".`);
+        if (!allowed.has(id) || !Number.isFinite(score)) throw new Error(msg('error.judgeScore', { id }));
         scores[id] = score;
     }
     return { winnerIds: winnerIds.slice(0, requestedWinners), scores, reason: typeof nested.reason === 'string' ? nested.reason : undefined, evidence: nested.evidence };
@@ -3265,14 +3427,6 @@ function hasPermissionDeclaration(graph: FlowStudioPermissionSpec | undefined, n
 
 function matchesAny(value: string, patterns: string[]): boolean {
     return patterns.some(pattern => pattern === '*' || pattern === value || (pattern.endsWith('*') && value.startsWith(pattern.slice(0, -1))));
-}
-
-function hostMatchesPattern(host: string, pattern: string): boolean {
-    const normalizedHost = host.toLocaleLowerCase();
-    const normalizedPattern = pattern.toLocaleLowerCase();
-    return normalizedPattern === '*'
-        || normalizedPattern === normalizedHost
-        || (normalizedPattern.startsWith('*.') && normalizedHost.endsWith(normalizedPattern.slice(1)));
 }
 
 function hostPatternContains(container: string, candidate: string): boolean {
@@ -3360,7 +3514,7 @@ function readRunnerSessions(metadata: Record<string, unknown> | undefined): Reco
 async function enforceToolScope(graph: FlowStudioPermissionSpec | undefined, node: FlowStudioPermissionSpec | undefined, tool: FlowStudioToolBinding, workspaceRoot?: string): Promise<void> {
     const commandLine = [tool.command, ...(tool.args || [])].join(' ');
     if (!matchesEveryConfiguredLayer([commandLine, tool.command], graph?.commandPatterns, node?.commandPatterns)) {
-        throw new Error(`Comando fora da allowlist: ${tool.command}`);
+        throw new Error(msg('error.commandNotAllowed', { command: tool.command }));
     }
     const base = path.resolve(workspaceRoot || process.cwd());
     const toolCwd = tool.cwd ? path.resolve(base, tool.cwd) : base;
@@ -3371,7 +3525,7 @@ async function enforceToolScope(graph: FlowStudioPermissionSpec | undefined, nod
     const insideGraph = !graphRoots.length || graphRoots.some(root => isPathInside(canonicalCwd, root));
     const insideNode = !nodeRoots.length || nodeRoots.some(root => isPathInside(canonicalCwd, root));
     if (rootsConfigured && (!insideGraph || !insideNode)) {
-        throw new Error(`cwd fora das raízes permitidas: ${tool.cwd}`);
+        throw new Error(msg('error.cwdOutsideRoots', { cwd: tool.cwd }));
     }
     if (rootsConfigured) {
         for (const raw of tool.args || []) {
@@ -3386,16 +3540,16 @@ async function enforceToolScope(graph: FlowStudioPermissionSpec | undefined, nod
             if (!canonicalArgument) continue;
             const argumentInsideGraph = !graphRoots.length || graphRoots.some(root => isPathInside(canonicalArgument as string, root));
             const argumentInsideNode = !nodeRoots.length || nodeRoots.some(root => isPathInside(canonicalArgument as string, root));
-            if (!argumentInsideGraph || !argumentInsideNode) throw new Error(`Argumento de path fora das raízes permitidas: ${raw}`);
+            if (!argumentInsideGraph || !argumentInsideNode) throw new Error(msg('error.pathArgOutsideRoots', { raw }));
         }
     }
     if (tool.effect === 'network') {
         const urls = (tool.args || []).filter(arg => /^https?:\/\//i.test(arg));
         const hostsConfigured = Boolean(graph?.networkHosts?.length || node?.networkHosts?.length);
-        if (!urls.length || !hostsConfigured) throw new Error(`Ferramenta de rede "${tool.id}" exige URL e networkHosts explícitos.`);
+        if (!urls.length || !hostsConfigured) throw new Error(msg('error.networkToolHosts', { toolId: tool.id }));
         for (const raw of urls) {
             const host = new URL(raw).hostname;
-            if (!matchesEveryHostLayer(host, graph?.networkHosts, node?.networkHosts)) throw new Error(`Host de rede não permitido: ${host}`);
+            if (!matchesEveryHostLayer(host, graph?.networkHosts, node?.networkHosts)) throw new Error(msg('error.networkHostNotAllowed', { host }));
         }
     }
 }
@@ -3442,49 +3596,49 @@ function validateEmbeddedNode(
     const allowed: FlowStudioNodeType[] = role === 'judge'
         ? ['agent', 'report', 'transform']
         : ['agent', 'report', 'action', 'command', 'context', 'memory_write', 'playbook', 'subgraph', 'transform'];
-    if (!node.id?.trim() || !node.label?.trim()) error(`${role}.identity`, `O ${role} embutido precisa de id e label.`, nodePath);
-    if (!allowed.includes(node.type)) error(`${role}.type`, `O ${role} embutido não aceita o tipo "${node.type}".`, `${nodePath}/type`);
-    if (node.next) error(`${role}.next`, `O ${role} embutido não pode declarar next.`, `${nodePath}/next`);
-    if ((node.type === 'agent' || node.type === 'report') && !node.prompt?.trim()) error(`${role}.prompt`, `O ${role} de IA precisa de prompt.`, `${nodePath}/prompt`);
-    if (role === 'judge' && node.tools?.length) error('judge.tools', 'O juiz embutido não pode executar ferramentas; julgue somente o pacote anônimo recebido.', `${nodePath}/tools`);
-    if (node.type === 'action' && !node.tools?.length) error(`${role}.tools`, `O ${role} Action precisa de ferramentas.`, `${nodePath}/tools`);
+    if (!node.id?.trim() || !node.label?.trim()) error(`${role}.identity`, msg('validation.embeddedIdentity', { role }), nodePath);
+    if (!allowed.includes(node.type)) error(`${role}.type`, msg('validation.embeddedType', { role, nodeType: node.type }), `${nodePath}/type`);
+    if (node.next) error(`${role}.next`, msg('validation.embeddedNext', { role }), `${nodePath}/next`);
+    if ((node.type === 'agent' || node.type === 'report') && !node.prompt?.trim()) error(`${role}.prompt`, msg('validation.embeddedPrompt', { role }), `${nodePath}/prompt`);
+    if (role === 'judge' && node.tools?.length) error('judge.tools', msg('validation.judgeTools'), `${nodePath}/tools`);
+    if (node.type === 'action' && !node.tools?.length) error(`${role}.tools`, msg('validation.embeddedActionTools', { role }), `${nodePath}/tools`);
     if (node.condition?.trim()) validateExpression(node.condition, `${nodePath}/condition`, error);
     const binding = node.runner || node.provider;
     if (binding) validateRunnerBindingTree(binding, nodePath, profileById, runnerById, error);
     for (const tool of node.tools || []) {
-        if (!tool.id?.trim() || !tool.command?.trim()) error(`${role}.tool.invalid`, `Ferramenta inválida no ${role} embutido.`, `${nodePath}/tools`);
-        if (!['none', 'read'].includes(tool.effect || 'command') && !tool.idempotencyKey) error(`${role}.tool.idempotency`, `A ferramenta mutável "${tool.id}" exige idempotencyKey.`, `${nodePath}/tools`);
+        if (!tool.id?.trim() || !tool.command?.trim()) error(`${role}.tool.invalid`, msg('validation.embeddedToolInvalid', { role }), `${nodePath}/tools`);
+        if (!['none', 'read'].includes(tool.effect || 'command') && !tool.idempotencyKey) error(`${role}.tool.idempotency`, msg('validation.embeddedToolIdempotency', { toolId: tool.id }), `${nodePath}/tools`);
     }
     if (node.type === 'command') {
         const config = node.command;
-        if (!config?.command?.trim()) error(`${role}.command`, `O ${role} Command precisa de executável.`, `${nodePath}/command`);
-        if (!['none', 'read'].includes(config?.effect || 'command') && !config?.idempotencyKey) error(`${role}.command.idempotency`, `O ${role} Command mutável exige idempotencyKey.`, `${nodePath}/command/idempotencyKey`);
-        if (!['none', 'read'].includes(config?.effect || 'command') && (config?.retries || 0) > 0) error(`${role}.command.retry`, `O ${role} Command mutável não pode repetir automaticamente.`, `${nodePath}/command/retries`);
+        if (!config?.command?.trim()) error(`${role}.command`, msg('validation.embeddedCommand', { role }), `${nodePath}/command`);
+        if (!['none', 'read'].includes(config?.effect || 'command') && !config?.idempotencyKey) error(`${role}.command.idempotency`, msg('validation.embeddedCommandIdempotency', { role }), `${nodePath}/command/idempotencyKey`);
+        if (!['none', 'read'].includes(config?.effect || 'command') && (config?.retries || 0) > 0) error(`${role}.command.retry`, msg('validation.embeddedCommandRetry', { role }), `${nodePath}/command/retries`);
     }
     if (node.type === 'context') {
         const config = node.context;
-        if (!config || (!config.query?.trim() && !config.statePaths?.length && !config.filePaths?.length && !config.tags?.length)) error(`${role}.context.sources`, `O ${role} Context precisa de fontes.`, `${nodePath}/context`);
-        for (const statePath of config?.statePaths || []) if (!isSafeStatePath(statePath)) error(`${role}.context.path`, `Path proibido no ${role} Context.`, `${nodePath}/context/statePaths`);
-        if (config?.scopes?.includes('agent') && !config.scopeId?.trim()) error(`${role}.context.scope`, `O escopo agent exige scopeId.`, `${nodePath}/context/scopeId`);
+        if (!config || (!config.query?.trim() && !config.statePaths?.length && !config.filePaths?.length && !config.tags?.length)) error(`${role}.context.sources`, msg('validation.embeddedContextSources', { role }), `${nodePath}/context`);
+        for (const statePath of config?.statePaths || []) if (!isSafeStatePath(statePath)) error(`${role}.context.path`, msg('validation.embeddedContextPath', { role }), `${nodePath}/context/statePaths`);
+        if (config?.scopes?.includes('agent') && !config.scopeId?.trim()) error(`${role}.context.scope`, msg('validation.scopeAgentRequiresId'), `${nodePath}/context/scopeId`);
     }
     if (node.type === 'memory_write') {
         const config = node.memoryWrite;
-        if (!config?.candidatesFrom?.trim()) error(`${role}.memory`, `O ${role} Memory Write precisa de candidatesFrom.`, `${nodePath}/memoryWrite`);
-        if (config?.candidatesFrom && !isSafeStatePath(config.candidatesFrom)) error(`${role}.memory.path`, `candidatesFrom proibido no ${role}.`, `${nodePath}/memoryWrite/candidatesFrom`);
-        if (config?.scope === 'agent' && !config.scopeId?.trim()) error(`${role}.memory.scope`, `O escopo agent exige scopeId.`, `${nodePath}/memoryWrite/scopeId`);
+        if (!config?.candidatesFrom?.trim()) error(`${role}.memory`, msg('validation.embeddedMemory', { role }), `${nodePath}/memoryWrite`);
+        if (config?.candidatesFrom && !isSafeStatePath(config.candidatesFrom)) error(`${role}.memory.path`, msg('validation.embeddedMemoryPath', { role }), `${nodePath}/memoryWrite/candidatesFrom`);
+        if (config?.scope === 'agent' && !config.scopeId?.trim()) error(`${role}.memory.scope`, msg('validation.scopeAgentRequiresId'), `${nodePath}/memoryWrite/scopeId`);
     }
     if (node.type === 'playbook') {
         const config = node.playbook;
-        if (!config?.playbookId?.trim()) error(`${role}.playbook`, `O ${role} Playbook precisa de playbookId.`, `${nodePath}/playbook`);
-        if (!config?.inline && !config?.graphId && !config?.graphRef && !config?.idempotencyKey) error(`${role}.playbook.idempotency`, `O ${role} Playbook externo exige idempotencyKey.`, `${nodePath}/playbook/idempotencyKey`);
-        for (const [source, target] of Object.entries(config?.input || {})) if (!isSafeStatePath(source) || !isSafeStatePath(target)) error(`${role}.playbook.input`, 'Mapeamento de entrada proibido.', `${nodePath}/playbook/input`);
-        for (const [source, target] of Object.entries(config?.output || {})) if (!isSafeStatePath(source) || !isSafeStatePath(target)) error(`${role}.playbook.output`, 'Mapeamento de saída proibido.', `${nodePath}/playbook/output`);
+        if (!config?.playbookId?.trim()) error(`${role}.playbook`, msg('validation.embeddedPlaybook', { role }), `${nodePath}/playbook`);
+        if (!config?.inline && !config?.graphId && !config?.graphRef && !config?.idempotencyKey) error(`${role}.playbook.idempotency`, msg('validation.embeddedPlaybookIdempotency', { role }), `${nodePath}/playbook/idempotencyKey`);
+        for (const [source, target] of Object.entries(config?.input || {})) if (!isSafeStatePath(source) || !isSafeStatePath(target)) error(`${role}.playbook.input`, msg('validation.inputMappingForbidden'), `${nodePath}/playbook/input`);
+        for (const [source, target] of Object.entries(config?.output || {})) if (!isSafeStatePath(source) || !isSafeStatePath(target)) error(`${role}.playbook.output`, msg('validation.outputMappingForbidden'), `${nodePath}/playbook/output`);
     }
-    if (node.type === 'subgraph' && !node.subgraph?.inline && !node.subgraph?.graphId && !node.subgraph?.graphRef) error(`${role}.subgraph`, `O ${role} Subgraph precisa de referência.`, `${nodePath}/subgraph`);
-    for (const [source, target] of Object.entries(node.outputs || {})) if (!isSafeStatePath(source) || !isSafeStatePath(target)) error(`${role}.output`, 'Mapeamento de saída proibido.', `${nodePath}/outputs`);
+    if (node.type === 'subgraph' && !node.subgraph?.inline && !node.subgraph?.graphId && !node.subgraph?.graphRef) error(`${role}.subgraph`, msg('validation.embeddedSubgraph', { role }), `${nodePath}/subgraph`);
+    for (const [source, target] of Object.entries(node.outputs || {})) if (!isSafeStatePath(source) || !isSafeStatePath(target)) error(`${role}.output`, msg('validation.outputMappingForbidden'), `${nodePath}/outputs`);
     for (const target of configuredOutputPaths(node)) {
-        if (!isSafeStatePath(target)) error(`${role}.output`, `Destino proibido "${target}".`, nodePath);
-        if (graph.state?.strictWrites && !graph.state.namespaces?.[target.split('.')[0]]) error(`${role}.namespace`, `Namespace não declarado para "${target}".`, nodePath);
+        if (!isSafeStatePath(target)) error(`${role}.output`, msg('validation.embeddedOutputTarget', { target }), nodePath);
+        if (graph.state?.strictWrites && !graph.state.namespaces?.[target.split('.')[0]]) error(`${role}.namespace`, msg('validation.embeddedNamespace', { target }), nodePath);
     }
 }
 
@@ -3497,17 +3651,17 @@ function validateRunnerBindingTree(
 ): void {
     let flattened: FlowStudioRunnerBinding[];
     try { flattened = flattenRunnerBindings(binding); } catch (caught) {
-        error('runner.fallback.invalid', caught instanceof Error ? caught.message : 'Fallback inválido.', `${nodePath}/runner/fallbacks`);
+        error('runner.fallback.invalid', caught instanceof Error ? caught.message : msg('validation.fallbackInvalid'), `${nodePath}/runner/fallbacks`);
         return;
     }
     for (const [index, candidate] of flattened.entries()) {
         const pathValue = index ? `${nodePath}/runner/fallbacks/${index - 1}` : `${nodePath}/runner`;
         const profile = resolveModel(candidate, profileById);
-        if (candidate.profileId && !profileById[candidate.profileId]) error('runner.profile.unknown', `Perfil "${candidate.profileId}" não existe.`, `${pathValue}/profileId`);
-        if (candidate.modelId && !profile) error('runner.model.unknown', `Modelo "${candidate.modelId}" não existe no catálogo.`, `${pathValue}/modelId`);
-        if (candidate.runnerId && !runnerById.has(candidate.runnerId)) error('runner.unknown', `Runner "${candidate.runnerId}" não existe no catálogo.`, `${pathValue}/runnerId`);
+        if (candidate.profileId && !profileById[candidate.profileId]) error('runner.profile.unknown', msg('validation.runnerProfileUnknown', { profileId: candidate.profileId }), `${pathValue}/profileId`);
+        if (candidate.modelId && !profile) error('runner.model.unknown', msg('validation.runnerModelUnknown', { modelId: candidate.modelId }), `${pathValue}/modelId`);
+        if (candidate.runnerId && !runnerById.has(candidate.runnerId)) error('runner.unknown', msg('validation.runnerUnknown', { runnerId: candidate.runnerId }), `${pathValue}/runnerId`);
         const capabilities = new Set<FlowStudioRunnerCapability>([...(profile?.capabilities || []), ...(candidate.runnerId ? runnerById.get(candidate.runnerId)?.capabilities || [] : [])]);
-        for (const capability of candidate.requiredCapabilities || []) if (!capabilities.has(capability)) error('runner.capability', `Capability "${capability}" indisponível.`, `${pathValue}/requiredCapabilities`);
+        for (const capability of candidate.requiredCapabilities || []) if (!capabilities.has(capability)) error('runner.capability', msg('validation.capabilityUnavailable', { capability }), `${pathValue}/requiredCapabilities`);
     }
 }
 
@@ -3516,7 +3670,7 @@ function validateExpression(expression: string, expressionPath: string, error: I
         assertSafeExpressionSource(expression);
         new vm.Script(`(${expression})`, { filename: 'flow-studio-validation' });
     } catch (caught) {
-        error('expression.syntax', caught instanceof Error ? caught.message : 'Expressão inválida.', expressionPath);
+        error('expression.syntax', caught instanceof Error ? caught.message : msg('validation.expressionInvalid'), expressionPath);
     }
 }
 
@@ -3528,16 +3682,16 @@ function validateJsonValue(value: unknown, schema: Record<string, unknown>, valu
     if (accepted.length && !accepted.includes(actualType) && !(actualType === 'integer' && accepted.includes('number'))) {
         return [`${valuePath} deveria ser ${accepted.join('|')}, recebeu ${actualType}`];
     }
-    if (Array.isArray(schema.enum) && !schema.enum.some(item => JSON.stringify(item) === JSON.stringify(value))) errors.push(`${valuePath} não pertence ao enum permitido`);
+    if (Array.isArray(schema.enum) && !schema.enum.some(item => JSON.stringify(item) === JSON.stringify(value))) errors.push(msg('schema.enum', { valuePath }));
     if (isRecord(value)) {
         const required = Array.isArray(schema.required) ? schema.required.filter((item): item is string => typeof item === 'string') : [];
-        for (const key of required) if (!Object.prototype.hasOwnProperty.call(value, key)) errors.push(`${valuePath}.${key} é obrigatório`);
+        for (const key of required) if (!Object.prototype.hasOwnProperty.call(value, key)) errors.push(msg('schema.required', { valuePath, key }));
         const properties = isRecord(schema.properties) ? schema.properties : {};
         for (const [key, childSchema] of Object.entries(properties)) {
             if (Object.prototype.hasOwnProperty.call(value, key) && isRecord(childSchema)) errors.push(...validateJsonValue(value[key], childSchema, `${valuePath}.${key}`));
         }
         if (schema.additionalProperties === false) {
-            for (const key of Object.keys(value)) if (!Object.prototype.hasOwnProperty.call(properties, key)) errors.push(`${valuePath}.${key} não é permitido`);
+            for (const key of Object.keys(value)) if (!Object.prototype.hasOwnProperty.call(properties, key)) errors.push(msg('schema.notAllowed', { valuePath, key }));
         }
     }
     if (Array.isArray(value) && isRecord(schema.items)) {
@@ -3547,12 +3701,12 @@ function validateJsonValue(value: unknown, schema: Record<string, unknown>, valu
         if (typeof schema.minLength === 'number' && value.length < schema.minLength) errors.push(`${valuePath} possui menos de ${schema.minLength} caracteres`);
         if (typeof schema.maxLength === 'number' && value.length > schema.maxLength) errors.push(`${valuePath} possui mais de ${schema.maxLength} caracteres`);
         if (typeof schema.pattern === 'string') {
-            try { if (!new RegExp(schema.pattern).test(value)) errors.push(`${valuePath} não corresponde ao padrão exigido`); } catch { errors.push(`${valuePath} possui pattern inválido no schema`); }
+            try { if (!new RegExp(schema.pattern).test(value)) errors.push(msg('schema.pattern', { valuePath })); } catch { errors.push(msg('schema.patternInvalid', { valuePath })); }
         }
     }
     if (typeof value === 'number') {
-        if (typeof schema.minimum === 'number' && value < schema.minimum) errors.push(`${valuePath} é menor que ${schema.minimum}`);
-        if (typeof schema.maximum === 'number' && value > schema.maximum) errors.push(`${valuePath} é maior que ${schema.maximum}`);
+        if (typeof schema.minimum === 'number' && value < schema.minimum) errors.push(msg('schema.minimum', { valuePath, minimum: schema.minimum }));
+        if (typeof schema.maximum === 'number' && value > schema.maximum) errors.push(msg('schema.maximum', { valuePath, maximum: schema.maximum }));
     }
     return errors;
 }
@@ -3604,7 +3758,7 @@ async function abortableDelay(delayMs: number, remainingMs?: number, signal?: Ab
     await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => {
             cleanup();
-            if (timeoutMs < delayMs) reject(new Error('Execução excedeu o limite de duração.'));
+            if (timeoutMs < delayMs) reject(new Error(msg('error.runDuration')));
             else resolve();
         }, timeoutMs);
         const onAbort = (): void => {
@@ -3622,7 +3776,7 @@ async function abortableDelay(delayMs: number, remainingMs?: number, signal?: Ab
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number | undefined, signal?: AbortSignal): Promise<T> {
     if (!timeoutMs && !signal) return promise;
     return new Promise<T>((resolve, reject) => {
-        const timer = timeoutMs ? setTimeout(() => reject(new Error(`Timeout após ${timeoutMs}ms.`)), timeoutMs) : undefined;
+        const timer = timeoutMs ? setTimeout(() => reject(new Error(msg('error.timeout', { timeoutMs }))), timeoutMs) : undefined;
         const onAbort = (): void => reject(abortError());
         signal?.addEventListener('abort', onAbort, { once: true });
         const cleanup = (): void => {
@@ -3663,14 +3817,14 @@ async function withAbortableTimeout<T>(factory: (signal: AbortSignal) => Promise
             callback();
         };
         const onAbort = (): void => {
-            abortReason = timeoutFired ? new Error(`Timeout após ${timeoutMs}ms.`) : abortError();
+            abortReason = timeoutFired ? new Error(msg('error.timeout', { timeoutMs })) : abortError();
             // Give a well-behaved adapter time to observe AbortSignal and settle so
             // no sibling callback can mutate receipts after the run is terminal.
             abortGraceTimer = setTimeout(() => finish(() => reject(abortReason as Error)), Math.min(100, timeoutMs || 100));
         };
         controller.signal.addEventListener('abort', onAbort, { once: true });
         if (controller.signal.aborted) {
-            abortReason = timeoutFired ? new Error(`Timeout após ${timeoutMs}ms.`) : abortError();
+            abortReason = timeoutFired ? new Error(msg('error.timeout', { timeoutMs })) : abortError();
             finish(() => reject(abortReason as Error));
             return;
         }
@@ -3706,20 +3860,20 @@ function serializedSize(value: unknown): number {
         const serialized = JSON.stringify(value);
         return Buffer.byteLength(serialized === undefined ? 'null' : serialized, 'utf8');
     } catch (caught) {
-        throw new Error(`Valor não serializável no runtime: ${caught instanceof Error ? caught.message : String(caught)}`);
+        throw new Error(msg('error.notSerializable', { reason: caught instanceof Error ? caught.message : String(caught) }));
     }
 }
 
 function assertSerializedLimit(value: unknown, limit: number, label: string): void {
     const bytes = serializedSize(value);
-    if (bytes > limit) throw new Error(`${label} excedeu ${limit} bytes (${bytes}).`);
+    if (bytes > limit) throw new Error(msg('error.sizeLimit', { label, limit, bytes }));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
 
 function pathParts(pathValue: string): string[] {
     const parts = pathValue.split('.').map(item => item.trim()).filter(Boolean);
-    if (parts.some(isPoisonKey)) throw new Error(`Caminho de estado proibido: ${pathValue}`);
+    if (parts.some(isPoisonKey)) throw new Error(msg('error.statePathForbidden', { pathValue }));
     return parts;
 }
 
@@ -3748,6 +3902,24 @@ function getPath(source: unknown, pathValue: string): unknown {
 }
 
 function hasPath(source: unknown, pathValue: string): boolean { return getPath(source, pathValue) !== undefined; }
+
+/** A copy of `source` with `value` at `pathValue`. */
+function writeAt(source: FlowStudioContext, pathValue: string, value: unknown): FlowStudioContext {
+    const target = clone(source);
+    setPath(target, pathValue, value);
+    return target;
+}
+
+/**
+ * The answer a timed-out dialog checkpoint resolves to: its `onTimeout` action, by "timeout". Undefined while
+ * the dialog is not due; a due dialog without `onTimeout` fails the run.
+ */
+function dialogTimeoutAnswer(checkpoint: FlowStudioCheckpoint, node: FlowStudioNode | undefined): FlowStudioDialogAnswer | undefined {
+    const dueAt = typeof checkpoint.metadata?.dueAt === 'string' ? Date.parse(checkpoint.metadata.dueAt) : Number.NaN;
+    if (!node?.dialog || Number.isNaN(dueAt) || dueAt > Date.now()) return undefined;
+    if (!node.dialog.onTimeout) throw new Error(t('dialog.error.timeoutNoAction', { nodeId: node.id }));
+    return { action: node.dialog.onTimeout, data: clone(node.dialog.surface.dataModel || {}), by: 'timeout', at: new Date().toISOString(), channel: 'timeout' };
+}
 
 function setPath(target: FlowStudioContext, pathValue: string, value: unknown): void {
     const parts = pathParts(pathValue);
@@ -3783,7 +3955,7 @@ function normalizeProviderModelRef(providerId: string | undefined, modelId: stri
     return `${provider}/${model}`;
 }
 
-function abortError(): Error { const error = new Error('Execução cancelada.'); error.name = 'AbortError'; return error; }
+function abortError(): Error { const error = new Error(msg('event.runCancelled')); error.name = 'AbortError'; return error; }
 
 function isAbortError(error: unknown): boolean { return error instanceof Error && error.name === 'AbortError'; }
 
@@ -3791,7 +3963,7 @@ const defaultProviderAdapter: FlowStudioProviderAdapter = async args => {
     const providerRef = normalizeProviderModelRef(args.runner.providerId, args.model?.modelId || args.runner.modelId);
     const text = args.prompt.slice(0, 500);
     return {
-        summary: `Runner ${providerRef || 'default'} simulou o nó ${args.node.id}; configure um adapter para execução real.`,
+        summary: msg('label.simulatedRunner', { providerRef: providerRef || 'default', nodeId: args.node.id }),
         output: {
             result: text,
             [args.node.id]: text,
@@ -3804,7 +3976,7 @@ const defaultProviderAdapter: FlowStudioProviderAdapter = async args => {
 };
 
 const defaultToolAdapter: FlowStudioToolAdapter = async args => {
-    const message = `${args.tool.name || args.tool.id} simulada; configure --tool-exec para execução real.`;
+    const message = msg('label.simulatedTool', { toolName: args.tool.name || args.tool.id });
     return {
         output: { result: message, tool: { id: args.tool.id, command: args.tool.command, simulated: true } },
         artifacts: [{ id: randomHex(), nodeId: args.nodeId, kind: 'log', name: `${args.nodeId}.log`, payload: { message, at: new Date().toISOString() } }]
@@ -3812,9 +3984,9 @@ const defaultToolAdapter: FlowStudioToolAdapter = async args => {
 };
 
 const unavailableRunnerAdapter: FlowStudioRunnerAdapter = async args => {
-    throw new Error(`Nenhum adapter real foi configurado para ${normalizeProviderModelRef(args.runner.providerId, args.runner.modelId)}. Configure um runner ou use simulationMode explicitamente.`);
+    throw new Error(msg('error.noRunnerAdapter', { runnerRef: normalizeProviderModelRef(args.runner.providerId, args.runner.modelId) }));
 };
 
 const unavailableToolAdapter: FlowStudioToolAdapter = async args => {
-    throw new Error(`Nenhum adapter real foi configurado para a ferramenta "${args.tool.id}". Configure --tool-exec ou use simulationMode explicitamente.`);
+    throw new Error(msg('error.noToolAdapter', { toolId: args.tool.id }));
 };

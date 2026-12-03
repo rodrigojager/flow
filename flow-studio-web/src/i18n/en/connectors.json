@@ -1,0 +1,44 @@
+{
+    "title": "Connectors",
+    "summary": "MCP servers give flows access to outside services. Every connector shows the exact command it runs before it is added to this workspace.",
+    "loading": "Loading…",
+    "loadFailed": "Could not load the connectors: {detail}",
+    "installed": {
+        "title": "Installed in this workspace",
+        "empty": "No connector added yet. Pick one from the catalog below.",
+        "command": "Command",
+        "env": "Secrets",
+        "noEnv": "No secrets",
+        "tools": "List tools",
+        "toolsLoading": "Starting the server…",
+        "toolsTitle": "Tools of {server}",
+        "toolsEmpty": "The server offers no tools.",
+        "toolsFailed": "Could not list the tools of {server}: {detail}"
+    },
+    "catalog": {
+        "title": "Catalog",
+        "search": "Search the catalog",
+        "empty": "No connector matches this search.",
+        "added": "Added",
+        "add": "Add…",
+        "commandLabel": "Command of {name}",
+        "needs": "Needs the secrets: {names}",
+        "permission": {
+            "read": "Reads",
+            "write": "Writes",
+            "network": "Network"
+        }
+    },
+    "confirm": {
+        "title": "Add {name}?",
+        "body": "Flow will run this exact command when a flow uses the connector:",
+        "secrets": "It reads these secrets from the vault: {names}",
+        "confirm": "Add connector",
+        "adding": "Adding…",
+        "cancel": "Cancel",
+        "failed": "Could not add the connector: {detail}"
+    },
+    "added": "{name} was added.",
+    "missingSecrets": "Save these secrets in the vault before running it: {names}",
+    "openVault": "Open the vault"
+}

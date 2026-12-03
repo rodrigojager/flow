@@ -1,0 +1,169 @@
+{
+    "title": "Agendamentos",
+    "summary": "Quando cada fluxo roda sozinho: o editor de agendamento, as próximas execuções como o serviço em segundo plano as calcula, o próprio serviço e o que ele decidiu.",
+    "loading": "Carregando…",
+    "loadFailed": "Não foi possível carregar os agendamentos: {error}",
+    "flow": "Fluxo",
+    "noFlow": "Escolha um fluxo primeiro.",
+    "noFlows": "Ainda não há fluxos neste workspace. Crie um na tela Fluxos.",
+    "canvas": "Prévia do fluxo com seus cartões de gatilho",
+    "pickOrAdd": "Escolha um agendamento à esquerda ou adicione um.",
+    "pickFlow": "Escolha um fluxo para ver seus agendamentos.",
+    "saved": "Agendamento \"{id}\" salvo.",
+    "removed": "Agendamento \"{id}\" removido.",
+    "runStarted": "O serviço em segundo plano iniciou a execução {runId}.",
+    "runRequested": "O serviço em segundo plano recebeu o pedido.",
+    "daemonNeeded": "Executar agora precisa do serviço em segundo plano. Inicie-o com: flow daemon install",
+    "list": {
+        "title": "Agendamentos deste fluxo",
+        "empty": "Este fluxo ainda não tem agendamento.",
+        "on": "Ligado",
+        "off": "Desligado",
+        "next": "Próxima: {time}",
+        "add": "Adicionar agendamento"
+    },
+    "form": {
+        "newTitle": "Novo agendamento",
+        "title": "Agendamento {id}",
+        "unsaved": "Não salvo",
+        "enabled": "Ativado",
+        "id": "Id",
+        "idHelp": "Único neste fluxo; o histórico e a CLI o usam.",
+        "idRequired": "O agendamento precisa de um id.",
+        "idTaken": "Este fluxo já tem um agendamento \"{id}\".",
+        "tz": "Fuso horário",
+        "tzHelp": "Nome IANA, como America/Sao_Paulo ou UTC.",
+        "frequency": "Frequência",
+        "every": "A cada",
+        "everyHelp": {
+            "minutes": "Minutos entre execuções (1 a 59).",
+            "hours": "Horas entre execuções (1 a 23).",
+            "days": "Dias entre execuções (1 a 31)."
+        },
+        "window": "Só dentro de uma janela de horário",
+        "windowOff": "Roda em qualquer hora do dia.",
+        "from": "De",
+        "to": "Até (exclusivo)",
+        "days": "Dias",
+        "everyDay": "Todos os dias.",
+        "cron": "Expressão cron",
+        "cronHelp": "Cinco campos: minuto, hora, dia do mês, mês, dia da semana.",
+        "preset": "Preset de entrada",
+        "presetHelp": "Necessário quando a Entrada do fluxo tem campos obrigatórios sem padrão.",
+        "noPreset": "Sem preset",
+        "mode": "Modo",
+        "overlap": "Quando a execução anterior ainda está rodando",
+        "catchUp": "Depois que o computador esteve desligado ou suspenso",
+        "maxCost": "Orçamento por execução (USD)",
+        "maxSteps": "Máximo de passos por execução",
+        "budgetHelp": "Opcional; não pode exceder o orçamento do próprio fluxo.",
+        "notifyOn": "Notificar-me em",
+        "remove": "Remover",
+        "runNow": "Executar agora",
+        "save": "Salvar agendamento"
+    },
+    "frequency": {
+        "minutes": "Minutos",
+        "hours": "Horas",
+        "days": "Dias",
+        "cron": "Cron"
+    },
+    "days": {
+        "0": "Dom",
+        "1": "Seg",
+        "2": "Ter",
+        "3": "Qua",
+        "4": "Qui",
+        "5": "Sex",
+        "6": "Sáb"
+    },
+    "mode": {
+        "real": "Real",
+        "simulate": "Simulado"
+    },
+    "overlap": {
+        "skip": "Pular",
+        "queue": "Enfileirar",
+        "cancel": "Cancelar a anterior"
+    },
+    "overlapHelp": {
+        "skip": "O novo horário é pulado e registrado no histórico.",
+        "queue": "Uma execução espera a atual terminar.",
+        "cancel": "A execução anterior é cancelada e uma nova começa."
+    },
+    "catchUp": {
+        "once": "Rodar uma vez",
+        "ignore": "Ignorar"
+    },
+    "catchUpHelp": {
+        "once": "Roda uma vez para o último horário perdido.",
+        "ignore": "Horários perdidos são pulados."
+    },
+    "notifyOn": {
+        "failure": "Falha",
+        "needs-you": "Precisa de você"
+    },
+    "preview": {
+        "title": "Próximas execuções",
+        "saveFirst": "Salve o agendamento para ver o cron gerado e as próximas execuções.",
+        "stale": "Estes são os horários do agendamento salvo; salve para atualizá-los.",
+        "invalid": "Desativado até o fluxo validar: {reason}",
+        "cron": "Cron gerado",
+        "tz": "Em {tz}",
+        "next": "Próximas três execuções",
+        "none": "Nenhuma execução futura corresponde a este agendamento.",
+        "disabled": "Este agendamento está desativado."
+    },
+    "daemon": {
+        "title": "Serviço em segundo plano",
+        "refresh": "Atualizar",
+        "running": "Em execução (PID {pid})",
+        "stopped": "Parado",
+        "paused": "Agendamentos pausados",
+        "active": "Agendamentos ativos",
+        "autostartOn": "Inicia com o Windows",
+        "autostartOff": "Não inicia com o Windows",
+        "since": "Em execução desde",
+        "lastTick": "Última verificação",
+        "startHint": "Os agendamentos só rodam enquanto o serviço roda. Inicie-o com:",
+        "autostartHint": "Para iniciá-lo com o Windows, rode:",
+        "unregistered": "O serviço ainda não agenda este workspace. Registre-o a partir da pasta do workspace com: flow daemon register .",
+        "pauseAll": "Pausar tudo",
+        "resumeAll": "Retomar tudo",
+        "pausedNotice": "Todos os agendamentos foram pausados.",
+        "resumedNotice": "Todos os agendamentos estão ativos novamente.",
+        "log": "Log do serviço",
+        "logEmpty": "O log está vazio."
+    },
+    "history": {
+        "title": "Histórico de gatilhos",
+        "empty": "Nenhuma decisão de agendamento ainda.",
+        "at": "Quando",
+        "trigger": "Agendamento",
+        "decision": "Decisão",
+        "scheduledFor": "Agendado para",
+        "run": "Execução",
+        "missed": "{count, plural, one {(# horário perdido)} other {(# horários perdidos)}}",
+        "previousWaiting": "(a execução anterior estava esperando por você)",
+        "previousRunning": "(a execução anterior ainda estava rodando)",
+        "waited": "esperou por você"
+    },
+    "decision": {
+        "ran": "Rodou",
+        "caught-up": "Recuperada",
+        "run-now": "Executar agora",
+        "skipped": "Pulada",
+        "queued": "Enfileirada",
+        "missed": "Perdida",
+        "cancelled-previous": "Anterior cancelada",
+        "failed": "Falhou",
+        "invalid": "Inválida"
+    },
+    "runStatus": {
+        "running": "rodando",
+        "completed": "concluída",
+        "failed": "falhou",
+        "cancelled": "cancelada",
+        "waiting": "esperando"
+    }
+}

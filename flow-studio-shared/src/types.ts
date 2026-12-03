@@ -19,7 +19,18 @@ export type FlowStudioNodeType =
   | 'loop'
   | 'transform'
   | 'report'
-  | 'end';
+  | 'end'
+  | FlowStudioBlockNodeType;
+
+/** Node types served by a registered block handler (see `blocks/index.ts`). */
+export type FlowStudioBlockNodeType = 'http' | 'rss' | 'store' | 'chart' | 'notify' | 'dialog' | 'mcp';
+
+/** The node types the engine runs itself; every other type is dispatched to `BLOCK_HANDLERS`. */
+export const FLOW_STUDIO_CORE_NODE_TYPES: readonly FlowStudioNodeType[] = [
+  'input', 'context', 'agent', 'playbook', 'action', 'command', 'memory_write',
+  'router', 'fork', 'dynamic_parallel', 'tournament', 'join', 'gate',
+  'wait', 'subgraph', 'loop', 'transform', 'report', 'end'
+];
 
 export type FlowStudioReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh';
 export type FlowStudioServiceTier = 'default' | 'fast' | 'flex';
@@ -301,6 +312,156 @@ export interface FlowStudioBudgetSpec {
   maxParallelism?: number;
 }
 
+export interface FlowStudioHttpConfig {
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  /** May contain {{state.path}} placeholders. */
+  url: string;
+  headers?: Record<string, string>;
+  auth?: { vaultKey: string; scheme: 'bearer' | 'header' | 'basic'; header?: string };
+  body?: string | Record<string, unknown>;
+  /** text = page text extracted from HTML. */
+  responseAs: 'json' | 'text' | 'file';
+  extract?: { jsonPath?: string; css?: string; attr?: string };
+  /** When responseAs = file, inside the run's artifact folder. */
+  fileName?: string;
+  outputPath: string;
+}
+
+export type FlowStudioRssField = 'title' | 'link' | 'published' | 'summary' | 'source' | 'author';
+
+export interface FlowStudioRssConfig {
+  feeds: string[];
+  maxItems?: number;
+  sinceLastRun?: boolean;
+  discover?: boolean;
+  fields?: FlowStudioRssField[];
+  outputPath: string;
+}
+
+export type FlowStudioRuleOperator =
+  | 'exists' | 'notExists' | 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'lengthGt' | 'lengthEq' | 'matches';
+
+/** No-code condition; compiled to the existing `condition` expression of a router. */
+export interface FlowStudioRuleSet {
+  combine: 'all' | 'any';
+  items: Array<{ path: string; op: FlowStudioRuleOperator; value?: unknown }>;
+}
+
+export interface FlowStudioStoreConfig {
+  collection: string;
+  operation: 'insert' | 'find' | 'filterNew' | 'update' | 'remove';
+  key?: string;
+  from?: string;
+  where?: FlowStudioRuleSet;
+  retentionDays?: number;
+  outputPath?: string;
+}
+
+export interface FlowStudioChartConfig {
+  kind: 'bar' | 'line' | 'pie' | 'area' | 'table';
+  data: string;
+  groupBy?: string;
+  value?: 'count' | string;
+  series?: string;
+  title?: string;
+  formats: Array<'png' | 'svg' | 'html'>;
+  width?: number;
+  height?: number;
+  outputPath: string;
+}
+
+export type FlowStudioNotifyChannel = 'windows' | 'telegram' | 'email';
+
+export interface FlowStudioNotifyAction {
+  id: string;
+  label: string;
+  opens: 'panel' | 'dialog' | 'url';
+  url?: string;
+}
+
+export interface FlowStudioNotifyConfig {
+  channels: FlowStudioNotifyChannel[];
+  title: string;
+  body: string;
+  attach?: string[];
+  actions?: FlowStudioNotifyAction[];
+  when: 'always' | 'changes' | 'failure';
+  changesFrom?: string;
+  email?: { to: string[] };
+}
+
+/** Component list and data model of the pinned A2UI subset (ADR-0003). */
+export interface A2uiSurface {
+  catalogId?: string;
+  components: Array<Record<string, unknown>>;
+  dataModel?: Record<string, unknown>;
+}
+
+export type FlowStudioDialogShowKind = 'text' | 'markdown' | 'image' | 'video' | 'audio' | 'table' | 'chart' | 'diff' | 'pdf' | 'html';
+export type FlowStudioDialogChannel = 'app' | 'studio' | 'telegram' | 'cli';
+
+export interface FlowStudioDialogAction {
+  id: string;
+  label: string;
+  style?: 'primary' | 'danger' | 'default';
+  next?: string;
+  decision?: 'continue' | 'fail';
+  skipValidation?: boolean;
+}
+
+export interface FlowStudioDialogConfig {
+  /** Placeholders allowed. */
+  title: string;
+  message?: string;
+  /** Each `from` is a state path or an artifact reference. */
+  show?: Array<{ kind: FlowStudioDialogShowKind; from: string; title?: string }>;
+  surface: A2uiSurface;
+  actions: FlowStudioDialogAction[];
+  channels: FlowStudioDialogChannel[];
+  timeoutMs?: number;
+  /** Action id chosen when the dialog times out. */
+  onTimeout?: string;
+  /** Receives { action, data, by, at, channel }. */
+  outputPath: string;
+}
+
+export interface FlowStudioMcpConfig {
+  server: string;
+  tool: string;
+  args?: Record<string, string>;
+  permission: 'read' | 'write' | 'network';
+  outputPath: string;
+}
+
+export interface FlowStudioTriggerSchedule {
+  /** "30m", "1h", "1d"; or use cron. */
+  every?: string;
+  /** 5-field cron; generated from every/window/days when absent. */
+  cron?: string;
+  /** "06:00" .. "23:00", local to tz. */
+  window?: { from: string; to: string };
+  /** 0 = Sunday .. 6. */
+  days?: number[];
+  /** IANA time zone, default from the system. */
+  tz: string;
+}
+
+export interface FlowStudioTrigger {
+  id: string;
+  /** webhook and folder are reserved, not implemented. */
+  kind: 'schedule';
+  enabled: boolean;
+  schedule: FlowStudioTriggerSchedule;
+  /** Required when the Entry schema has required fields without defaults. */
+  inputPreset?: string;
+  overlap: 'skip' | 'queue' | 'cancel';
+  catchUp: 'ignore' | 'once';
+  mode: 'real' | 'simulate';
+  /** Per run; cannot exceed the graph budget. */
+  budget?: FlowStudioBudgetSpec;
+  notifyOn?: Array<'failure' | 'needs-you'>;
+}
+
 export interface FlowStudioNode {
   id: string;
   type: FlowStudioNodeType;
@@ -334,6 +495,17 @@ export interface FlowStudioNode {
   playbook?: FlowStudioPlaybookConfig;
   dynamicParallel?: FlowStudioDynamicParallelConfig;
   tournament?: FlowStudioTournamentConfig;
+  http?: FlowStudioHttpConfig;
+  rss?: FlowStudioRssConfig;
+  store?: FlowStudioStoreConfig;
+  chart?: FlowStudioChartConfig;
+  notify?: FlowStudioNotifyConfig;
+  dialog?: FlowStudioDialogConfig;
+  mcp?: FlowStudioMcpConfig;
+  /** Router rules; compiled to `condition`, which stays the expression the engine evaluates. */
+  rules?: FlowStudioRuleSet;
+  /** Entry (`input`) node: JSON Schema of what a run needs. */
+  input?: { schema?: Record<string, unknown> };
   permissions?: FlowStudioPermissionSpec;
   budget?: FlowStudioBudgetSpec;
   metadata?: Record<string, unknown>;
@@ -365,6 +537,7 @@ export interface FlowStudioGraph {
   state?: FlowStudioStateSpec;
   permissions?: FlowStudioPermissionSpec;
   budget?: FlowStudioBudgetSpec;
+  triggers?: FlowStudioTrigger[];
   tags?: string[];
   metadata?: Record<string, unknown>;
 }
@@ -490,7 +663,7 @@ export interface FlowStudioCheckpoint {
   graphDigest: string;
   nodeId: string;
   nextNodeId?: string;
-  reason: 'node-complete' | 'gate' | 'wait' | 'failure' | 'manual';
+  reason: 'node-complete' | 'gate' | 'wait' | 'dialog' | 'failure' | 'manual';
   context: FlowStudioContext;
   visited: string[];
   effects: FlowStudioEffectRecord[];
@@ -525,6 +698,9 @@ export interface FlowStudioRunEvent {
     | 'gate.resolved'
     | 'wait.started'
     | 'wait.resolved'
+    | 'dialog.opened'
+    | 'dialog.answered'
+    | 'dialog.timeout'
     | 'effect.started'
     | 'effect.completed'
     | 'effect.skipped'
@@ -571,7 +747,7 @@ export interface FlowStudioGateResult {
 }
 
 export interface FlowStudioInteractionEnvelope {
-  type: 'gate' | 'permission' | 'wait';
+  type: 'gate' | 'permission' | 'wait' | 'dialog';
   graphId: string;
   nodeId: string;
   kind?: FlowStudioGateKind | FlowStudioWaitKind;
@@ -597,10 +773,20 @@ export interface FlowStudioInteractionEnvelope {
   }>;
 }
 
+export interface FlowStudioDialogAnswer {
+  action: string;
+  data: Record<string, unknown>;
+  channel: 'app' | 'studio' | 'telegram' | 'cli' | 'timeout';
+  by: string;
+  at: string;
+}
+
 export interface FlowStudioResumeRequest {
   checkpoint: FlowStudioCheckpoint;
   signal?: Record<string, unknown>;
   gate?: FlowStudioGateResult;
+  /** Answer to the open dialog of a 'dialog' checkpoint. */
+  answer?: FlowStudioDialogAnswer;
   forkRun?: boolean;
 }
 
@@ -641,6 +827,8 @@ export interface FlowStudioRunRequest {
   concurrencyLimiter?: FlowStudioConcurrencyLimiter;
   /** Internal run-wide step ledger shared with nested subgraphs; callers normally omit it. */
   stepLedger?: FlowStudioStepLedger;
+  /** Host IO used by registered blocks (HTTP, RSS, data, charts, notifications, MCP, dialogs). */
+  services?: FlowStudioBlockServices;
 }
 
 export interface FlowStudioPlaybookDefinition {
@@ -668,7 +856,7 @@ export interface FlowStudioRunResult {
   checkpoints: FlowStudioCheckpoint[];
   effects: FlowStudioEffectRecord[];
   usage: FlowStudioUsage;
-  waiting?: { nodeId: string; kind: 'gate' | 'wait'; checkpointId: string; detail?: Record<string, unknown> };
+  waiting?: { nodeId: string; kind: 'gate' | 'wait' | 'dialog'; checkpointId: string; detail?: Record<string, unknown> };
   error?: string;
 }
 
@@ -778,3 +966,137 @@ export type FlowStudioAuthorAdapter = (args: {
   schema: Record<string, unknown>;
   signal?: AbortSignal;
 }) => Promise<unknown>;
+
+/** Writes one validation issue; `path` is relative to the node (for example "http/url"). */
+export type FlowStudioBlockIssueWriter = (kind: 'error' | 'warning', code: string, message: string, path: string) => void;
+
+/** One registered node type outside the engine core (ADR-0009). Handlers never do IO themselves. */
+export interface FlowStudioBlockHandler {
+  type: FlowStudioBlockNodeType;
+  configKey: FlowStudioBlockNodeType;
+  /** JSON Schema fragment merged into FLOW_STUDIO_GRAPH_SCHEMA; self-contained (no $ref). */
+  configSchema: Record<string, unknown>;
+  effect: FlowStudioEffectKind;
+  authoring: { summary: string; example: Record<string, unknown> };
+  validate(node: FlowStudioNode, issue: FlowStudioBlockIssueWriter, graph: FlowStudioGraph): void;
+  execute(node: FlowStudioNode, context: FlowStudioContext, runtime: FlowStudioBlockRuntime): Promise<FlowStudioBlockOutcome>;
+}
+
+/** `nextNodeId` undefined = follow the node's edges. */
+export interface FlowStudioBlockOutcome { context: FlowStudioContext; nextNodeId?: string }
+
+export interface FlowStudioBlockRuntime {
+  runId: string;
+  graph: FlowStudioGraph;
+  workspaceRoot?: string;
+  simulation: boolean;
+  signal: AbortSignal;
+  services: FlowStudioBlockServices;
+  emit(kind: FlowStudioRunEvent['kind'], message: string, detail?: Record<string, unknown>): void;
+  /** Applies the existing permission and approval rules. */
+  authorize(permission: string): Promise<void>;
+  /** Runs an external effect once per idempotency key, with write-ahead receipts. */
+  withEffect<T>(kind: FlowStudioEffectKind, idempotencyKey: string, run: () => Promise<T>): Promise<T>;
+  addArtifact(artifact: Omit<FlowStudioArtifact, 'id' | 'nodeId' | 'createdAt'>): FlowStudioArtifact;
+  /** Replaces {{state.path}} placeholders. */
+  resolveTemplate(text: string, context: FlowStudioContext): string;
+  /** Writes a 'dialog' checkpoint and leaves the run waiting. */
+  pause(interaction: FlowStudioInteractionEnvelope, detail: Record<string, unknown>): Promise<never>;
+  t(key: string, params?: Record<string, unknown>): string;
+}
+
+export interface FlowStudioBlockServices {
+  http?: FlowStudioHttpService;
+  rss?: FlowStudioRssService;
+  data?: FlowStudioDataService;
+  chart?: FlowStudioChartService;
+  notify?: FlowStudioNotifyService;
+  mcp?: FlowStudioMcpService;
+  dialog?: FlowStudioDialogService;
+}
+
+export interface FlowStudioHttpRequest {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  body?: string;
+  /** `secret` is a vault key name; the service resolves it. */
+  auth?: { secret: string; scheme: 'bearer' | 'header' | 'basic'; header?: string };
+  responseAs: 'json' | 'text' | 'file';
+  fileName?: string;
+  runId: string;
+  /** JSONPath (json) or CSS selector and attribute (text), applied by the service; the result is `extracted`. */
+  extract?: { jsonPath?: string; css?: string; attr?: string };
+  /** Extra attempts after 408, 429 and 5xx (the node's `retries` and `retryDelayMs`). */
+  retries?: number;
+  retryDelayMs?: number;
+}
+
+export interface FlowStudioHttpResponse {
+  status: number;
+  headers: Record<string, string>;
+  json?: unknown;
+  text?: string;
+  extracted?: unknown;
+  file?: { path: string; digest: string; mimeType?: string };
+}
+
+export interface FlowStudioHttpService {
+  request(req: FlowStudioHttpRequest, signal: AbortSignal): Promise<FlowStudioHttpResponse>;
+}
+
+export interface FlowStudioRssItem { title: string; link: string; published?: string; summary?: string; source: string; author?: string }
+
+export interface FlowStudioRssService {
+  read(feeds: string[], options: { maxItems?: number; discover?: boolean }, signal: AbortSignal): Promise<FlowStudioRssItem[]>;
+}
+
+export interface FlowStudioDataService {
+  insert(collection: string, items: unknown[], key: string): Promise<number>;
+  find(collection: string, where?: FlowStudioRuleSet): Promise<unknown[]>;
+  filterNew(collection: string, items: unknown[], key: string): Promise<unknown[]>;
+  update(collection: string, items: unknown[], key: string): Promise<number>;
+  remove(collection: string, where?: FlowStudioRuleSet): Promise<number>;
+  prune(collection: string, retentionDays: number): Promise<number>;
+  getCursor(name: string): Promise<unknown>;
+  setCursor(name: string, value: unknown): Promise<void>;
+}
+
+export interface FlowStudioChartFile { format: 'png' | 'svg' | 'html'; path: string; digest: string; mimeType: string }
+
+export interface FlowStudioChartService {
+  render(spec: FlowStudioChartConfig, rows: unknown[], runId: string): Promise<FlowStudioChartFile[]>;
+}
+
+export interface FlowStudioNotifyMessage {
+  channels: FlowStudioNotifyChannel[];
+  title: string;
+  body: string;
+  attachments: string[];
+  actions: FlowStudioNotifyAction[];
+  email?: { to: string[] };
+  runId: string;
+  nodeId: string;
+  idempotencyKey: string;
+}
+
+export interface FlowStudioNotifyService {
+  send(message: FlowStudioNotifyMessage): Promise<Array<{ channel: string; ok: boolean; error?: string }>>;
+}
+
+export interface FlowStudioMcpService {
+  call(server: string, tool: string, args: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
+}
+
+export interface FlowStudioDialogRequest {
+  runId: string;
+  nodeId: string;
+  graphId: string;
+  dialog: FlowStudioDialogConfig;
+  resolved: { title: string; message?: string; show: Array<{ kind: string; url?: string; text?: string; title?: string }> };
+}
+
+export interface FlowStudioDialogService {
+  opened(request: FlowStudioDialogRequest): Promise<void>;
+  closed(runId: string, nodeId: string, answer: FlowStudioDialogAnswer): Promise<void>;
+}

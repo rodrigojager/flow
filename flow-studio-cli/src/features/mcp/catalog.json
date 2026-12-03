@@ -1,0 +1,83 @@
+[
+  {
+    "id": "fetch",
+    "name": "Fetch",
+    "description": "Fetches a web page and returns it as Markdown.",
+    "command": "uvx",
+    "args": ["mcp-server-fetch"],
+    "env": [],
+    "permission": "network"
+  },
+  {
+    "id": "filesystem",
+    "name": "Filesystem",
+    "description": "Reads, writes and searches files inside the workspace folder.",
+    "command": "npx",
+    "args": ["-y", "@modelcontextprotocol/server-filesystem", "{workspace}"],
+    "env": [],
+    "permission": "write"
+  },
+  {
+    "id": "git",
+    "name": "Git",
+    "description": "Reads the history, status and diffs of a Git repository.",
+    "command": "uvx",
+    "args": ["mcp-server-git", "--repository", "{workspace}"],
+    "env": [],
+    "permission": "read"
+  },
+  {
+    "id": "time",
+    "name": "Time",
+    "description": "Gives the current time and converts between time zones.",
+    "command": "uvx",
+    "args": ["mcp-server-time"],
+    "env": [],
+    "permission": "read"
+  },
+  {
+    "id": "memory",
+    "name": "Memory",
+    "description": "Keeps a knowledge graph of entities and relations between calls.",
+    "command": "npx",
+    "args": ["-y", "@modelcontextprotocol/server-memory"],
+    "env": [],
+    "permission": "write"
+  },
+  {
+    "id": "github",
+    "name": "GitHub",
+    "description": "Reads and changes repositories, issues and pull requests on GitHub.",
+    "command": "npx",
+    "args": ["-y", "@modelcontextprotocol/server-github"],
+    "env": ["GITHUB_PERSONAL_ACCESS_TOKEN"],
+    "permission": "network"
+  },
+  {
+    "id": "slack",
+    "name": "Slack",
+    "description": "Reads channels and posts messages in a Slack workspace.",
+    "command": "npx",
+    "args": ["-y", "@modelcontextprotocol/server-slack"],
+    "env": ["SLACK_BOT_TOKEN", "SLACK_TEAM_ID"],
+    "permission": "network"
+  },
+  {
+    "id": "brave-search",
+    "name": "Brave Search",
+    "description": "Searches the web and local businesses with the Brave Search API.",
+    "command": "npx",
+    "args": ["-y", "@modelcontextprotocol/server-brave-search"],
+    "env": ["BRAVE_API_KEY"],
+    "permission": "network"
+  },
+  {
+    "id": "wordpress",
+    "name": "WordPress",
+    "description": "Reads and publishes posts and pages on a WordPress site.",
+    "command": "npx",
+    "args": ["-y", "@automattic/mcp-wordpress-remote"],
+    "env": ["WP_API_URL", "WP_API_USERNAME", "WP_API_PASSWORD"],
+    "permission": "network"
+  }
+]

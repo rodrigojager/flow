@@ -1,6 +1,6 @@
 {
   "name": "@cybervinci/flow-plugin",
-  "version": "1.74.0",
+  "version": "1.75.0",
   "description": "CyberVinci and OpenCode plugin for Flow graph operations and CLI automation",
   "license": "EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0",
   "type": "module",
@@ -28,8 +28,8 @@
     "watch": "tsc -p tsconfig.json --watch --preserveWatchOutput"
   },
   "dependencies": {
-    "@cybervinci/flow": "1.74.0",
-    "@cybervinci/flow-shared": "1.74.0",
+    "@cybervinci/flow": "1.75.0",
+    "@cybervinci/flow-shared": "1.75.0",
     "@opencode-ai/plugin": "1.18.15"
   },
   "devDependencies": {

@@ -1,0 +1,58 @@
+{
+    "types": {
+        "input": "Entrada",
+        "end": "Fim",
+        "agent": "Agente",
+        "report": "Relatório",
+        "http": "Requisição HTTP",
+        "rss": "Ler RSS",
+        "store": "Dados",
+        "chart": "Gráfico",
+        "dialog": "Diálogo",
+        "notify": "Notificar",
+        "router": "Condição",
+        "transform": "Transformar",
+        "gate": "Gate",
+        "wait": "Aguardar",
+        "loop": "Repetição",
+        "subgraph": "Subfluxo",
+        "fork": "Paralelo",
+        "join": "Junção",
+        "dynamic_parallel": "Paralelo dinâmico",
+        "tournament": "Torneio",
+        "playbook": "Playbook",
+        "context": "Contexto",
+        "memory_write": "Gravar memória",
+        "action": "Ação",
+        "command": "Comando",
+        "mcp": "Ferramenta MCP"
+    },
+    "nodeAria": "{type}: {name}",
+    "edgeAria": "Ligação de {from} para {to}",
+    "start": "Início",
+    "minimap": "Minimapa do fluxo",
+    "status": {
+        "pending": "Pendente",
+        "running": "Rodando",
+        "completed": "Concluído",
+        "failed": "Falhou",
+        "waiting": "Precisa de você",
+        "skipped": "Pulado",
+        "cancelled": "Cancelado"
+    },
+    "issue": {
+        "error": "Tem erros",
+        "warning": "Tem avisos"
+    },
+    "trigger": {
+        "title": "Agenda",
+        "every": "a cada {every}",
+        "off": "Desligada",
+        "aria": "Gatilho de agenda: {when}"
+    },
+    "a11y": {
+        "node": "Pressione Enter ou Espaço para selecionar o bloco. Use as setas para movê-lo.",
+        "edge": "Pressione Enter ou Espaço para selecionar a ligação.",
+        "handle": "Ponto de conexão"
+    }
+}

@@ -1,0 +1,44 @@
+{
+    "title": "Conectores",
+    "summary": "Servidores MCP dão aos fluxos acesso a serviços externos. Cada conector mostra o comando exato que executa antes de ser adicionado a este workspace.",
+    "loading": "Carregando…",
+    "loadFailed": "Não foi possível carregar os conectores: {detail}",
+    "installed": {
+        "title": "Instalados neste workspace",
+        "empty": "Nenhum conector adicionado ainda. Escolha um no catálogo abaixo.",
+        "command": "Comando",
+        "env": "Segredos",
+        "noEnv": "Sem segredos",
+        "tools": "Listar ferramentas",
+        "toolsLoading": "Iniciando o servidor…",
+        "toolsTitle": "Ferramentas de {server}",
+        "toolsEmpty": "O servidor não oferece ferramentas.",
+        "toolsFailed": "Não foi possível listar as ferramentas de {server}: {detail}"
+    },
+    "catalog": {
+        "title": "Catálogo",
+        "search": "Buscar no catálogo",
+        "empty": "Nenhum conector corresponde a esta busca.",
+        "added": "Adicionado",
+        "add": "Adicionar…",
+        "commandLabel": "Comando de {name}",
+        "needs": "Precisa dos segredos: {names}",
+        "permission": {
+            "read": "Lê",
+            "write": "Escreve",
+            "network": "Rede"
+        }
+    },
+    "confirm": {
+        "title": "Adicionar {name}?",
+        "body": "O Flow executará exatamente este comando quando um fluxo usar o conector:",
+        "secrets": "Ele lê estes segredos do cofre: {names}",
+        "confirm": "Adicionar conector",
+        "adding": "Adicionando…",
+        "cancel": "Cancelar",
+        "failed": "Não foi possível adicionar o conector: {detail}"
+    },
+    "added": "{name} foi adicionado.",
+    "missingSecrets": "Salve estes segredos no cofre antes de executá-lo: {names}",
+    "openVault": "Abrir o cofre"
+}

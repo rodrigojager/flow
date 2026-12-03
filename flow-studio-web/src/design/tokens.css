@@ -1,0 +1,67 @@
+/*
+ * Design tokens of the v3 mock (dark first, light kept). The host IDE may override any of these custom
+ * properties through the `flow-studio-theme` message (see src/app/theme.ts).
+ */
+:root,
+:root[data-theme='dark'] {
+    color-scheme: dark;
+    --bg: #0a0c10;
+    --bg2: #0d1015;
+    --panel: #0f1217;
+    --panel2: #141821;
+    --raise: #1a1f29;
+    --line: #1c212a;
+    --line2: #262c37;
+    --tx: #e7eaf0;
+    --tx2: #a4acb9;
+    --tx3: #8b93a1;
+    --blue: #6ea8ff;
+    --green: #3ecf8e;
+    --amber: #f5b544;
+    --rose: #fb7185;
+    --violet: #a78bfa;
+    --primary-from: #4f8bff;
+    --primary-to: #3a74ef;
+    --primary-line: #5b92ff;
+    --on-primary: #ffffff;
+    --focus: #6ea8ff;
+    --c-flow: #94a3b8;
+    --c-ai: #a78bfa;
+    --c-ctx: #2dd4bf;
+    --c-act: #fb923c;
+    --c-orc: #f472b6;
+    --c-logic: #38bdf8;
+    --c-ctl: #fbbf24;
+    --radius-sm: 6px;
+    --radius: 8px;
+    --radius-lg: 12px;
+    --font-sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
+}
+
+:root[data-theme='light'] {
+    color-scheme: light;
+    --bg: #f6f7f9;
+    --bg2: #ffffff;
+    --panel: #ffffff;
+    --panel2: #f1f3f6;
+    --raise: #e8ebf0;
+    --line: #e2e6ec;
+    --line2: #d3d8e0;
+    --tx: #11151c;
+    --tx2: #3f4754;
+    --tx3: #5b6472;
+    --blue: #1d4ed8;
+    --green: #166534;
+    --amber: #92400e;
+    --rose: #9f1239;
+    --violet: #5b21b6;
+    --focus: #2563eb;
+    --c-flow: #475569;
+    --c-ai: #6d28d9;
+    --c-ctx: #0f766e;
+    --c-act: #c2410c;
+    --c-orc: #be185d;
+    --c-logic: #0369a1;
+    --c-ctl: #a16207;
+}

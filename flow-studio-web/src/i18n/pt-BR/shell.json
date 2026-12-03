@@ -1,0 +1,34 @@
+{
+    "product": "Flow Studio",
+    "brandHome": "Flow Studio, ir para Fluxos",
+    "loading": "Carregando…",
+    "skipToContent": "Pular para o conteúdo",
+    "comingSoon": "Em breve",
+    "nav": {
+        "label": "Navegação principal",
+        "home": "Fluxos",
+        "runs": "Execuções",
+        "run": "Execução",
+        "inbox": "Precisa de você",
+        "triggers": "Agendamentos",
+        "templates": "Modelos",
+        "connectors": "Conectores",
+        "models": "Modelos e executores",
+        "vault": "Cofre",
+        "pack": "Apps empacotados",
+        "settings": "Configurações",
+        "editor": "Editor",
+        "dialog": "Diálogo"
+    },
+    "connection": {
+        "checking": "Conectando…",
+        "connected": "Conectado",
+        "unauthorized": "Link de sessão inválido",
+        "offline": "Servidor inacessível"
+    },
+    "notFound": {
+        "title": "Página não encontrada",
+        "summary": "Este endereço não corresponde a nenhuma tela do Studio.",
+        "home": "Ir para Fluxos"
+    }
+}

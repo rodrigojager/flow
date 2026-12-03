@@ -72,7 +72,7 @@ test('controller forwards the independent host allowlist for graph-defined comma
     const deniedGraph = structuredClone(graph);
     deniedGraph.id = 'controller-runner-denied';
     deniedGraph.runners[0].command = 'definitely-not-approved';
-    await assert.rejects(controller.run(deniedGraph, {}), /allowlist independente do host/i);
+    await assert.rejects(controller.run(deniedGraph, {}), /allowlist independente do host|outside the independent host allowlist/i);
 });
 
 test('author preview apply saves the exact reviewed proposal without regenerating it', async t => {

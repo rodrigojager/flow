@@ -1,5 +1,8 @@
 'use strict';
 
+// Assertions below check the pt-BR texts; spawned CLI servers inherit this through { ...process.env }.
+process.env.FLOW_LOCALE = 'pt-BR';
+
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');

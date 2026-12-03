@@ -1,8 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import {
     runFlowStudioGraph,
+    t,
     type FlowStudioCheckpoint,
     type FlowStudioContext,
+    type FlowStudioDialogAnswer,
     type FlowStudioEffectRecord,
     type FlowStudioGateResult,
     type FlowStudioGraph,
@@ -15,14 +17,18 @@ import {
     FlowStudioFileRunStore,
     FLOW_STUDIO_RUN_RECORD_VERSION,
     type FlowStudioRunLease,
-    type FlowStudioRunRecord
+    type FlowStudioRunRecord,
+    type FlowStudioRunTrigger
 } from './run-store';
+import './messages/runs';
 
 const MAX_ACTIVE_RUNS = 64;
 
 export interface FlowStudioRunLaunchOptions extends Omit<FlowStudioRunRequest, 'graph' | 'input' | 'runId' | 'resume' | 'onEvent' | 'onCheckpoint' | 'onEffect'> {
     graph: FlowStudioGraph;
     input?: FlowStudioContext;
+    /** What started the run; stored on the record (manual when absent). */
+    trigger?: FlowStudioRunTrigger;
 }
 
 export class FlowStudioRunConflictError extends Error {}
@@ -48,7 +54,7 @@ export class FlowStudioRunManager {
                 if (!current || current.status !== 'running') continue;
                 const now = new Date().toISOString();
                 current.status = 'failed';
-                current.error = 'Execução interrompida pelo encerramento do processo. Crie um replay do último checkpoint para continuar com rastreabilidade.';
+                current.error = t('runs.interrupted');
                 current.updatedAt = now;
                 current.events.push({
                     kind: 'run.failed',
@@ -74,7 +80,7 @@ export class FlowStudioRunManager {
 
     private async startInternal(options: FlowStudioRunLaunchOptions, parentRunId?: string, resume?: FlowStudioRunRequest['resume'], effectLedger?: FlowStudioEffectRecord[]): Promise<FlowStudioRunRecord> {
         if (this.active.size + this.pendingStarts >= MAX_ACTIVE_RUNS) {
-            throw new FlowStudioRunConflictError(`Limite de ${MAX_ACTIVE_RUNS} execuções simultâneas atingido.`);
+            throw new FlowStudioRunConflictError(t('runs.activeLimit', { max: String(MAX_ACTIVE_RUNS) }));
         }
         this.pendingStarts += 1;
         try {
@@ -89,13 +95,14 @@ export class FlowStudioRunManager {
                 createdAt: now,
                 updatedAt: now,
                 parentRunId,
+                ...(options.trigger ? { trigger: clone(options.trigger) } : {}),
                 events: [],
                 checkpoints: [],
                 effects: clone(effectLedger || [])
             };
             assertTerminalReceiptCapacity(record, this.store.limits.recordBytes);
             const lease = await this.store.claimRunLease(runId);
-            if (!lease) throw new FlowStudioRunConflictError(`Run ${runId} já está sob execução de outro processo.`);
+            if (!lease) throw new FlowStudioRunConflictError(t('runs.leaseHeld', { id: runId }));
             let launched = false;
             try {
                 await lease.assertOwned();
@@ -119,6 +126,8 @@ export class FlowStudioRunManager {
     async resume(runId: string, options: Omit<FlowStudioRunLaunchOptions, 'graph' | 'input'> & {
         checkpointId?: string;
         gate?: FlowStudioGateResult;
+        /** Answer to the open dialog of a 'dialog' checkpoint. */
+        answer?: FlowStudioDialogAnswer;
         resumeSignal?: Record<string, unknown>;
         fork?: boolean;
     }): Promise<FlowStudioRunRecord> {
@@ -126,11 +135,11 @@ export class FlowStudioRunManager {
             const source = await this.require(runId);
             if (options.fork) {
                 const sourceLease = await this.store.claimRunLease(runId);
-                if (!sourceLease) throw new FlowStudioRunConflictError(`Run ${runId} ainda está em execução; aguarde uma fronteira estável antes do replay.`);
+                if (!sourceLease) throw new FlowStudioRunConflictError(t('runs.stillRunningReplay', { id: runId }));
                 try {
                     const current = await this.require(runId);
                     if (current.status === 'running') {
-                        throw new FlowStudioRunConflictError(`Run ${runId} ainda está em execução; aguarde uma fronteira estável antes do replay.`);
+                        throw new FlowStudioRunConflictError(t('runs.stillRunningReplay', { id: runId }));
                     }
                     const checkpoint = selectCheckpoint(current, options.checkpointId);
                     validateResumeRequest(current, checkpoint, options.gate);
@@ -138,7 +147,7 @@ export class FlowStudioRunManager {
                     return this.startInternal(
                         { ...options, graph: current.graph, input: current.input },
                         current.id,
-                        { checkpoint, gate: options.gate, signal: options.resumeSignal, forkRun: true },
+                        { checkpoint, gate: options.gate, answer: options.answer, signal: options.resumeSignal, forkRun: true },
                         current.effects
                     );
                 } finally {
@@ -148,19 +157,19 @@ export class FlowStudioRunManager {
             const checkpoint = selectAuthoritativeCheckpoint(source, options.checkpointId);
             validateResumeRequest(source, checkpoint, options.gate);
             const lease = await this.store.claimRunLease(runId);
-            if (!lease) throw new FlowStudioRunConflictError(`Run ${runId} já está sob execução de outro processo.`);
+            if (!lease) throw new FlowStudioRunConflictError(t('runs.leaseHeld', { id: runId }));
             let launched = false;
             try {
                 const current = await this.require(runId);
-                if (current.status === 'running') throw new FlowStudioRunConflictError(`Run ${runId} ainda está em execução.`);
-                if (current.status === 'completed') throw new FlowStudioRunConflictError(`Run ${runId} já foi concluído; use replay para criar uma nova execução.`);
+                if (current.status === 'running') throw new FlowStudioRunConflictError(t('runs.stillRunning', { id: runId }));
+                if (current.status === 'completed') throw new FlowStudioRunConflictError(t('runs.alreadyCompleted', { id: runId }));
                 const currentCheckpoint = selectAuthoritativeCheckpoint(current, options.checkpointId);
                 validateResumeRequest(current, currentCheckpoint, options.gate);
                 const record: FlowStudioRunRecord = { ...current, status: 'running', updatedAt: new Date().toISOString(), error: undefined };
                 assertTerminalReceiptCapacity(record, this.store.limits.recordBytes);
                 await lease.assertOwned();
                 await this.store.save(record);
-                this.launch(record, { ...options, graph: current.graph, input: current.input }, { checkpoint: currentCheckpoint, gate: options.gate, signal: options.resumeSignal }, lease);
+                this.launch(record, { ...options, graph: current.graph, input: current.input }, { checkpoint: currentCheckpoint, gate: options.gate, answer: options.answer, signal: options.resumeSignal }, lease);
                 launched = true;
                 return clone(record);
             } finally {
@@ -231,9 +240,10 @@ export class FlowStudioRunManager {
             };
             const onLeaseLost = (): void => controller.abort(lease.signal.reason);
             lease.signal.addEventListener('abort', onLeaseLost, { once: true });
+            const { trigger: _trigger, ...runOptions } = options;
             try {
                 const result = await runFlowStudioGraph({
-                    ...options,
+                    ...runOptions,
                     graph: clone(record.graph),
                     input: clone(record.input),
                     runId: record.id,
@@ -266,10 +276,11 @@ export class FlowStudioRunManager {
                 current.error = error instanceof Error ? error.message : String(error);
                 current.updatedAt = new Date().toISOString();
             } finally {
+                for (const service of Object.values(runOptions.services || {})) await (service as { endRun?(): Promise<void> }).endRun?.().catch(() => undefined);
                 if (persistenceFailure) {
                     const message = persistenceFailure instanceof Error ? persistenceFailure.message : String(persistenceFailure);
                     current.status = 'failed';
-                    current.error = `Falha ao persistir o run de forma segura: ${message}`;
+                    current.error = t('runs.persistFailed', { message });
                     current.updatedAt = new Date().toISOString();
                     appendFailureEvent(current, current.error, 'persistence-failure');
                 }
@@ -278,7 +289,7 @@ export class FlowStudioRunManager {
                 } catch (error) {
                     const message = error instanceof Error ? error.message : String(error);
                     current.status = 'failed';
-                    current.error = `Falha ao persistir o run de forma segura: ${message}`;
+                    current.error = t('runs.persistFailed', { message });
                     current.updatedAt = new Date().toISOString();
                     appendFailureEvent(current, current.error, 'persistence-failure');
                     if (!lease.signal.aborted) {
@@ -288,7 +299,7 @@ export class FlowStudioRunManager {
                             await this.store.save(receipt);
                             current = receipt;
                         } catch (finalError) {
-                            current.error = `${current.error} Falha no receipt terminal: ${finalError instanceof Error ? finalError.message : String(finalError)}`;
+                            current.error = t('runs.terminalReceiptFailed', { error: current.error, message: finalError instanceof Error ? finalError.message : String(finalError) });
                         }
                     }
                 } finally {
@@ -305,7 +316,7 @@ export class FlowStudioRunManager {
 
     private async require(runId: string): Promise<FlowStudioRunRecord> {
         const record = await this.store.get(runId);
-        if (!record) throw new Error(`Run não encontrado: ${runId}`);
+        if (!record) throw new Error(t('runs.notFound', { id: runId }));
         return record;
     }
 }
@@ -314,44 +325,40 @@ function selectCheckpoint(record: FlowStudioRunRecord, checkpointId?: string): F
     const replayable = [...record.checkpoints].reverse().filter(item => item.metadata?.replayable !== false);
     const checkpoint = checkpointId
         ? record.checkpoints.find(item => item.id === checkpointId)
-        : replayable.find(item => item.reason === 'gate' || item.reason === 'wait' || item.reason === 'failure') || replayable[0];
+        : replayable.find(item => item.reason === 'gate' || item.reason === 'wait' || item.reason === 'dialog' || item.reason === 'failure') || replayable[0];
     if (!checkpoint) {
-        if (checkpointId) throw new Error(`Checkpoint ${checkpointId} não foi encontrado no run ${record.id}.`);
+        if (checkpointId) throw new Error(t('runs.checkpointNotFound', { checkpoint: checkpointId, id: record.id }));
         const blocked = [...record.checkpoints].reverse().find(item => item.metadata?.replayable === false);
         if (blocked) {
             throw new Error(typeof blocked.metadata?.replayBlockedReason === 'string'
                 ? blocked.metadata.replayBlockedReason
-                : `Run ${record.id} possui apenas checkpoints não reproduzíveis.`);
+                : t('runs.onlyNonReplayable', { id: record.id }));
         }
-        throw new Error(`Run ${record.id} não possui checkpoint.`);
+        throw new Error(t('runs.noCheckpoint', { id: record.id }));
     }
     if (checkpoint.metadata?.replayable === false) {
         throw new Error(typeof checkpoint.metadata.replayBlockedReason === 'string'
             ? checkpoint.metadata.replayBlockedReason
-            : 'Este checkpoint interno não representa um snapshot global consistente. Escolha um checkpoint de limite do Fork/Loop.');
+            : t('runs.internalCheckpoint'));
     }
     return clone(checkpoint);
 }
 
 function selectAuthoritativeCheckpoint(record: FlowStudioRunRecord, checkpointId?: string): FlowStudioCheckpoint {
-    if (record.status === 'running') throw new FlowStudioRunConflictError(`Run ${record.id} ainda está em execução.`);
+    if (record.status === 'running') throw new FlowStudioRunConflictError(t('runs.stillRunning', { id: record.id }));
     if (record.status !== 'waiting') {
-        throw new FlowStudioRunRequestError(
-            `Run ${record.id} está ${record.status} e não possui uma fronteira ativa de espera. Use replay para continuar de um checkpoint persistido.`
-        );
+        throw new FlowStudioRunRequestError(t('runs.noActiveWait', { id: record.id, status: record.status }));
     }
     const waitingCheckpointId = record.result?.waiting?.checkpointId;
     if (!waitingCheckpointId) {
-        throw new FlowStudioRunRequestError(`Run ${record.id} está aguardando, mas não possui checkpoint autoritativo. Use replay para recuperar um checkpoint persistido.`);
+        throw new FlowStudioRunRequestError(t('runs.waitingWithoutCheckpoint', { id: record.id }));
     }
     const authoritative = record.checkpoints.find(item => item.id === waitingCheckpointId);
     if (!authoritative) {
-        throw new FlowStudioRunRequestError(`Checkpoint autoritativo ${waitingCheckpointId} não foi encontrado no run ${record.id}. Use replay para recuperar um checkpoint persistido.`);
+        throw new FlowStudioRunRequestError(t('runs.authoritativeNotFound', { checkpoint: waitingCheckpointId, id: record.id }));
     }
     if (checkpointId && checkpointId !== authoritative.id) {
-        throw new FlowStudioRunRequestError(
-            `Checkpoint ${checkpointId} não é mais a fronteira autoritativa do run ${record.id}. Use replay para executar a partir de um checkpoint histórico.`
-        );
+        throw new FlowStudioRunRequestError(t('runs.notAuthoritative', { checkpoint: checkpointId, id: record.id }));
     }
     if (authoritative.metadata?.replayable === false) return selectCheckpoint(record, authoritative.id);
     return clone(authoritative);
@@ -360,32 +367,32 @@ function selectAuthoritativeCheckpoint(record: FlowStudioRunRecord, checkpointId
 function validateResumeRequest(record: FlowStudioRunRecord, checkpoint: FlowStudioCheckpoint, gate: FlowStudioGateResult | undefined): void {
     if (!gate) return;
     if (checkpoint.reason !== 'gate') {
-        throw new FlowStudioRunRequestError(`Checkpoint ${checkpoint.id} não é um checkpoint de Gate e não aceita uma decisão.`);
+        throw new FlowStudioRunRequestError(t('runs.notGateCheckpoint', { checkpoint: checkpoint.id }));
     }
     const interaction = resumeInteraction(record, checkpoint);
     if (interaction && !['gate', 'permission'].includes(interaction.type)) {
-        throw new FlowStudioRunRequestError(`Checkpoint ${checkpoint.id} não contém uma interação de Gate válida.`);
+        throw new FlowStudioRunRequestError(t('runs.invalidGateInteraction', { checkpoint: checkpoint.id }));
     }
     const node = interaction ? undefined : record.graph.nodes.find(item => item.id === checkpoint.nodeId);
-    if (!interaction && !node) throw new FlowStudioRunRequestError(`Nó do Gate não encontrado para o checkpoint ${checkpoint.id}.`);
+    if (!interaction && !node) throw new FlowStudioRunRequestError(t('runs.gateNodeNotFound', { checkpoint: checkpoint.id }));
     const gateId = interaction?.nodeId || node!.id;
-    if (!gate.decisionId?.trim()) throw new FlowStudioRunRequestError(`A retomada do Gate "${gateId}" exige decisionId declarado.`);
+    if (!gate.decisionId?.trim()) throw new FlowStudioRunRequestError(t('runs.decisionIdRequired', { gate: gateId }));
     if (gate.action !== undefined && !['continue', 'wait', 'fail'].includes(gate.action)) {
-        throw new FlowStudioRunRequestError(`Ação "${gate.action}" não é válida para o Gate "${gateId}".`);
+        throw new FlowStudioRunRequestError(t('runs.invalidAction', { action: gate.action, gate: gateId }));
     }
     const decisions: FlowStudioToolDecision[] = interaction?.decisions?.length ? interaction.decisions : node?.gateDecisions?.length ? node.gateDecisions : [
-        { id: 'continue', label: 'Continuar', decision: 'continue' as const, toNodeId: node?.next },
-        { id: 'wait', label: 'Aguardar', decision: 'wait' as const },
-        { id: 'fail', label: 'Falhar', decision: 'fail' as const }
+        { id: 'continue', label: t('runs.decision.continue'), decision: 'continue' as const, toNodeId: node?.next },
+        { id: 'wait', label: t('runs.decision.wait'), decision: 'wait' as const },
+        { id: 'fail', label: t('runs.decision.fail'), decision: 'fail' as const }
     ];
     const decision = decisions.find(item => item.id === gate.decisionId);
-    if (!decision) throw new FlowStudioRunRequestError(`Decisão "${gate.decisionId}" não existe no gate "${gateId}".`);
+    if (!decision) throw new FlowStudioRunRequestError(t('runs.decisionNotFound', { decision: gate.decisionId, gate: gateId }));
     const requireEvidence = interaction?.requireEvidence === true || node?.gate?.requireEvidence === true;
     if (requireEvidence && decision.decision === 'continue' && !gate.evidence?.length) {
-        throw new FlowStudioRunRequestError(`Gate "${gateId}" exige evidência para a decisão "${decision.id}".`);
+        throw new FlowStudioRunRequestError(t('runs.evidenceRequired', { gate: gateId, decision: decision.id }));
     }
     if (gate.toNodeId !== undefined && gate.toNodeId !== decision.toNodeId) {
-        throw new FlowStudioRunRequestError(`Destino "${gate.toNodeId}" não pertence à decisão "${decision.id}" do gate "${gateId}".`);
+        throw new FlowStudioRunRequestError(t('runs.targetNotInDecision', { target: gate.toNodeId, decision: decision.id, gate: gateId }));
     }
 }
 
@@ -448,7 +455,7 @@ function terminalPersistenceReceipt(record: FlowStudioRunRecord, error: string, 
     // record and preserve the effect ledger.
     receipt.checkpoints = [];
     if (serializedBytes(receipt) <= recordBytes) return receipt;
-    throw new Error(`Run ${record.id} não possui espaço para um receipt terminal seguro dentro do limite de ${recordBytes} bytes.`);
+    throw new Error(t('runs.noReceiptSpace', { id: record.id, limit: String(recordBytes) }));
 }
 
 function assertTerminalReceiptCapacity(record: FlowStudioRunRecord, recordBytes: number): void {
@@ -482,7 +489,7 @@ function compactCheckpoint(checkpoint: FlowStudioCheckpoint): FlowStudioCheckpoi
         nodeId: checkpoint.nodeId,
         nextNodeId: checkpoint.nextNodeId,
         reason: checkpoint.reason,
-        context: { receiptNotice: 'Contexto omitido após exceder o limite persistente.' },
+        context: { receiptNotice: t('runs.contextOmitted') },
         visited: checkpoint.visited.slice(-256),
         effects: checkpoint.effects.map(compactEffect),
         artifacts: [],
@@ -491,7 +498,7 @@ function compactCheckpoint(checkpoint: FlowStudioCheckpoint): FlowStudioCheckpoi
         wait: checkpoint.wait ? clone(checkpoint.wait) : undefined,
         metadata: {
             replayable: false,
-            replayBlockedReason: 'O contexto deste checkpoint foi truncado porque o run excedeu o limite persistente.'
+            replayBlockedReason: t('runs.contextTruncated')
         }
     };
 }

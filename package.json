@@ -1,15 +1,18 @@
 {
   "name": "@cybervinci/flow-workspace",
-  "version": "1.74.0",
+  "version": "1.75.0",
   "private": true,
   "workspaces": [
     "flow-studio-shared",
+    "flow-studio-web",
     "flow-studio-cli",
     "flow-studio-opencode-controller"
   ],
   "scripts": {
-    "build": "npm run build --workspace @cybervinci/flow-shared && npm run build --workspace @cybervinci/flow && npm run build --workspace @cybervinci/flow-plugin",
-    "test": "npm test --workspace @cybervinci/flow-shared && npm test --workspace @cybervinci/flow && npm test --workspace @cybervinci/flow-plugin",
-    "check": "npm run test"
+    "build": "npm run build --workspace @cybervinci/flow-shared && npm run build --workspace @cybervinci/flow-studio-web && npm run build --workspace @cybervinci/flow && npm run build --workspace @cybervinci/flow-plugin",
+    "test": "npm test --workspace @cybervinci/flow-shared && npm test --workspace @cybervinci/flow-studio-web && npm test --workspace @cybervinci/flow && npm test --workspace @cybervinci/flow-plugin",
+    "check": "npm run test",
+    "build:host": "cargo build --release --manifest-path flow-studio-host/src-tauri/Cargo.toml",
+    "build:runtime": "npm run build:runtime --workspace @cybervinci/flow"
   }
 }

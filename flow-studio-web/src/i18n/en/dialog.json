@@ -1,0 +1,49 @@
+{
+    "title": "Dialog of run {runId}",
+    "summary": "The dialog alone, as the packaged app window shows it.",
+    "page": {
+        "loading": "Loading the dialog…",
+        "notWaiting": "This run is not waiting for an answer (status: {status}).",
+        "answeredBy": "Already answered by {by} through {channel}: {action}.",
+        "notFound": "Run {runId} was not found.",
+        "failed": "Could not load the dialog: {detail}",
+        "close": "Close",
+        "openRun": "Open the run",
+        "done": "Answer sent. You can close this window."
+    },
+    "view": {
+        "answered": "Answer sent: {action}.",
+        "invalid": "The answer was not accepted. Fix the fields below.",
+        "failed": "Could not send the answer: {detail}",
+        "sending": "Sending…",
+        "checksPending": "Fill the required fields to continue.",
+        "due": "Answer within {remaining}",
+        "overdue": "The time to answer is over",
+        "surfaceProblems": "Part of this dialog could not be shown:",
+        "filePlaceholder": "Path of a file in the workspace"
+    },
+    "viewer": {
+        "kinds": {
+            "text": "Text",
+            "markdown": "Document",
+            "image": "Image",
+            "video": "Video",
+            "audio": "Audio",
+            "table": "Table",
+            "chart": "Chart",
+            "diff": "Changes",
+            "pdf": "PDF",
+            "html": "Page"
+        },
+        "noRows": "No rows to show.",
+        "moreRows": "{count, plural, one {# more row not shown} other {# more rows not shown}}",
+        "tableAria": "{count, plural, one {Table with # row} other {Table with # rows}}",
+        "noChartData": "No chart data to show.",
+        "chartFailed": "The chart could not be drawn.",
+        "chartAria": "Chart {title}: {summary}",
+        "noFile": "The file is not available.",
+        "loading": "Loading…",
+        "loadFailed": "The page could not be loaded.",
+        "open": "Open"
+    }
+}
