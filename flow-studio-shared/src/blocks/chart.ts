@@ -3,6 +3,7 @@ import { registerMessages, t } from '../i18n';
 import type { FlowStudioBlockHandler, FlowStudioBlockRuntime, FlowStudioChartConfig, FlowStudioChartFile, FlowStudioNode } from '../types';
 import { validateBlockConfig } from './common';
 import { readStatePath, writeStatePath } from './store';
+import { isRecord } from '../guards';
 
 registerMessages('blocks', {
     en: {
@@ -48,7 +49,6 @@ export const FLOW_STUDIO_CHART_DEFAULT_SIZE = { width: 1200, height: 700 } as co
  */
 export interface FlowStudioChartPoint { group: string; series?: string; value: number }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 function label(value: unknown): string {
     if (value === undefined || value === null || value === '') return t('blocks.chart.noValue');

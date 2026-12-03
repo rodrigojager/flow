@@ -2,6 +2,7 @@ import { existsSync, promises as fs, statSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { createFlowStudioTemplate, t, type FlowStudioGraph } from 'flow-studio-shared';
+import { print, printJson } from '../../print';
 import type { FlowFeatureContext } from '../types';
 import { inspectTemplate, templateListing, type FlowTemplateInspection } from './inspection';
 import {
@@ -32,9 +33,6 @@ function commandArguments(command: string, remaining: string[], ctx: FlowFeature
     const parsed = parseArgs({ args: process.argv.slice(index + 1), options, strict: false, allowPositionals: true });
     return { positionals: parsed.positionals, values: parsed.values as TemplateArguments['values'] };
 }
-
-const print = (line: string): void => { process.stdout.write(`${line}\n`); };
-const printJson = (value: unknown): void => { process.stdout.write(`${JSON.stringify(value, null, 2)}\n`); };
 
 function required(value: string | undefined, usage: string): string {
     if (!value) throw templateError('commandUsage', { usage });

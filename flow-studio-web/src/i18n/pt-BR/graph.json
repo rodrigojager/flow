@@ -45,14 +45,37 @@
         "warning": "Tem avisos"
     },
     "trigger": {
-        "title": "Agenda",
+        "title": "Gatilho",
         "every": "a cada {every}",
-        "off": "Desligada",
-        "aria": "Gatilho de agenda: {when}"
+        "off": "Desligado",
+        "aria": "Gatilho {kind}: {when}",
+        "afterRun": "depois de {graph}",
+        "atLogon": "Ao fazer logon",
+        "telegramDefault": "/run com o id do fluxo",
+        "check": {
+            "token": "Token",
+            "hmac-sha256": "Assinatura HMAC-SHA256"
+        },
+        "kind": {
+            "schedule": "Agenda",
+            "webhook": "Webhook",
+            "folder": "Pasta",
+            "run": "Fim de execução",
+            "email": "E-mail",
+            "git": "Git",
+            "logon": "Logon",
+            "telegram": "Telegram"
+        }
     },
     "a11y": {
         "node": "Pressione Enter ou Espaço para selecionar o bloco. Use as setas para movê-lo.",
         "edge": "Pressione Enter ou Espaço para selecionar a ligação.",
         "handle": "Ponto de conexão"
-    }
+    },
+    "handled": {
+        "retried": "Falhou, repetiu e se recuperou",
+        "continued": "Falhou; o fluxo continuou",
+        "routed": "Falhou; o fluxo seguiu a rota de erro"
+    },
+    "errorEdge": "em caso de erro"
 }

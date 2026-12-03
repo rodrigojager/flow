@@ -103,8 +103,6 @@ export interface FlowStudioToolBinding {
   args?: string[];
   cwd?: string;
   timeoutMs?: number;
-  retries?: number;
-  retryDelayMs?: number;
   effect?: FlowStudioEffectKind;
   idempotencyKey?: string;
   requiredPermissions?: string[];
@@ -137,7 +135,6 @@ export interface FlowStudioForkConfig {
   branches: string[];
   join: string;
   maxConcurrency?: number;
-  continueOnError?: boolean;
 }
 
 export interface FlowStudioJoinConfig {
@@ -210,8 +207,6 @@ export interface FlowStudioCommandConfig {
   args?: string[];
   cwd?: string;
   timeoutMs?: number;
-  retries?: number;
-  retryDelayMs?: number;
   effect?: FlowStudioEffectKind;
   idempotencyKey?: string;
   requiredPermissions?: string[];
@@ -446,21 +441,100 @@ export interface FlowStudioTriggerSchedule {
   tz: string;
 }
 
-export interface FlowStudioTrigger {
+/** Every kind of trigger the daemon handles; the fields of a kind live under a key named like the kind. */
+export const FLOW_STUDIO_TRIGGER_KINDS = ['schedule', 'webhook', 'folder', 'run', 'email', 'git', 'logon', 'telegram'] as const;
+export type FlowStudioTriggerKind = typeof FLOW_STUDIO_TRIGGER_KINDS[number];
+
+/** The fields every kind of trigger has. */
+export interface FlowStudioTriggerBase {
   id: string;
-  /** webhook and folder are reserved, not implemented. */
-  kind: 'schedule';
   enabled: boolean;
-  schedule: FlowStudioTriggerSchedule;
   /** Required when the Entry schema has required fields without defaults. */
   inputPreset?: string;
   overlap: 'skip' | 'queue' | 'cancel';
-  catchUp: 'ignore' | 'once';
   mode: 'real' | 'simulate';
   /** Per run; cannot exceed the graph budget. */
   budget?: FlowStudioBudgetSpec;
   notifyOn?: Array<'failure' | 'needs-you'>;
 }
+
+export interface FlowStudioScheduleTrigger extends FlowStudioTriggerBase {
+  kind: 'schedule';
+  schedule: FlowStudioTriggerSchedule;
+  catchUp: 'ignore' | 'once';
+}
+
+export interface FlowStudioWebhookTriggerConfig {
+  /** Vault name of the shared secret. */
+  secret: string;
+  check: 'token' | 'hmac-sha256';
+  /** token: default 'X-Flow-Token' (or the `token` query parameter); hmac-sha256: required. */
+  header?: string;
+  /** Text before the signature, e.g. 'sha256='. */
+  prefix?: string;
+  /** Default 'hex'. */
+  encoding?: 'hex' | 'base64';
+  /** Default ['POST']. */
+  methods?: Array<'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'>;
+}
+export interface FlowStudioWebhookTrigger extends FlowStudioTriggerBase { kind: 'webhook'; webhook: FlowStudioWebhookTriggerConfig }
+
+export interface FlowStudioFolderTriggerConfig { path: string; pattern?: string; includeExisting?: boolean; moveWhenDone?: boolean; recursive?: boolean }
+export interface FlowStudioFolderTrigger extends FlowStudioTriggerBase { kind: 'folder'; folder: FlowStudioFolderTriggerConfig }
+
+/** `statuses` default: ['completed']. */
+export interface FlowStudioRunFinishedTriggerConfig { graph: string; statuses?: Array<'completed' | 'failed' | 'cancelled'> }
+export interface FlowStudioRunFinishedTrigger extends FlowStudioTriggerBase { kind: 'run'; run: FlowStudioRunFinishedTriggerConfig }
+
+export interface FlowStudioEmailTriggerConfig {
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  /** Vault name of the password. */
+  passwordSecret: string;
+  /** Default 'INBOX'. */
+  mailbox?: string;
+  from?: string;
+  subject?: string;
+  /** Default true. */
+  markRead?: boolean;
+}
+export interface FlowStudioEmailTrigger extends FlowStudioTriggerBase { kind: 'email'; email: FlowStudioEmailTriggerConfig }
+
+export interface FlowStudioGitTriggerConfig { repository: string; branch: string }
+export interface FlowStudioGitTrigger extends FlowStudioTriggerBase { kind: 'git'; git: FlowStudioGitTriggerConfig }
+
+export interface FlowStudioLogonTrigger extends FlowStudioTriggerBase { kind: 'logon' }
+
+/** `command` default: the graph id. */
+export interface FlowStudioTelegramTriggerConfig { command?: string }
+export interface FlowStudioTelegramTrigger extends FlowStudioTriggerBase { kind: 'telegram'; telegram?: FlowStudioTelegramTriggerConfig }
+
+export type FlowStudioTrigger = FlowStudioScheduleTrigger | FlowStudioWebhookTrigger | FlowStudioFolderTrigger
+  | FlowStudioRunFinishedTrigger | FlowStudioEmailTrigger | FlowStudioGitTrigger | FlowStudioLogonTrigger | FlowStudioTelegramTrigger;
+export type FlowStudioTriggerOf<K extends FlowStudioTriggerKind> = Extract<FlowStudioTrigger, { kind: K }>;
+
+/** What a node does when its work fails (ADR-0019). `then` default: 'stop'. */
+export interface FlowStudioOnError {
+  retry?: { times: number; delayMs: number; backoff?: 'fixed' | 'exponential' };
+  then?: 'stop' | 'continue' | 'goto';
+  /** Node id; required when `then` is 'goto'. */
+  goto?: string;
+  /** Deep-merged into the state when `then` is 'continue'. */
+  output?: Record<string, unknown>;
+}
+
+/** What the run's host does once a run of the graph has failed (ADR-0019). */
+export interface FlowStudioOnFailure {
+  notify?: FlowStudioNotifyChannel[];
+  email?: { to: string[] };
+  /** Graph id of a flow in the same workspace, started with the failed run as `input.event`. */
+  startFlow?: string;
+}
+
+/** A runner ability a node needs; only the Codex and OpenCode runners have them. */
+export type FlowStudioNodeNeed = 'code' | 'browser' | 'media';
 
 export interface FlowStudioNode {
   id: string;
@@ -476,10 +550,10 @@ export interface FlowStudioNode {
   outputs?: Record<string, string>;
   tags?: string[];
   next?: string;
-  retries?: number;
   timeoutMs?: number;
-  continueOnError?: boolean;
-  retryDelayMs?: number;
+  onError?: FlowStudioOnError;
+  /** Runner abilities the node needs; validation warns when its runner may lack them. */
+  needs?: FlowStudioNodeNeed[];
   toolExecMode?: 'first' | 'all';
   loop?: FlowStudioLoopControl;
   gate?: FlowStudioGateConfig;
@@ -538,6 +612,7 @@ export interface FlowStudioGraph {
   permissions?: FlowStudioPermissionSpec;
   budget?: FlowStudioBudgetSpec;
   triggers?: FlowStudioTrigger[];
+  onFailure?: FlowStudioOnFailure;
   tags?: string[];
   metadata?: Record<string, unknown>;
 }
@@ -683,6 +758,8 @@ export interface FlowStudioRunEvent {
     | 'node.output'
     | 'node.success'
     | 'node.failed'
+    | 'node.retry'
+    | 'node.handled'
     | 'node.requeued'
     | 'node.skipped'
     | 'branch.started'
@@ -707,7 +784,8 @@ export interface FlowStudioRunEvent {
     | 'checkpoint.created'
     | 'budget.updated'
     | 'run.completed'
-    | 'run.failed';
+    | 'run.failed'
+    | 'run.onFailure';
   runId: string;
   nodeId?: string;
   edgeId?: string;
@@ -982,6 +1060,8 @@ export interface FlowStudioBlockHandler {
   /** JSON Schema fragment merged into FLOW_STUDIO_GRAPH_SCHEMA; self-contained (no $ref). */
   configSchema: Record<string, unknown>;
   effect: FlowStudioEffectKind;
+  /** The effect of one configured node when it depends on its config (default: `effect`). */
+  effectOf?(node: FlowStudioNode): FlowStudioEffectKind;
   authoring: { summary: string; example: Record<string, unknown> };
   validate(node: FlowStudioNode, issue: FlowStudioBlockIssueWriter, graph: FlowStudioGraph): void;
   execute(node: FlowStudioNode, context: FlowStudioContext, runtime: FlowStudioBlockRuntime): Promise<FlowStudioBlockOutcome>;
@@ -1032,9 +1112,6 @@ export interface FlowStudioHttpRequest {
   runId: string;
   /** JSONPath (json) or CSS selector and attribute (text), applied by the service; the result is `extracted`. */
   extract?: { jsonPath?: string; css?: string; attr?: string };
-  /** Extra attempts after 408, 429 and 5xx (the node's `retries` and `retryDelayMs`). */
-  retries?: number;
-  retryDelayMs?: number;
 }
 
 export interface FlowStudioHttpResponse {

@@ -39,7 +39,7 @@ export function GraphPreview({ graph, large }: { graph: FlowStudioGraph; large?:
         return () => { alive = false; };
     }, [graph, saved]);
     const positions = saved ?? laidOut;
-    if (!positions || !graph.nodes.length) return <div className={large ? 'tp-graph tp-graph--large' : 'tp-graph'} aria-hidden="true" />;
+    if (!positions || !graph.nodes.length) return <div className={large ? 'fs-tpl-graph fs-tpl-graph--large' : 'fs-tpl-graph'} aria-hidden="true" />;
 
     const placed = graph.nodes.filter(node => positions[node.id]);
     const xs = placed.map(node => positions[node.id].x);
@@ -56,12 +56,12 @@ export function GraphPreview({ graph, large }: { graph: FlowStudioGraph; large?:
         const x2 = to.x;
         const y2 = to.y + NODE_HEIGHT / 2;
         const middle = (x1 + x2) / 2;
-        return <path key={index} className="tp-graph__edge" d={`M${x1} ${y1} C${middle} ${y1} ${middle} ${y2} ${x2} ${y2}`} />;
+        return <path key={index} className="fs-tpl-graph__edge" d={`M${x1} ${y1} C${middle} ${y1} ${middle} ${y2} ${x2} ${y2}`} />;
     });
 
     return (
         <svg
-            className={large ? 'tp-graph tp-graph--large' : 'tp-graph'}
+            className={large ? 'fs-tpl-graph fs-tpl-graph--large' : 'fs-tpl-graph'}
             viewBox={`${left} ${top} ${width} ${height}`}
             role="img"
             aria-label={t('templates.graph.aria', { count: graph.nodes.length })}
@@ -72,19 +72,19 @@ export function GraphPreview({ graph, large }: { graph: FlowStudioGraph; large?:
                 const { x, y } = positions[node.id];
                 const family = nodeTypeMeta(node.type).family;
                 return (
-                    <g key={node.id} className={`tp-graph__node tp-fam-${family}`}>
+                    <g key={node.id} className={`fs-tpl-graph__node fs-tpl-fam-${family}`}>
                         <title>{node.label}</title>
-                        <rect className="tp-graph__box" x={x} y={y} width={NODE_WIDTH} height={NODE_HEIGHT} rx={large ? 14 : 12} />
+                        <rect className="fs-tpl-graph__box" x={x} y={y} width={NODE_WIDTH} height={NODE_HEIGHT} rx={large ? 14 : 12} />
                         {large ? (
                             <>
-                                <rect className="tp-graph__bar" x={x} y={y + 12} width={5} height={NODE_HEIGHT - 24} rx={2} />
-                                <text className="tp-graph__type" x={x + 20} y={y + 32}>{t(`graph.types.${node.type}`)}</text>
-                                <text className="tp-graph__label" x={x + 20} y={y + 60}>{node.label.length > 22 ? `${node.label.slice(0, 21)}…` : node.label}</text>
+                                <rect className="fs-tpl-graph__bar" x={x} y={y + 12} width={5} height={NODE_HEIGHT - 24} rx={2} />
+                                <text className="fs-tpl-graph__type" x={x + 20} y={y + 32}>{t(`graph.types.${node.type}`)}</text>
+                                <text className="fs-tpl-graph__label" x={x + 20} y={y + 60}>{node.label.length > 22 ? `${node.label.slice(0, 21)}…` : node.label}</text>
                             </>
                         ) : (
                             <>
-                                <rect className="tp-graph__bar" x={x + 20} y={y + 26} width={NODE_WIDTH * 0.55} height={10} rx={5} />
-                                <rect className="tp-graph__line" x={x + 20} y={y + 48} width={NODE_WIDTH * 0.35} height={9} rx={4.5} />
+                                <rect className="fs-tpl-graph__bar" x={x + 20} y={y + 26} width={NODE_WIDTH * 0.55} height={10} rx={5} />
+                                <rect className="fs-tpl-graph__line" x={x + 20} y={y + 48} width={NODE_WIDTH * 0.35} height={9} rx={4.5} />
                             </>
                         )}
                     </g>

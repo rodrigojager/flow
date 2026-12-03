@@ -1,6 +1,9 @@
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
-import { compileSchedule, nextRuns, type FlowStudioGraph, type FlowStudioTrigger } from 'flow-studio-shared';
+import { compileSchedule, isRecord, isTriggerKind, nextRuns, type FlowStudioGraph, type FlowStudioScheduleTrigger, type FlowStudioTrigger, type FlowStudioTriggerKind } from 'flow-studio-shared';
+import { localWebhookUrl, webhookPath } from '../triggers/address';
+import { readDaemonSettings } from '../triggers/settings';
+import type { FlowTriggerEvent } from '../triggers/types';
 import { defaultFlowConfigRoot } from '../../standalone-provider';
 import { findGraphFiles } from '../input/graphs';
 
@@ -14,7 +17,7 @@ export interface FlowScheduleHistoryEntry {
     /** Clock time of the decision. */
     at: string;
     scheduledFor?: string;
-    decision: 'ran' | 'caught-up' | 'run-now' | 'skipped' | 'queued' | 'missed' | 'cancelled-previous' | 'failed' | 'invalid';
+    decision: 'ran' | 'caught-up' | 'run-now' | 'skipped' | 'queued' | 'missed' | 'cancelled-previous' | 'failed' | 'invalid' | 'refused' | 'error' | 'dropped';
     runId?: string;
     /** Last known status of the run this entry started. */
     runStatus?: 'running' | 'completed' | 'failed' | 'cancelled' | 'waiting';
@@ -23,7 +26,12 @@ export interface FlowScheduleHistoryEntry {
     /** Missed times this decision covers. */
     missed?: number;
     reason?: string;
+    /** The event summary. */
+    event?: string;
 }
+
+/** Events a trigger of a kind other than schedule keeps while its run is active (overlap "queue"). */
+export const QUEUE_LIMIT = 20;
 
 export interface FlowTriggerState {
     /** The last scheduled time the daemon handled (ran, skipped or ignored). */
@@ -31,6 +39,10 @@ export interface FlowTriggerState {
     activeRunId?: string;
     /** At most one queued scheduled time (overlap "queue"). */
     queued?: string;
+    /** Events waiting for the active run to end (kinds other than schedule), oldest first, at most QUEUE_LIMIT. */
+    queuedEvents?: FlowTriggerEvent[];
+    /** Owned by the source of the trigger's kind. */
+    cursor?: Record<string, unknown>;
     /** Why the trigger is disabled until the graph validates again. */
     invalid?: string;
     history: FlowScheduleHistoryEntry[];
@@ -49,13 +61,18 @@ export interface FlowTriggerListing {
     graphId: string;
     graphName: string;
     triggerId: string;
+    kind: FlowStudioTriggerKind;
     enabled: boolean;
+    /** Schedules only: null, '' and [] for the other kinds. */
     cron: string | null;
     tz: string;
     overlap: FlowStudioTrigger['overlap'];
-    catchUp: FlowStudioTrigger['catchUp'];
+    catchUp: FlowStudioScheduleTrigger['catchUp'] | null;
     mode: FlowStudioTrigger['mode'];
     nextRuns: string[];
+    /** Webhooks only: the listener path and its local address. */
+    address: { path: string; localUrl: string } | null;
+    queuedEvents: number;
     lastHandled: string | null;
     activeRunId: string | null;
     queued: string | null;
@@ -82,8 +99,6 @@ export function workspaceKey(workspaceRoot: string): string {
 export const relativeGraphPath = (workspaceRoot: string, file: string): string => path.relative(workspaceRoot, file).split(path.sep).join('/');
 
 export const triggerKey = (workspaceRoot: string, graph: string, triggerId: string): string => `${workspaceKey(workspaceRoot)}|${graph}|${triggerId}`;
-
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 async function readJson(file: string): Promise<unknown> {
     try {
@@ -188,7 +203,7 @@ export async function findScheduledGraphs(workspaceRoot: string): Promise<FlowSc
     return found;
 }
 
-export function compiledCron(trigger: FlowStudioTrigger): string | null {
+export function compiledCron(trigger: FlowStudioScheduleTrigger): string | null {
     try {
         return compileSchedule(trigger);
     } catch {
@@ -196,8 +211,12 @@ export function compiledCron(trigger: FlowStudioTrigger): string | null {
     }
 }
 
-/** Every trigger of the given workspaces with its next runs and daemon state. */
-export async function listTriggers(workspaces: string[], state: FlowScheduleState, now: Date, count = 3): Promise<FlowTriggerListing[]> {
+/**
+ * Every trigger of the given workspaces with its next runs (schedules), its address (webhooks, on `webhookPort`) and
+ * daemon state.
+ */
+export async function listTriggers(workspaces: string[], state: FlowScheduleState, now: Date, count = 3, webhookPort?: number): Promise<FlowTriggerListing[]> {
+    const port = webhookPort ?? (await readDaemonSettings()).webhookPort;
     const listings: FlowTriggerListing[] = [];
     const seen = new Set<string>();
     for (const workspace of workspaces) {
@@ -206,21 +225,26 @@ export async function listTriggers(workspaces: string[], state: FlowScheduleStat
         for (const { file, graph } of await findScheduledGraphs(workspace)) {
             const graphPath = relativeGraphPath(workspace, file);
             for (const trigger of graph.triggers || []) {
-                if (!isRecord(trigger) || !isRecord(trigger.schedule)) continue;
+                if (!isRecord(trigger) || typeof trigger.id !== 'string' || !isTriggerKind(trigger.kind)) continue;
+                const schedule = trigger.kind === 'schedule' && isRecord(trigger.schedule) ? trigger : undefined;
                 const own = state.triggers[triggerKey(workspace, graphPath, trigger.id)];
+                const hookPath = trigger.kind === 'webhook' ? webhookPath(workspace, graph.id, trigger.id) : undefined;
                 listings.push({
                     workspace: path.resolve(workspace),
                     graph: graphPath,
                     graphId: graph.id,
                     graphName: graph.name || graph.id,
                     triggerId: trigger.id,
+                    kind: trigger.kind,
                     enabled: trigger.enabled !== false,
-                    cron: compiledCron(trigger),
-                    tz: trigger.schedule.tz,
+                    cron: schedule ? compiledCron(schedule) : null,
+                    tz: schedule ? schedule.schedule.tz : '',
                     overlap: trigger.overlap || 'skip',
-                    catchUp: trigger.catchUp || 'once',
+                    catchUp: schedule ? schedule.catchUp || 'once' : null,
                     mode: trigger.mode || 'real',
-                    nextRuns: trigger.enabled === false ? [] : nextRuns(trigger, now, count).map(date => date.toISOString()),
+                    nextRuns: schedule && trigger.enabled !== false ? nextRuns(schedule, now, count).map(date => date.toISOString()) : [],
+                    address: hookPath ? { path: hookPath, localUrl: localWebhookUrl(port, hookPath) } : null,
+                    queuedEvents: own?.queuedEvents?.length || 0,
                     lastHandled: own?.lastHandled || null,
                     activeRunId: own?.activeRunId || null,
                     queued: own?.queued || null,

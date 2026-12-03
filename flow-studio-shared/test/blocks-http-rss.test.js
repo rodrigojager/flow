@@ -70,11 +70,11 @@ test('validation refuses hosts outside networkHosts, placeholder hosts and incon
     assert.equal(rssResult.errors[0].path.endsWith('rss.feeds.1'), true, rssResult.errors[0].path);
 });
 
-test('the HTTP block resolves placeholders, passes only the vault key name and the node retries, and writes the extracted value', async () => {
+test('the HTTP block resolves placeholders, passes only the vault key name, and writes the extracted value', async () => {
     const http = fakeHttp(() => ({ status: 200, headers: {}, json: { items: [1, 2] }, extracted: [1, 2] }));
     const result = await runFlowStudioGraph({
         graph: graph([{
-            id: 'call', type: 'http', retries: 3, retryDelayMs: 50,
+            id: 'call', type: 'http',
             http: {
                 method: 'POST', url: `https://${HOST}/items/{{id}}`, headers: { 'x-user': '{{user}}' },
                 auth: { vaultKey: 'API_TOKEN', scheme: 'bearer' }, body: { name: '{{user}}', list: ['{{id}}'] },
@@ -92,8 +92,7 @@ test('the HTTP block resolves placeholders, passes only the vault key name and t
     assert.equal(request.body, '{"name":"ana","list":["7"]}');
     assert.deepEqual(request.auth, { secret: 'API_TOKEN', scheme: 'bearer' });
     assert.deepEqual(request.extract, { jsonPath: '$.items[*]' });
-    assert.equal(request.retries, 3);
-    assert.equal(request.retryDelayMs, 50);
+    assert.equal('retries' in request, false, 'the service no longer retries by itself');
     assert.equal(request.runId, result.runId);
     assert.equal(result.effects.length, 1);
     assert.equal(result.effects[0].kind, 'network');

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { entryFields, entrySchema, t, type FlowStudioGraph, type FlowStudioNode } from 'flow-studio-shared';
+import { isRecord, entryFields, entrySchema, t, type FlowStudioGraph, type FlowStudioNode } from 'flow-studio-shared';
 import { FlowStandaloneProviderService } from '../../standalone-provider';
 import { readMcpConfig, type FlowMcpWorkspaceConfig } from '../mcp/mcp-service';
 import { workspaceSettingsFile } from '../notify/settings';
@@ -81,7 +81,6 @@ const APP_NAME_MAX = 64;
 const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 const EXTENSION = /^\.[A-Za-z0-9]{1,16}$/;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 function text(value: unknown): string | undefined {
     return typeof value === 'string' && value.trim() ? value.trim() : undefined;

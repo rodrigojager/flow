@@ -22,7 +22,7 @@ export function cliInvocation(): { program: string; args: string[] } {
 
 const psQuote = (value: string): string => `'${value.replace(/'/g, "''")}'`;
 
-/** The Run value: a hidden PowerShell that starts `flow daemon run` (and keeps a custom config directory). */
+/** The Run value: a hidden PowerShell that starts `flow daemon run --logon` (and keeps a custom config directory). */
 export function daemonLaunchCommand(env: NodeJS.ProcessEnv = process.env): string {
     const { program, args } = cliInvocation();
     const configDir = env.FLOW_CONFIG_DIR?.trim();
@@ -31,7 +31,7 @@ export function daemonLaunchCommand(env: NodeJS.ProcessEnv = process.env): strin
         configDir ? `$env:FLOW_CONFIG_DIR=${psQuote(configDir)};` : '',
         runValue ? `$env:FLOW_DAEMON_RUN_VALUE=${psQuote(runValue)};` : ''
     ].join('');
-    const call = `& ${[program, ...args, 'daemon', 'run'].map(psQuote).join(' ')}`;
+    const call = `& ${[program, ...args, 'daemon', 'run', '--logon'].map(psQuote).join(' ')}`;
     return `powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command "${prelude}${call}"`;
 }
 

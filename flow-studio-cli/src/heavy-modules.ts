@@ -10,7 +10,9 @@ export const FLOW_HEAVY_MODULES = [
     '@modelcontextprotocol/sdk',
     'cheerio',
     'fast-xml-parser',
-    'jsonpath-plus'
+    'jsonpath-plus',
+    'imapflow',
+    '@ngrok/ngrok'
 ] as const;
 
 /** The heavy modules this process has loaded: those with a file under `node_modules/<name>/` in `require.cache`. */

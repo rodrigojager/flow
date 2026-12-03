@@ -4,6 +4,7 @@ import { api } from '../../app/session';
 import { Button, Field, Pill, Toggle } from '../../design';
 import { t } from '../../i18n';
 import { errorText, Loading, Notice, type NoticeState } from './ui';
+import { isRecord } from '../../api/guards';
 
 /** Secret names proposed for a new channel; the user may change them. */
 const DEFAULT_BOT_SECRET = 'telegram-bot-token';
@@ -12,7 +13,6 @@ const DEFAULT_SMTP_SECRET = 'smtp-password';
 interface TelegramForm { enabled: boolean; botSecret: string; botSecretPresent: boolean; botToken: string; chatId: string; apiRoot: string }
 interface SmtpForm { enabled: boolean; host: string; port: string; secure: boolean; user: string; passwordSecret: string; passwordSecretPresent: boolean; password: string; from: string }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const str = (value: unknown, fallback = '') => (typeof value === 'string' ? value : typeof value === 'number' ? String(value) : fallback);
 
 function readTelegram(value: unknown): TelegramForm {

@@ -9,6 +9,7 @@ import type {
 } from '../types';
 import { validateBlockConfig } from './common';
 import { readStatePath } from './store';
+import { isRecord } from '../guards';
 
 registerMessages('blocks', {
     en: {
@@ -62,7 +63,6 @@ export const NOTIFY_CONFIG_SCHEMA: Record<string, unknown> = {
     }
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /** "News" is any value except undefined, null, false, an empty string, an empty list and an empty object. */
 export function hasNews(value: unknown): boolean {

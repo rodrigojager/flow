@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { t } from 'flow-studio-shared';
+import { isRecord, t } from 'flow-studio-shared';
 
 /** A saved input of one graph. Workspace data, not GraphSpec: it may hold personal content. */
 export interface FlowInputPreset {
@@ -16,7 +16,6 @@ interface FlowPresetFile {
 const GRAPH_ID = /^[A-Za-z0-9][A-Za-z0-9:_.-]{0,127}$/;
 const PRESET_NAME_MAX_LENGTH = 128;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 export function isPresetGraphId(graphId: string): boolean {
     return GRAPH_ID.test(graphId) && !graphId.includes('..');

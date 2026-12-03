@@ -221,21 +221,21 @@ export default function RunsScreen({ query }: ScreenProps) {
     const empty = data !== undefined && data.runs.length === 0 && !isFiltered(filters);
 
     return (
-        <section className="fs-screen rn-screen" data-testid="screen-runs" aria-labelledby="screen-runs-title">
+        <section className="fs-screen fs-runs-screen" data-testid="screen-runs" aria-labelledby="screen-runs-title">
             <header className="fs-screen__head">
                 <h1 id="screen-runs-title" className="fs-screen__title">{t('runs.title')}</h1>
             </header>
-            <p className="fs-screen__summary rn-summary" data-testid="runs-summary">
+            <p className="fs-screen__summary fs-runs-summary" data-testid="runs-summary">
                 {header ? t('runs.summaryCounts', { ...header }) : t('runs.summary')}
             </p>
-            <div className="rn-notice" role="status" aria-live="polite" data-testid="runs-notice" data-tone={notice?.tone}>{notice?.text}</div>
+            <div className="fs-notice" role="status" aria-live="polite" data-testid="runs-notice" data-tone={notice?.tone}>{notice?.text}</div>
 
             {empty ? (
-                <div className="rn-empty" data-testid="runs-empty">
-                    <span className="rn-empty__icon"><Icon name="activity" size={20} /></span>
-                    <h2 className="rn-empty__title">{t('runs.empty.title')}</h2>
-                    <p className="rn-empty__text">{t('runs.empty.text')}</p>
-                    <div className="rn-empty__actions">
+                <div className="fs-runs-empty" data-testid="runs-empty">
+                    <span className="fs-runs-empty__icon"><Icon name="activity" size={20} /></span>
+                    <h2 className="fs-runs-empty__title">{t('runs.empty.title')}</h2>
+                    <p className="fs-runs-empty__text">{t('runs.empty.text')}</p>
+                    <div className="fs-runs-empty__actions">
                         <Button variant="primary" icon="layers" onClick={() => navigate('/')}>{t('runs.empty.flows')}</Button>
                         <Button icon="grid" onClick={() => navigate('/templates')}>{t('runs.empty.templates')}</Button>
                     </div>
@@ -244,7 +244,7 @@ export default function RunsScreen({ query }: ScreenProps) {
                 <div className="fs-section">
                     <RunsFilters filters={filters} search={search} onSearch={setSearch} onChange={change} flows={flows} counts={data?.counts} />
                     {data === undefined ? (
-                        <p className="rn-hint" role="status">{t('runs.loading')}</p>
+                        <p className="fs-hint" role="status">{t('runs.loading')}</p>
                     ) : (
                         <>
                             <RunsTable
@@ -258,14 +258,14 @@ export default function RunsScreen({ query }: ScreenProps) {
                                 onCancel={run => void cancel(run)}
                                 onNeedsYou={run => navigate(`/inbox?run=${encodeURIComponent(run.runId)}`)}
                                 noResult={(
-                                    <span className="rn-noresult__body" data-testid="runs-no-result">
+                                    <span className="fs-runs-noresult__body" data-testid="runs-no-result">
                                         {t('runs.noResult')}
                                         <Button size="sm" onClick={() => navigate('/runs', { replace: true })}>{t('runs.clearFilters')}</Button>
                                     </span>
                                 )}
                             />
-                            <div className="rn-foot">
-                                <p className="rn-hint" data-testid="runs-shown">{t('runs.shown', { shown: data.runs.length, total: data.total })}</p>
+                            <div className="fs-runs-foot">
+                                <p className="fs-hint" data-testid="runs-shown">{t('runs.shown', { shown: data.runs.length, total: data.total })}</p>
                                 {data.nextCursor ? (
                                     <Button icon="chevdown" data-testid="runs-load-more" disabled={loadingMore} onClick={() => void loadMore()}>{t('runs.loadMore')}</Button>
                                 ) : null}

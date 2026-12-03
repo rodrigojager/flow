@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { FLOW_PROVIDER_CATALOG_FORMAT, hasFlowFormat, t } from 'flow-studio-shared';
+import { isRecord, FLOW_PROVIDER_CATALOG_FORMAT, hasFlowFormat, t } from 'flow-studio-shared';
 import './messages/cli';
 import type {
     FlowProviderAuthMethod,
@@ -424,8 +424,4 @@ function positiveNumber(value: unknown): number | undefined {
 
 function nonNegativeNumber(value: unknown): number | undefined {
     return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }

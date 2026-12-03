@@ -1,0 +1,37 @@
+{
+    "languageNames": {
+        "en": "English",
+        "pt-BR": "Brazilian Portuguese"
+    },
+    "errors": {
+        "language": "Type the language to translate into.",
+        "categories": "Type from {min} to {max} different categories; there are {count}.",
+        "unknown": "There is no AI preset “{presetId}”."
+    },
+    "summarize": {
+        "label": "Summarize",
+        "prompt": "Summarize the text below. {length, select, short {Write a short summary of two or three sentences.} medium {Write a summary of one or two paragraphs.} other {Write a detailed summary that keeps every main point.}} Answer only with the summary, in the language of the text."
+    },
+    "translate": {
+        "label": "Translate",
+        "prompt": "Translate the text below into {language}. Keep its meaning, tone and formatting. Answer only with the translation."
+    },
+    "classify": {
+        "label": "Classify",
+        "router": "Route by category",
+        "other": "Other",
+        "prompt": "Classify the text below into exactly one of these categories: {categories}. Answer only with the name of the category, exactly as written in the list, with nothing else."
+    },
+    "writeAndRunCode": {
+        "label": "Write and run code",
+        "prompt": "Write the code the task below needs, run it and check that it works. Answer with what you did and the result of running it."
+    },
+    "browseWeb": {
+        "label": "Browse the web",
+        "prompt": "Use the browser to research the request below: open the relevant pages and read them. Answer with your findings and the address of each source."
+    },
+    "processMedia": {
+        "label": "Process media",
+        "prompt": "Process the media files the request below names (transcribe, cut or convert, as it asks) with the media tools available. Answer with the path of each file you wrote."
+    }
+}

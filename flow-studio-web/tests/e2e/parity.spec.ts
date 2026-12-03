@@ -501,7 +501,7 @@ test.describe('Parity: editor', () => {
             dynamic_parallel: ['dynamicParallel_itemsFrom', 'dynamicParallel_concurrency', 'dynamicParallel_failurePolicy', 'dynamicParallel_worker'],
             tournament: ['tournament_candidatesFrom', 'tournament_strategy', 'tournament_criteria', 'tournament_judge'],
             transform: ['expression'],
-            fork: ['fork_branches', 'fork_join', 'fork_maxConcurrency', 'fork_continueOnError'],
+            fork: ['fork_branches', 'fork_join', 'fork_maxConcurrency'],
             join: ['join_strategy', 'join_quorum', 'join_cancelRemaining'],
             gate: ['gate_kind', 'gate_rules', 'gate_children', 'gate_reviewer_profileId', 'gate_requireEvidence', 'gate_timeoutMs', 'gateDecisions'],
             wait: ['wait_kind', 'wait_durationMs', 'wait_until', 'wait_eventName', 'wait_correlationKey', 'wait_timeoutMs'],

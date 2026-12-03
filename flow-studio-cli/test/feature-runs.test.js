@@ -100,6 +100,15 @@ test('summarizeRun gives the list fields for every kind of run and no events or 
     const scheduled = summarizeRun(record('run-sched-001', { extra: { trigger: { kind: 'schedule', triggerId: 'every-morning', scheduledFor: '2026-11-01T10:00:00.000Z' } } }));
     assert.deepEqual(scheduled.origin, { kind: 'schedule', name: 'every-morning' });
     assert.deepEqual(summarizeRun(record('run-api-00001', { extra: { trigger: { kind: 'api' } } })).origin, { kind: 'api' });
+    assert.deepEqual(summarizeRun(record('run-manual-01', { extra: { trigger: { kind: 'manual' } } })).origin, { kind: 'manual' });
+    for (const kind of ['webhook', 'folder', 'run', 'email', 'git', 'logon', 'telegram', 'failure']) {
+        const origin = summarizeRun(record(`run-${kind}-0001`, { extra: { trigger: { kind, triggerId: `${kind}-1`, summary: `a ${kind} event` } } })).origin;
+        assert.deepEqual(origin, { kind, name: `${kind}-1`, event: `a ${kind} event` }, `origin of a ${kind} run`);
+    }
+    assert.deepEqual(summarizeRun(record('run-test-0001', { extra: { trigger: { kind: 'webhook', triggerId: 'hook', summary: 'sample', test: true } } })).origin,
+        { kind: 'webhook', name: 'hook', event: 'sample', test: true });
+    assert.deepEqual(summarizeRun(record('run-nosum-001', { extra: { trigger: { kind: 'folder', triggerId: 'drop' } } })).origin, { kind: 'folder', name: 'drop' },
+        'an origin carries an event only when the record has a summary');
 
     const running = summarizeRun(record('run-running-1', { extra: { status: 'running', result: undefined, checkpoints: [{ id: 'c', createdAt: '2026-11-01T10:00:01.000Z', visited: ['ask', 'review'] }] } }));
     assert.equal(running.stepsDone, 2);
@@ -224,6 +233,23 @@ test('flow runs --json without a server prints the same page as GET /api/run-sum
         assert.equal(fromCommand.runs[1].error, 'Boom');
         assert.deepEqual(fromCommand.counts, { running: 0, waiting: 0, completed: 1, failed: 2, cancelled: 0 });
 
+        // Every trigger kind is an origin: `--origin webhook` lists the webhook run, and the text row shows kind, name and event.
+        await writeRecordFile(root, record('run-cli-hook-001', { createdAt: '2026-11-01T09:03:00.000Z', extra: { trigger: { kind: 'webhook', triggerId: 'orders', summary: 'POST order 42' } } }));
+        const runFlow = async args => {
+            const flow = spawn(process.execPath, [CLI_ENTRY, 'runs', ...args, '--workspace', workspace], { cwd: workspace, env: { ...process.env, FORCE_COLOR: '0', FLOW_LOCALE: 'en' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+            let out = '';
+            flow.stdout.on('data', chunk => { out += String(chunk); });
+            const [exit] = await once(flow, 'exit');
+            return { exit, out };
+        };
+        const webhookRuns = await runFlow(['--json', '--origin', 'webhook']);
+        assert.equal(webhookRuns.exit, 0);
+        assert.deepEqual(JSON.parse(webhookRuns.out).runs.map(run => [run.runId, run.origin]), [['run-cli-hook-001', { kind: 'webhook', name: 'orders', event: 'POST order 42' }]]);
+        const webhookText = await runFlow(['--origin', 'webhook']);
+        assert.match(webhookText.out, /Webhook orders: POST order 42/);
+        assert.notEqual((await runFlow(['--origin', 'pigeon'])).exit, 0, 'an unknown origin is refused');
+        await fs.rm(path.join(root, 'run-cli-hook-001.json'));
+
         const server = await startCliServer({ workspace, graphPath, extraArgs: ['--simulate'] });
         try {
             const fromRoute = await cliRequest(server, '/api/run-summaries?status=failed');
@@ -245,6 +271,28 @@ test('flow runs --json without a server prints the same page as GET /api/run-sum
         }
     } finally {
         await fs.rm(workspace, { recursive: true, force: true });
+    }
+});
+
+test('flow runs --workspace <other folder> --json lists the other folder\'s runs', async () => {
+    const current = await tempWorkspace('flow-runs-here-');
+    const other = await tempWorkspace('flow-runs-other-');
+    try {
+        await writeRecordFile(path.join(current, '.flow-studio', 'runs'), record('run-here-00001'));
+        await writeRecordFile(path.join(other, '.flow-studio', 'runs'), record('run-other-0001'));
+        const child = spawn(process.execPath, [CLI_ENTRY, 'runs', '--workspace', other, '--json'], {
+            cwd: current, env: { ...process.env, FORCE_COLOR: '0' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true
+        });
+        let stdout = '';
+        let stderr = '';
+        child.stdout.on('data', chunk => { stdout += String(chunk); });
+        child.stderr.on('data', chunk => { stderr += String(chunk); });
+        const [code] = await once(child, 'exit');
+        assert.equal(code, 0, stderr);
+        assert.deepEqual(JSON.parse(stdout).runs.map(run => run.runId), ['run-other-0001']);
+    } finally {
+        await fs.rm(current, { recursive: true, force: true });
+        await fs.rm(other, { recursive: true, force: true });
     }
 });
 

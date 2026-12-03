@@ -518,7 +518,7 @@ export async function runProductionQueue(options: ProductionQueueOptions): Promi
 function revisionGraph(key: string, timeoutMs: number, host: ProductionAdapters): FlowStudioGraph {
     const action = (id: string, effect: 'read' | 'command' | 'network', next: string): FlowStudioNode => ({
         id, type: 'action', label: id, next, outputs: { [id]: id },
-        tools: [{ id: `host:${id}`, name: id, command: `host:${id}`, effect, retries: 0, timeoutMs,
+        tools: [{ id: `host:${id}`, name: id, command: `host:${id}`, effect, timeoutMs,
             args: effect === 'network' ? [host.reviewEndpoint!] : undefined,
             idempotencyKey: `${key}:${id}`, requiredPermissions: [`tool:${effect}`] }]
     });

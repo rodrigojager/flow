@@ -92,7 +92,11 @@ export class FlowStudioController {
         const port = options.port || await reservePort(host);
         const token = options.token || randomBytes(24).toString('base64url');
         const cliScript = createRequire(import.meta.url).resolve('flow-studio-cli/lib/index.js');
-        const args = [cliScript, 'serve', graph, '--host', host, '--port', String(port), '--workspace', workspace, '--token', token];
+        const args = [cliScript, 'serve', graph];
+        appendOption(args, '--host', host);
+        appendOption(args, '--port', port);
+        appendOption(args, '--workspace', workspace);
+        appendOption(args, '--token', token);
         appendOption(args, '--provider', options.provider);
         appendOption(args, '--model', options.model);
         appendOption(args, '--provider-host', options.providerHost);
@@ -119,11 +123,14 @@ export class FlowStudioController {
             // Native spawn errors can include spawnargs (and the token); expose only the error code.
             childFailure.abort(new Error(`Não foi possível iniciar o Flow Studio CLI${error.code ? ` (${error.code})` : ''}.`));
         });
-        let stderr = '';
-        child.stderr?.on('data', chunk => { stderr = `${stderr}${String(chunk)}`.slice(-16_384); });
+        // Both streams are drained: an unread pipe can stall the CLI once its buffer fills, and a failed start reports them.
+        let output = '';
+        const keepOutput = (chunk: Buffer | string) => { output = `${output}${String(chunk)}`.slice(-16_384); };
+        child.stdout?.on('data', keepOutput);
+        child.stderr?.on('data', keepOutput);
         const baseUrl = `http://${host}:${port}`;
         try {
-            await waitForHealth(baseUrl, token, child, () => stderr, childFailure.signal, options.signal);
+            await waitForHealth(baseUrl, token, child, () => output, childFailure.signal, options.signal);
             if (!child.pid) throw new Error('Não foi possível iniciar o Flow Studio CLI.');
         } catch (error) {
             await stopChild(child);
@@ -339,8 +346,9 @@ function resolveRuntime(runtimePath: string | undefined = process.env.FLOW_STUDI
         : 'No valid JavaScript runtime found. Install Node on PATH or set the host runtimePath / FLOW_STUDIO_RUNTIME_PATH to an absolute Node/Bun executable path.');
 }
 
+/** `--key=value` in one argument: the CLI would read a separate value that starts with `-` (a random token can) as a flag. */
 function appendOption(args: string[], key: string, value: string | number | undefined): void {
-    if (value !== undefined && String(value).trim()) args.push(key, String(value));
+    if (value !== undefined && String(value).trim()) args.push(`${key}=${String(value)}`);
 }
 
 async function reservePort(host: string): Promise<number> {
@@ -355,13 +363,13 @@ async function reservePort(host: string): Promise<number> {
     });
 }
 
-async function waitForHealth(baseUrl: string, token: string, child: ChildProcess, readStderr: () => string, childFailure: AbortSignal, signal?: AbortSignal): Promise<void> {
+async function waitForHealth(baseUrl: string, token: string, child: ChildProcess, readOutput: () => string, childFailure: AbortSignal, signal?: AbortSignal): Promise<void> {
     const deadline = Date.now() + STARTUP_TIMEOUT_MS;
     const startupSignal = signal ? AbortSignal.any([signal, childFailure]) : childFailure;
     while (true) {
         if (signal?.aborted) throw new Error('Inicialização do Flow Studio cancelada.');
         childFailure.throwIfAborted();
-        if (child.exitCode !== null) throw new Error(`Flow Studio encerrou durante a inicialização. ${readStderr()}`.trim());
+        if (child.exitCode !== null) throw new Error(`Flow Studio encerrou durante a inicialização. ${readOutput()}`.trim());
         const remaining = deadline - Date.now();
         if (remaining <= 0) break;
         const requestSignal = AbortSignal.any([startupSignal, AbortSignal.timeout(remaining)]);
@@ -372,7 +380,7 @@ async function waitForHealth(baseUrl: string, token: string, child: ChildProcess
         } catch { /* servidor ainda inicializando */ }
         if (!startupSignal.aborted) await new Promise(resolve => setTimeout(resolve, Math.max(0, Math.min(100, deadline - Date.now()))));
     }
-    throw new Error(`Flow Studio não respondeu em ${baseUrl}. ${readStderr()}`.trim());
+    throw new Error(`Flow Studio não respondeu em ${baseUrl}. ${readOutput()}`.trim());
 }
 
 async function stopChild(child: ChildProcess): Promise<void> {

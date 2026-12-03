@@ -1,0 +1,37 @@
+{
+    "languageNames": {
+        "en": "inglês",
+        "pt-BR": "português do Brasil"
+    },
+    "errors": {
+        "language": "Digite o idioma para o qual traduzir.",
+        "categories": "Digite de {min} a {max} categorias diferentes; há {count}.",
+        "unknown": "Não existe o preset de IA “{presetId}”."
+    },
+    "summarize": {
+        "label": "Resumir",
+        "prompt": "Resuma o texto abaixo. {length, select, short {Escreva um resumo curto, de duas ou três frases.} medium {Escreva um resumo de um ou dois parágrafos.} other {Escreva um resumo detalhado que mantenha todos os pontos principais.}} Responda apenas com o resumo, no idioma do texto."
+    },
+    "translate": {
+        "label": "Traduzir",
+        "prompt": "Traduza o texto abaixo para {language}. Mantenha o sentido, o tom e a formatação. Responda apenas com a tradução."
+    },
+    "classify": {
+        "label": "Classificar",
+        "router": "Rotear por categoria",
+        "other": "Outra",
+        "prompt": "Classifique o texto abaixo em exatamente uma destas categorias: {categories}. Responda apenas com o nome da categoria, exatamente como está na lista, sem mais nada."
+    },
+    "writeAndRunCode": {
+        "label": "Escrever e executar código",
+        "prompt": "Escreva o código de que a tarefa abaixo precisa, execute-o e verifique que funciona. Responda com o que você fez e o resultado da execução."
+    },
+    "browseWeb": {
+        "label": "Navegar na web",
+        "prompt": "Use o navegador para pesquisar o pedido abaixo: abra as páginas relevantes e leia-as. Responda com o que encontrou e o endereço de cada fonte."
+    },
+    "processMedia": {
+        "label": "Processar mídia",
+        "prompt": "Processe os arquivos de mídia que o pedido abaixo indica (transcrever, cortar ou converter, como ele pede) com as ferramentas de mídia disponíveis. Responda com o caminho de cada arquivo que você gravou."
+    }
+}

@@ -16,6 +16,7 @@
             "trigger": "Gatilhos",
             "flow": "Fluxo",
             "ai": "IA",
+            "aiTasks": "Tarefas de IA",
             "data": "Web e dados",
             "interaction": "Interação",
             "logic": "Lógica",
@@ -137,6 +138,30 @@
             "mcp": {
                 "label": "Ferramenta MCP",
                 "description": "Usa qualquer conector MCP instalado."
+            },
+            "summarize": {
+                "label": "Resumir",
+                "description": "Um agente que resume a entrada em “summary”, no tamanho que você escolher."
+            },
+            "translate": {
+                "label": "Traduzir",
+                "description": "Um agente que traduz a entrada para o idioma que você escolher, em “translation”."
+            },
+            "classify": {
+                "label": "Classificar",
+                "description": "Um agente que escolhe uma das suas categorias, e um roteador com um ramo por categoria."
+            },
+            "writeAndRunCode": {
+                "label": "Escrever e executar código",
+                "description": "Um agente no Codex ou no OpenCode que escreve e executa código, em “result”."
+            },
+            "browseWeb": {
+                "label": "Navegar na web",
+                "description": "Um agente num runner com navegador que pesquisa na web, em “findings”."
+            },
+            "processMedia": {
+                "label": "Processar mídia",
+                "description": "Um agente num runner com ferramentas de mídia (transcrever, cortar, converter), em “files”."
             }
         }
     },
@@ -194,17 +219,15 @@
         "rag": "Contexto e RAG",
         "response": "Resposta",
         "reviewer": "Revisor",
-        "tools": "Ferramentas"
+        "tools": "Ferramentas",
+        "onError": "Em caso de erro"
     },
     "fields": {
         "label": "Nome",
         "description": "Descrição",
         "outputs": "Saída do bloco → caminho no estado",
         "next": "Próximo bloco",
-        "retries": "Tentativas",
-        "retryDelayMs": "Intervalo entre tentativas (ms)",
         "timeoutMs": "Tempo limite (ms)",
-        "continueOnError": "Continuar o fluxo se este bloco falhar",
         "permissions_allow": "Permissões concedidas",
         "permissions_requireApproval": "Exigir aprovação para",
         "permissions_fileRoots": "Pastas permitidas",
@@ -243,8 +266,6 @@
         "command_effect": "Efeito",
         "command_idempotencyKey": "Chave de idempotência",
         "command_timeoutMs": "Tempo limite (ms)",
-        "command_retries": "Tentativas",
-        "command_retryDelayMs": "Intervalo entre tentativas (ms)",
         "command_requiredPermissions": "Permissões exigidas",
         "context_query": "Consulta",
         "context_scopes": "Escopos de memória",
@@ -296,7 +317,6 @@
         "fork_branches": "Ramos",
         "fork_join": "Bloco de junção",
         "fork_maxConcurrency": "Concorrência máxima",
-        "fork_continueOnError": "Continuar quando um ramo falhar",
         "join_strategy": "Estratégia",
         "join_quorum": "Quórum",
         "join_cancelRemaining": "Cancelar os ramos restantes",
@@ -422,7 +442,13 @@
         "trigger_overlap": "Se a execução anterior ainda estiver rodando",
         "trigger_catchUp": "Execuções perdidas",
         "trigger_mode": "Modo",
-        "trigger_inputPreset": "Entrada salva"
+        "trigger_inputPreset": "Entrada salva",
+        "onError_retry_times": "Tentativas extras",
+        "onError_retry_delayMs": "Espera antes de tentar de novo (ms)",
+        "onError_retry_backoff": "A espera cresce",
+        "onError_then": "Depois",
+        "onError_goto": "Ir para o bloco",
+        "onError_output": "Saída padrão (JSON mesclado ao estado)"
     },
     "actions": {
         "duplicate": "Duplicar",
@@ -453,7 +479,9 @@
         "back": "De volta"
     },
     "trigger": {
-        "note": "O flow daemon inicia este fluxo conforme a agenda. A tela Agendamentos mostra as próximas execuções e o histórico."
+        "note": "O flow daemon inicia este fluxo conforme a agenda. A tela Gatilhos mostra as próximas execuções e o histórico.",
+        "eventNote": "O flow daemon inicia este fluxo a cada evento deste gatilho {kind}. Edite os campos próprios dele, teste-o e veja o histórico na tela Gatilhos.",
+        "openTab": "Abrir este gatilho {kind} em Gatilhos"
     },
     "flow": {
         "aria": "Fluxo",
@@ -565,5 +593,47 @@
         "warnings": "Avisos",
         "json": "Ver JSON",
         "dismiss": "Ocultar"
+    },
+    "onError": {
+        "help": {
+            "stop": "Se este bloco ainda falhar, a execução para e falha.",
+            "continue": "Se este bloco ainda falhar, a saída padrão é mesclada ao estado e o fluxo segue suas ligações.",
+            "goto": "Se este bloco ainda falhar, o fluxo vai para o bloco escolhido com \"error\" (mensagem, bloco, tentativas) no estado."
+        }
+    },
+    "onFailure": {
+        "title": "Em caso de falha",
+        "help": "O que acontece depois que uma execução deste fluxo falha.",
+        "notify": "Notificar",
+        "channels": {
+            "windows": "Windows",
+            "telegram": "Telegram",
+            "email": "E-mail"
+        },
+        "emailTo": "Destinatários do e-mail",
+        "startFlow": "Iniciar o fluxo",
+        "noFlow": "Nenhum fluxo"
+    },
+    "presets": {
+        "title": "Adicionar “{name}”",
+        "cancel": "Cancelar",
+        "insert": "Inserir",
+        "length": "Tamanho do resumo",
+        "lengths": {
+            "short": "Curto",
+            "medium": "Médio",
+            "long": "Longo"
+        },
+        "language": "Idioma de destino",
+        "categories": "Categorias",
+        "categoriesHint": "Uma por linha ou separadas por vírgulas, de 2 a {max}. Respostas fora delas vão para “Outra”."
+    },
+    "needs": {
+        "title": "Este passo precisa de um runner com:",
+        "items": {
+            "code": "Código: escreve e executa programas (Codex ou OpenCode).",
+            "browser": "Navegador: abre e lê páginas da web (Codex ou OpenCode).",
+            "media": "Ferramentas de mídia: transcrever, cortar e converter áudio e vídeo (Codex ou OpenCode)."
+        }
     }
 }

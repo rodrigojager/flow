@@ -218,6 +218,27 @@ test.describe('Runs screen with seeded runs', () => {
         rmSync(join(runsFolder(server), `${seed.id}.json`), { force: true });
     });
 
+    test('a run started by a trigger shows its kind, name and event, and every origin is a filter', async ({ page }) => {
+        const seed: Seed = { id: 'run-webhook-0001', flow: 'news', status: 'completed', ago: 30_000, trigger: { kind: 'webhook', triggerId: 'push-hook', summary: 'POST /hooks/ws/news/push-hook', test: true } };
+        writeRun(server, seed);
+        try {
+            await openRuns(page, server);
+            const options = await page.getByTestId('runs-origin').locator('option').evaluateAll(items => items.map(item => (item as HTMLOptionElement).value));
+            expect(options).toEqual(['', 'manual', 'api', 'failure', 'schedule', 'webhook', 'folder', 'run', 'email', 'git', 'logon', 'telegram']);
+
+            await page.getByTestId('runs-origin').selectOption('webhook');
+            await expect(page).toHaveURL(/origin=webhook/);
+            await expect(rows(page)).toHaveCount(1);
+            const origin = page.getByTestId('run-row-run-webhook-0001').locator('[data-origin="webhook"]');
+            await expect(origin).toContainText('Webhook push-hook');
+            await expect(origin).toContainText('Test');
+            await expect(origin.getByTestId('run-origin-event')).toHaveText('POST /hooks/ws/news/push-hook');
+            await expect(page.getByTestId('run-row-run-waiting-0001')).toHaveCount(0);
+        } finally {
+            rmSync(join(runsFolder(server), `${seed.id}.json`), { force: true });
+        }
+    });
+
     test('AC-W1-3: the parts in the mock order, in English and in Portuguese', async ({ page }) => {
         const order = async () => page.getByTestId('screen-runs').evaluate(screen => {
             const ids = ['runs-summary', 'runs-filters', 'runs-search', 'runs-flow', 'runs-origin', 'runs-period', 'runs-status-chips', 'runs-table', 'runs-shown'];

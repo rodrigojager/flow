@@ -1,4 +1,4 @@
-import type { FlowStudioProviderAdapter, FlowStudioRunnerOutput } from 'flow-studio-shared';
+import { isRecord, type FlowStudioProviderAdapter, type FlowStudioRunnerOutput } from 'flow-studio-shared';
 import { FlowStandaloneProviderService, type FlowStandaloneCredential, type FlowStandaloneProtocol } from './standalone-provider';
 
 const DEFAULT_ENDPOINTS: Record<string, string> = {
@@ -248,8 +248,4 @@ function stringValue(value: unknown): string | undefined {
 
 function numberValue(value: unknown): number | undefined {
     return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, promises as fs, statSync } from 'node:fs';
 import path from 'node:path';
-import { FLOW_TEMPLATE_FORMAT, hasFlowFormat, t, validateFlowStudioGraph, type FlowStudioGraph } from 'flow-studio-shared';
+import { isRecord, FLOW_TEMPLATE_FORMAT, hasFlowFormat, t, validateFlowStudioGraph, type FlowStudioGraph } from 'flow-studio-shared';
 import { defaultFlowConfigRoot } from '../../standalone-provider';
 import { listPresets, type FlowInputPreset } from '../input/presets';
 import { readMcpConfig, type FlowMcpServerConfig } from '../mcp/mcp-service';
@@ -74,7 +74,6 @@ export function templateError(reason: string, params: Record<string, string | nu
     return new FlowTemplateError(`template.${reason}`, t(`templates.error.${reason}`, params), status);
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const text = (value: unknown): string => typeof value === 'string' ? value.trim() : '';
 const sha256 = (data: Uint8Array): string => createHash('sha256').update(data).digest('hex');
 const jsonBytes = (value: unknown): Uint8Array => Buffer.from(`${JSON.stringify(value, null, 2)}\n`, 'utf8');

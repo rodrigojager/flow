@@ -18,11 +18,11 @@ export interface TemplatePreviewProps {
 
 function InspectionList({ title, items, testId }: { title: string; items: string[]; testId: string }) {
     return (
-        <div className="tp-inspect__group" data-testid={testId}>
-            <h4 className="tp-inspect__title">{title}</h4>
+        <div className="fs-tpl-inspect__group" data-testid={testId}>
+            <h4 className="fs-tpl-inspect__title">{title}</h4>
             {items.length ? (
-                <ul className="tp-inspect__list">{items.map(item => <li key={item} className="mono">{item}</li>)}</ul>
-            ) : <p className="tp-inspect__none">{t('templates.inspection.none')}</p>}
+                <ul className="fs-tpl-inspect__list">{items.map(item => <li key={item} className="mono">{item}</li>)}</ul>
+            ) : <p className="fs-tpl-inspect__none">{t('templates.inspection.none')}</p>}
         </div>
     );
 }
@@ -30,7 +30,7 @@ function InspectionList({ title, items, testId }: { title: string; items: string
 /** Every command, host, connector, secret, file and schedule the template brings. */
 function Inspection({ inspection }: { inspection: TemplateInspection }) {
     return (
-        <div className="tp-inspect" data-testid="template-inspection">
+        <div className="fs-tpl-inspect" data-testid="template-inspection">
             <InspectionList title={t('templates.inspection.commands')} items={inspection.commands} testId="inspection-commands" />
             <InspectionList title={t('templates.inspection.hosts')} items={inspection.hosts} testId="inspection-hosts" />
             <InspectionList title={t('templates.inspection.connectors')} items={inspection.connectors.map(item => `${item.id}: ${item.command}`)} testId="inspection-connectors" />
@@ -72,46 +72,46 @@ export function TemplatePreview({ template, busy, onClose, onUse }: TemplatePrev
 
     const firstUse = template ? !template.inspected : false;
     const inspectionBlock = error ? <p className="fs-field__error" role="alert">{t('templates.inspection.failed', { error })}</p>
-        : inspection ? <Inspection inspection={inspection} /> : <p role="status" className="tp-hint">{t('templates.loading')}</p>;
+        : inspection ? <Inspection inspection={inspection} /> : <p role="status" className="fs-hint">{t('templates.loading')}</p>;
 
     return (
         <Dialog.Root open={Boolean(template)} onOpenChange={open => { if (!open) onClose(); }}>
             <Dialog.Portal>
-                <Dialog.Overlay className="tp-overlay" />
-                <Dialog.Content className="tp-drawer" data-testid="template-preview" aria-describedby={undefined}>
+                <Dialog.Overlay className="fs-tpl-overlay" />
+                <Dialog.Content className="fs-tpl-drawer" data-testid="template-preview" aria-describedby={undefined}>
                     {template ? (
                         <>
-                            <div className="tp-drawer__head">
-                                <span className="tp-card__icon"><Icon name={templateIcon(template)} size={16} /></span>
-                                <div className="tp-card__titles">
-                                    <Dialog.Title className="tp-drawer__title">{template.name}</Dialog.Title>
-                                    <div className="tp-card__by">{originLine(template)}</div>
+                            <div className="fs-tpl-drawer__head">
+                                <span className="fs-tpl-card__icon"><Icon name={templateIcon(template)} size={16} /></span>
+                                <div className="fs-tpl-card__titles">
+                                    <Dialog.Title className="fs-tpl-drawer__title">{template.name}</Dialog.Title>
+                                    <div className="fs-tpl-card__by">{originLine(template)}</div>
                                 </div>
                                 <Dialog.Close asChild>
                                     <Button variant="ghost" icon="x" iconOnly aria-label={t('templates.preview.close')} />
                                 </Dialog.Close>
                             </div>
-                            <div className="tp-drawer__body">
+                            <div className="fs-tpl-drawer__body">
                                 {firstUse ? (
-                                    <section className="tp-first" data-testid="template-first-use" aria-labelledby="tp-first-title">
-                                        <h3 id="tp-first-title" className="tp-first__title"><Icon name="shield" size={14} />{t('templates.preview.firstUseTitle')}</h3>
-                                        <p className="tp-first__text">{t('templates.preview.firstUseText')}</p>
+                                    <section className="fs-tpl-first" data-testid="template-first-use" aria-labelledby="fs-tpl-first-title">
+                                        <h3 id="fs-tpl-first-title" className="fs-tpl-first__title"><Icon name="shield" size={14} />{t('templates.preview.firstUseTitle')}</h3>
+                                        <p className="fs-tpl-first__text">{t('templates.preview.firstUseText')}</p>
                                         {inspectionBlock}
                                     </section>
                                 ) : null}
-                                {template.description ? <p className="tp-card__desc">{template.description}</p> : null}
-                                <section className="tp-drawer__section">
+                                {template.description ? <p className="fs-tpl-card__desc">{template.description}</p> : null}
+                                <section className="fs-tpl-drawer__section">
                                     <span className="fs-label">{t('templates.preview.graph')}</span>
-                                    <div className="tp-schema tp-schema--large"><GraphPreview graph={template.graph} large /></div>
+                                    <div className="fs-tpl-schema fs-tpl-schema--large"><GraphPreview graph={template.graph} large /></div>
                                 </section>
-                                <section className="tp-drawer__section">
+                                <section className="fs-tpl-drawer__section">
                                     <span className="fs-label">{t('templates.preview.asks')}</span>
                                     {template.needs.inputs.length || template.needs.secrets.length ? (
-                                        <ul className="tp-ask" data-testid="template-asks">
+                                        <ul className="fs-tpl-ask" data-testid="template-asks">
                                             {template.needs.inputs.map(input => (
                                                 <li key={`input-${input.name}`}>
                                                     <Icon name="upload" size={14} />
-                                                    <div className="tp-ask__name">{input.name}</div>
+                                                    <div className="fs-tpl-ask__name">{input.name}</div>
                                                     <Pill>{input.required ? t('templates.preview.required') : t('templates.preview.optional')}</Pill>
                                                 </li>
                                             ))}
@@ -120,8 +120,8 @@ export function TemplatePreview({ template, busy, onClose, onUse }: TemplatePrev
                                                 return (
                                                     <li key={`secret-${name}`}>
                                                         <Icon name="key" size={14} />
-                                                        <div className="tp-ask__name mono">{name}</div>
-                                                        <span className="tp-ask__pills">
+                                                        <div className="fs-tpl-ask__name mono">{name}</div>
+                                                        <span className="fs-tpl-ask__pills">
                                                             <Pill>{t('templates.preview.required')}</Pill>
                                                             <Pill tone={present ? 'green' : 'amber'}>{present ? t('templates.preview.inVault') : t('templates.preview.missing')}</Pill>
                                                         </span>
@@ -129,20 +129,20 @@ export function TemplatePreview({ template, busy, onClose, onUse }: TemplatePrev
                                                 );
                                             })}
                                         </ul>
-                                    ) : <p className="tp-hint">{t('templates.preview.asksNothing')}</p>}
+                                    ) : <p className="fs-hint">{t('templates.preview.asksNothing')}</p>}
                                 </section>
-                                <section className="tp-drawer__section">
+                                <section className="fs-tpl-drawer__section">
                                     <span className="fs-label">{t('templates.preview.needs')}</span>
                                     <NeedBadges needs={template.needs} />
                                 </section>
                                 {!firstUse ? (
-                                    <section className="tp-drawer__section">
+                                    <section className="fs-tpl-drawer__section">
                                         <span className="fs-label">{t('templates.preview.inspection')}</span>
                                         {inspectionBlock}
                                     </section>
                                 ) : null}
                             </div>
-                            <div className="tp-drawer__foot">
+                            <div className="fs-tpl-drawer__foot">
                                 <Dialog.Close asChild><Button>{t('templates.preview.close')}</Button></Dialog.Close>
                                 {firstUse ? (
                                     <Button variant="primary" icon="check" disabled={busy || !inspection} data-testid="template-confirm-use" onClick={() => onUse(template, true)}>{t('templates.preview.confirmUse')}</Button>

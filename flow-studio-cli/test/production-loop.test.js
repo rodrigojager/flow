@@ -137,7 +137,7 @@ test('real graph: REVISE then ACCEPT, next ID only after atomic approval; ledger
     assert.equal(record.effects.find(e => e.nodeId === 'produce').output.produce.trustedReceipt, 'synthetic-receipt');
     assert.deepEqual(record.effects.find(e => e.nodeId === 'freeze').output.freeze, state.history[0].outputs.freeze);
     assert.equal(record.effects.find(e => e.nodeId === 'artistic').output.artistic.rawReport, state.history[0].outputs.artistic.rawReport);
-    assert.ok(record.graph.nodes.flatMap(n => n.tools || []).every(tool => tool.command.startsWith('host:') && tool.retries === 0));
+    assert.ok(record.graph.nodes.flatMap(n => n.tools || []).every(tool => tool.command.startsWith('host:') && !('retries' in tool)));
     const count = f.calls.length;
     await runProductionQueue(f.options);
     assert.equal(f.calls.length, count, 'completed queue does not rerun');

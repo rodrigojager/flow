@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type * as McpStdio from '@modelcontextprotocol/sdk/client/stdio.js';
-import { t, type FlowStudioMcpService } from 'flow-studio-shared';
+import { isRecord, t, type FlowStudioMcpService } from 'flow-studio-shared';
 import type { FlowFeatureSecrets } from '../types';
 
 /** An env value is literal text or a reference to a Flow secret, resolved when the server starts. */
@@ -31,10 +31,6 @@ const CLIENT_INFO = { name: 'flow', version: '1' };
 
 export function mcpConfigPath(workspaceRoot: string): string {
     return path.join(workspaceRoot, MCP_CONFIG_FILE);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 /** Reads the workspace servers; a missing file is an empty list, a malformed one fails with its path. */

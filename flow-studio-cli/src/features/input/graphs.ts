@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { flowStudioInputKind, nextRuns, type FlowStudioGraph, type FlowStudioInputKind, type FlowStudioTrigger } from 'flow-studio-shared';
+import { flowStudioInputKind, nextRuns, type FlowStudioGraph, type FlowStudioInputKind, type FlowStudioScheduleTrigger, type FlowStudioTrigger } from 'flow-studio-shared';
 import type { FlowStudioRunRecord } from '../../run-store';
 
 /** One graph of the workspace, as the Flows home lists it. */
@@ -52,10 +52,10 @@ async function readGraph(file: string): Promise<FlowStudioGraph | undefined> {
     }
 }
 
-/** The earliest next run of the enabled triggers, or null. */
+/** The earliest next run of the enabled schedules, or null. */
 export function nextTriggerRun(triggers: FlowStudioTrigger[], from = new Date()): string | null {
     const next = triggers
-        .filter(trigger => trigger.enabled !== false)
+        .filter((trigger): trigger is FlowStudioScheduleTrigger => trigger.enabled !== false && trigger.kind === 'schedule')
         .flatMap(trigger => nextRuns(trigger, from, 1))
         .sort((left, right) => left.getTime() - right.getTime())[0];
     return next ? next.toISOString() : null;

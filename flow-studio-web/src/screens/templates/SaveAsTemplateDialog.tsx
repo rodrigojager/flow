@@ -45,14 +45,14 @@ function Checklist({ legend, items, chosen, onChange, testId, render }: {
     render?(item: string): string;
 }) {
     return (
-        <fieldset className="tp-check" data-testid={testId}>
+        <fieldset className="fs-tpl-check" data-testid={testId}>
             <legend className="fs-field__label">{legend}</legend>
             {items.length ? items.map(item => (
-                <label key={item} className="tp-check__row">
+                <label key={item} className="fs-tpl-check__row">
                     <input type="checkbox" checked={chosen.includes(item)} onChange={event => onChange(event.target.checked ? [...chosen, item] : chosen.filter(other => other !== item))} />
                     <span className="mono">{render ? render(item) : item}</span>
                 </label>
-            )) : <p className="tp-hint">{t('templates.save.noneAvailable')}</p>}
+            )) : <p className="fs-hint">{t('templates.save.noneAvailable')}</p>}
         </fieldset>
     );
 }
@@ -132,10 +132,10 @@ export function SaveAsTemplateDialog({ open, onOpenChange, graph, path }: SaveAs
     return (
         <Modal open={open} onOpenChange={onOpenChange} title={t('templates.save.title')} description={t('templates.save.lead')} testId="save-template-dialog" wide footer={footer}>
             {saved ? (
-                <p className="tp-saved" role="status" data-testid="save-template-done"><Icon name="check" size={14} />{t('templates.save.done', { name: saved.name })}</p>
+                <p className="fs-tpl-saved" role="status" data-testid="save-template-done"><Icon name="check" size={14} />{t('templates.save.done', { name: saved.name })}</p>
             ) : (
-                <div className="tp-save">
-                    <div className="tp-save__col">
+                <div className="fs-tpl-save">
+                    <div className="fs-tpl-save__col">
                         <Field label={t('templates.save.name')}>
                             <input className="fs-input" data-testid="save-template-name" value={form.name} maxLength={80} onChange={event => change({ name: event.target.value })} />
                         </Field>
@@ -146,17 +146,17 @@ export function SaveAsTemplateDialog({ open, onOpenChange, graph, path }: SaveAs
                             <input className="fs-input" data-testid="save-template-tags" value={form.tags} onChange={event => change({ tags: event.target.value })} />
                         </Field>
                         <div className="fs-field">
-                            <span className="fs-field__label" id="tp-save-icon">{t('templates.save.icon')}</span>
-                            <div className="tp-icons" role="group" aria-labelledby="tp-save-icon" data-testid="save-template-icons">
+                            <span className="fs-field__label" id="fs-tpl-save-icon">{t('templates.save.icon')}</span>
+                            <div className="fs-tpl-icons" role="group" aria-labelledby="fs-tpl-save-icon" data-testid="save-template-icons">
                                 {LIBRARY_ICONS.map(name => (
-                                    <button key={name} type="button" className="tp-icons__option" aria-pressed={form.icon === name} aria-label={name} title={name} onClick={() => change({ icon: name })}>
+                                    <button key={name} type="button" className="fs-tpl-icons__option" aria-pressed={form.icon === name} aria-label={name} title={name} onClick={() => change({ icon: name })}>
                                         <Icon name={name} size={16} />
                                     </button>
                                 ))}
                             </div>
                         </div>
                     </div>
-                    <div className="tp-save__col">
+                    <div className="fs-tpl-save__col">
                         {candidates ? (
                             <>
                                 <Checklist
@@ -170,7 +170,7 @@ export function SaveAsTemplateDialog({ open, onOpenChange, graph, path }: SaveAs
                                 <Checklist legend={t('templates.save.presets')} items={candidates.presets} chosen={form.presets} onChange={presets => change({ presets })} testId="save-template-presets" />
                                 <Checklist legend={t('templates.save.connectors')} items={candidates.connectors} chosen={form.connectors} onChange={connectors => change({ connectors })} testId="save-template-connectors" />
                             </>
-                        ) : !error ? <p role="status" className="tp-hint">{t('templates.loading')}</p> : null}
+                        ) : !error ? <p role="status" className="fs-hint">{t('templates.loading')}</p> : null}
                     </div>
                 </div>
             )}

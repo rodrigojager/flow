@@ -7,7 +7,7 @@ const SCREENS = [
     { id: 'runs', path: '/runs', en: 'Runs', pt: 'Execuções', nav: true },
     { id: 'run', path: '/runs/sample-run', en: 'Run sample-run', pt: 'Execução sample-run', nav: false },
     { id: 'inbox', path: '/inbox', en: 'Needs you', pt: 'Precisa de você', nav: true },
-    { id: 'triggers', path: '/schedules', en: 'Schedules', pt: 'Agendamentos', nav: true },
+    { id: 'triggers', path: '/schedules', en: 'Triggers', pt: 'Gatilhos', nav: true },
     { id: 'templates', path: '/templates', en: 'Templates', pt: 'Templates', nav: true },
     { id: 'connectors', path: '/connectors', en: 'Connectors', pt: 'Conectores', nav: true },
     { id: 'models', path: '/models', en: 'Models and runners', pt: 'Modelos e executores', nav: true },

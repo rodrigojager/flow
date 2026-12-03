@@ -30,13 +30,14 @@ import {
     type GraphSelection,
     type XY
 } from '../../graph';
-import { createNode, createTrigger, fold, itemLabel, paletteItem, PALETTE_ITEMS, QUICK_ITEMS } from './blocks';
+import { createNode, createTrigger, fold, isPresetItem, itemLabel, paletteItem, PALETTE_ITEMS, QUICK_ITEMS } from './blocks';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import type { FieldEnvironment } from './FieldControls';
 import { addNode, addTrigger, connect, duplicateNode, moveNodes, removeSelection, setStart, updateNode } from './graphOps';
 import { EdgeInspector, GraphInspector, NodeInspector, TriggerInspector, type NodeActions } from './Inspector';
 import { Modal } from './Modal';
 import { Palette } from './Palette';
+import { aiPreset, createPreset, MAX_CATEGORIES, presetDefaults, presetOptionsError, SUMMARY_LENGTHS } from './aiPresets';
 import { SpecDialog } from './SpecDialog';
 import { useEditor } from './store';
 import { ValidationDrawer } from './ValidationDrawer';
@@ -44,6 +45,48 @@ import './editor.css';
 
 type Status = { tone: 'neutral' | 'green' | 'amber' | 'rose'; text: string };
 type Menu = { x: number; y: number; target: CanvasMenuTarget; view: 'main' | 'more' };
+type PresetAsk = { presetId: string; at?: XY; options: Record<string, string> };
+
+/** The small modal of a preset with options: Summarize (length), Translate (target language), Classify (categories). */
+function PresetOptionsDialog({ ask, onChange, onCancel, onInsert }: { ask: PresetAsk | undefined; onChange(options: Record<string, string>): void; onCancel(): void; onInsert(): void }) {
+    const presetId = ask?.presetId ?? '';
+    const options = ask?.options ?? {};
+    const problem = ask ? presetOptionsError(presetId, options) : undefined;
+    const footer = (
+        <>
+            <Button onClick={onCancel}>{t('editor.presets.cancel')}</Button>
+            <Button variant="primary" icon="plus" data-testid="preset-insert" disabled={Boolean(problem)} onClick={onInsert}>{t('editor.presets.insert')}</Button>
+        </>
+    );
+    return (
+        <Modal open={Boolean(ask)} onOpenChange={open => { if (!open) onCancel(); }} title={ask ? t('editor.presets.title', { name: t(`editor.palette.items.${presetId}.label`) }) : ''} testId="preset-dialog" footer={footer}>
+            <form className="fs-fields" onSubmit={event => { event.preventDefault(); if (!problem) onInsert(); }}>
+                {presetId === 'summarize' ? (
+                    <label className="fs-field">
+                        <span className="fs-field__label">{t('editor.presets.length')}</span>
+                        <select className="fs-input" data-testid="preset-length" value={options.length} onChange={event => onChange({ ...options, length: event.target.value })}>
+                            {SUMMARY_LENGTHS.map(length => <option key={length} value={length}>{t(`editor.presets.lengths.${length}`)}</option>)}
+                        </select>
+                    </label>
+                ) : null}
+                {presetId === 'translate' ? (
+                    <label className="fs-field">
+                        <span className="fs-field__label">{t('editor.presets.language')}</span>
+                        <input className="fs-input" data-testid="preset-language" value={options.language ?? ''} onChange={event => onChange({ ...options, language: event.target.value })} />
+                    </label>
+                ) : null}
+                {presetId === 'classify' ? (
+                    <label className="fs-field">
+                        <span className="fs-field__label">{t('editor.presets.categories')}</span>
+                        <textarea className="fs-input" data-testid="preset-categories" rows={5} value={options.categories ?? ''} onChange={event => onChange({ ...options, categories: event.target.value })} />
+                        <span className="fs-note">{t('editor.presets.categoriesHint', { max: MAX_CATEGORIES })}</span>
+                    </label>
+                ) : null}
+                {problem && (presetId !== 'classify' || options.categories?.trim()) ? <p className="fs-field__error" role="alert" data-testid="preset-error">{problem}</p> : null}
+            </form>
+        </Modal>
+    );
+}
 
 const isTyping = (target: EventTarget | null) => {
     const element = target as HTMLElement | null;
@@ -77,6 +120,7 @@ export default function EditorScreen({ query }: ScreenProps) {
     const [menu, setMenu] = useState<Menu>();
     const [drawer, setDrawer] = useState(false);
     const [specOpen, setSpecOpen] = useState(false);
+    const [presetAsk, setPresetAsk] = useState<PresetAsk>();
     const [explain, setExplain] = useState<{ open: boolean; text?: string; error?: string }>({ open: false });
     const [panel, setPanel] = useState<'palette' | 'inspector' | undefined>();
     const [search, setSearch] = useState('');
@@ -193,22 +237,43 @@ export default function EditorScreen({ query }: ScreenProps) {
         }
     }, [say, setValidation]);
 
+    /** Where a new block goes: the drop point, else the middle of the visible area. */
+    const placeAt = useCallback((at?: XY): XY => {
+        if (at) return at;
+        const middle = controls.current?.viewCenter() ?? { x: 160, y: 120 };
+        return { x: middle.x - NODE_WIDTH / 2, y: middle.y - NODE_HEIGHT / 2 };
+    }, []);
+
+    /** Inserts the nodes and edges of a preset in one commit and selects its first node. */
+    const insertPreset = useCallback((presetId: string, options: Record<string, string>, at?: XY) => {
+        const current = useEditor.getState().graph;
+        if (!current) return;
+        const { nodes, edges } = createPreset(current, presetId, findFreePosition(current.nodes, placeAt(at)), options);
+        commit(graph => ({ ...nodes.reduce(addNode, graph), edges: [...graph.edges, ...edges] }), { select: { ...EMPTY_SELECTION, nodes: [nodes[0].id] } });
+        setPanel(panel => (panel === 'palette' ? 'inspector' : panel));
+        say('neutral', t('editor.status.added', { name: nodes[0].label }));
+    }, [commit, placeAt, say]);
+
     const addItem = useCallback((itemId: string, at?: XY) => {
         const current = useEditor.getState().graph;
         const entry = paletteItem(itemId);
         if (!current || !entry) return;
+        if (isPresetItem(entry)) {
+            if (aiPreset(itemId)?.options.length) setPresetAsk({ presetId: itemId, at, options: presetDefaults(itemId) });
+            else insertPreset(itemId, {}, at);
+            return;
+        }
         if (entry.type === 'trigger') {
             const trigger = createTrigger(current);
             commit(graph => addTrigger(graph, trigger), { select: { ...EMPTY_SELECTION, triggers: [trigger.id] } });
             say('neutral', t('editor.status.added', { name: itemLabel(entry) }));
             return;
         }
-        const center = at ?? (() => { const middle = controls.current?.viewCenter() ?? { x: 160, y: 120 }; return { x: middle.x - NODE_WIDTH / 2, y: middle.y - NODE_HEIGHT / 2 }; })();
-        const node = createNode(current, entry, findFreePosition(current.nodes, center));
+        const node = createNode(current, entry, findFreePosition(current.nodes, placeAt(at)));
         commit(graph => addNode(graph, node), { select: { ...EMPTY_SELECTION, nodes: [node.id] } });
         setPanel(panel => (panel === 'palette' ? 'inspector' : panel));
         say('neutral', t('editor.status.added', { name: node.label }));
-    }, [commit, say]);
+    }, [commit, insertPreset, placeAt, say]);
 
     const removeSelected = useCallback(() => {
         const state = useEditor.getState();
@@ -416,7 +481,7 @@ export default function EditorScreen({ query }: ScreenProps) {
             {conflicts ? (
                 <section className="fs-editor__conflicts" data-testid="template-conflicts" aria-labelledby="editor-conflicts-title">
                     <h2 id="editor-conflicts-title">{t('templates.editor.conflictsTitle')}</h2>
-                    <p className="tp-hint">{t('templates.editor.conflictsLead')}</p>
+                    <p className="fs-hint">{t('templates.editor.conflictsLead')}</p>
                     <ul>
                         {conflicts.files.map(fileName => (
                             <li key={fileName} data-testid={`conflict-${fileName}`}>
@@ -544,6 +609,12 @@ export default function EditorScreen({ query }: ScreenProps) {
                 />
             ) : null}
             {graph ? <SaveAsTemplateDialog open={saveAsTemplate} onOpenChange={setSaveAsTemplate} graph={graph} path={file} /> : null}
+            <PresetOptionsDialog
+                ask={presetAsk}
+                onChange={options => setPresetAsk(current => (current ? { ...current, options } : current))}
+                onCancel={() => setPresetAsk(undefined)}
+                onInsert={() => { if (presetAsk) insertPreset(presetAsk.presetId, presetAsk.options, presetAsk.at); setPresetAsk(undefined); }}
+            />
             <Modal open={explain.open} onOpenChange={open => setExplain(current => ({ ...current, open }))} title={t('editor.explain.title')} testId="explain-dialog">
                 {explain.error ? <p className="fs-field__error" role="alert">{explain.error}</p> : explain.text === undefined ? <p role="status">{t('editor.explain.loading')}</p> : <div className="fs-explain" data-testid="explain-text">{explain.text}</div>}
             </Modal>

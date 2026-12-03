@@ -100,7 +100,7 @@ function Canvas({ graph, runState, selection, onSelect, editing, issues, snapToG
             id: node.id,
             type: 'flow',
             position: dragging[node.id] ?? node.position ?? { x: 0, y: 0 },
-            data: { node, isStart: node.id === graph.start, status: runState?.nodes[node.id], issue: issues?.[node.id] },
+            data: { node, isStart: node.id === graph.start, status: runState?.nodes[node.id], issue: issues?.[node.id], handled: runState?.handled?.[node.id] },
             selected: selection.nodes.includes(node.id),
             draggable: Boolean(editing),
             connectable: Boolean(editing),
@@ -143,6 +143,10 @@ function Canvas({ graph, runState, selection, onSelect, editing, issues, snapToG
                 markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
                 ariaLabel: t('graph.edgeAria', { from: edge.from, to: edge.to })
             }));
+        for (const route of runState?.errorEdges ?? []) {
+            if (!nodeIds.has(route.from) || !nodeIds.has(route.to)) continue;
+            list.push({ id: `error:${route.from}->${route.to}`, source: route.from, target: route.to, selectable: false, focusable: false, deletable: false, className: 'fs-gedge--error', label: t('graph.errorEdge'), markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 } });
+        }
         if (nodeIds.has(graph.start)) {
             for (const trigger of graph.triggers ?? []) {
                 list.push({ id: `${TRIGGER_PREFIX}${trigger.id}`, source: `${TRIGGER_PREFIX}${trigger.id}`, target: graph.start, selectable: false, focusable: false, deletable: false, className: 'fs-gedge--trigger' });

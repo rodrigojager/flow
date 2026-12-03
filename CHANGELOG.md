@@ -2,6 +2,44 @@
 
 What each delivery changed and why, newest first. One entry per approved delivery, not per commit.
 
+## 2.1.0
+
+### Event triggers, webhooks through ngrok, error handling and AI tasks (2026-12-03)
+
+- **What changed:**
+  - The per-user daemon runs triggers of eight kinds besides schedules: webhook, folder, run of another flow, e-mail
+    (IMAP), new git commits, logon and Telegram command. Each has a Test button (`flow triggers test`) that starts a
+    run with a sample event; the event becomes `input.event`, and Runs shows the trigger kind as the origin. The
+    Triggers tab replaces the Schedules tab and edits every kind; `flow triggers list|add|enable|disable|remove|test|url`
+    does the same with `--json`.
+  - Webhooks listen on `127.0.0.1` only (port 4785, changeable with `flow daemon settings --webhook-port` or on the
+    Studio's background service card), check a token or an HMAC-SHA256 signature against a vault secret named by the
+    trigger, and answer 202/401/404/405/413/429/503. `flow tunnel` and the Receive from the internet card expose only
+    that listener through ngrok (the installed agent or the SDK with `NGROK_AUTHTOKEN` from the vault) and show each
+    webhook's public address. Packaged apps do not offer the tunnel.
+  - Error handling: one `onError` per node (retry with fixed or exponential backoff, then stop, continue with an
+    output, or go to a node with the error in the state) and one `onFailure` per flow (notify, e-mail, start another
+    flow). Cancellation, pauses and run limits are never handled; a node with a mutating effect retries only with an
+    idempotency key. A flow started by a failure starts no further flow.
+  - AI tasks in the editor palette: Summarize, Translate, Classify (with a router by category), Write and run code,
+    Browse the web and Process media; the last three declare `needs`, and validation warns when the runner is neither
+    Codex nor OpenCode.
+  - Only the daemon polls a Telegram bot it serves; other Flow processes leave that bot to it, and a poll loop that
+    dies (another program polling the same bot) starts again after 30 s.
+  - Cleanup: one `isRecord` per package, one CLI `print`, one waiting-item type, shared notice and badge styles.
+  - Review fixes: the Test samples' summaries follow the run's language; the webhook port is editable in the Studio;
+    a packaged app started at sign-in starts its daemon with `--logon`; a graph that still has a removed field is told
+    which field and what replaces it; the AI tasks module and strings are named `aiPresets`, apart from run-input
+    presets.
+- **Why:** flows could only start on a schedule or by hand; failures had no recovery beyond a retry count; common
+  agent steps had to be written from scratch (ADR-0017, ADR-0018, ADR-0019).
+- **Edit an existing graph file:** a node's `retries` and `retryDelayMs` become `"onError": { "retry": { "times":
+  <retries>, "delayMs": <retryDelayMs> } }`; `"continueOnError": true` becomes `"onError": { "then": "continue" }`
+  (both together: `{ "retry": { ... }, "then": "continue" }`). A node with a mutating effect that retries also needs an
+  idempotency key. A graph that keeps the old fields fails validation and names each one.
+- **Upgrade step:** run `flow daemon install --autostart` once, so that the autostart entry starts the daemon with
+  `--logon` and logon triggers fire.
+
 ## 2.0.0
 
 ### One format, the Runs, Needs you and Templates screens, shareable templates (2026-12-03)

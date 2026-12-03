@@ -11,7 +11,8 @@ import './messages/engine';
 import './messages/sample-flow';
 import { validateEntrySchema } from './input-schema';
 import { validateDialogAnswer, type FlowDialogFieldError } from './dialog/index';
-import { validateGraphTriggers } from './schedule';
+import { validateGraphTriggers } from './triggers';
+import { isRecord } from './guards';
 import { validateRouterRules } from './rules';
 import type {
     FlowStudioArtifact,
@@ -38,6 +39,7 @@ import type {
     FlowStudioMemoryApproval,
     FlowStudioMemoryCandidate,
     FlowStudioNode,
+    FlowStudioOnError,
     FlowStudioNodeType,
     FlowStudioPermissionSpec,
     FlowStudioProviderAdapter,
@@ -311,6 +313,8 @@ function validateFlowStudioGraphInternal(graph: FlowStudioGraph, seen: Set<FlowS
         return { valid: false, errors: issues, warnings: [] };
     }
     for (const issue of validateGraphSpecSchema(graph)) {
+        // The trigger validator reports every trigger problem translated, so each problem has one message.
+        if (issue.path.startsWith('/triggers/')) continue;
         error('schema.invalid', issue.message, issue.path);
     }
     if (!graph.id?.trim()) error('graph.id', msg('validation.graphId'), 'id');
@@ -379,6 +383,9 @@ function validateFlowStudioGraphInternal(graph: FlowStudioGraph, seen: Set<FlowS
             }
             for (const [fallbackIndex, fallback] of (binding.fallbacks || []).entries()) validateRunnerBindingTree(fallback, `${base}/runner/fallbacks/${fallbackIndex}`, profileById, runnerById, error);
         }
+        if (node.needs?.length && binding && !bindingTreeHasAbilityRunners(binding, profileById, runnerById)) {
+            warn('node.needs', msg('validation.nodeNeeds', { nodeId: node.id, needs: node.needs.join(', ') }), `${base}/needs`);
+        }
         if (node.type === 'action' && (!node.tools?.length)) error('action.tools', msg('validation.actionTools', { nodeId: node.id }), `${base}/tools`);
         if (node.type === 'input' && node.input?.schema !== undefined) validateEntrySchema(node.input.schema, (kind, code, message, at) => issues.push({ kind, code, message, path: `${base}/input/schema${at ? `/${at}` : ''}` }));
         if (node.rules) validateRouterRules(node, (kind, code, message, at) => issues.push({ kind, code, message, path: `${base}/${at}` }));
@@ -396,7 +403,6 @@ function validateFlowStudioGraphInternal(graph: FlowStudioGraph, seen: Set<FlowS
             if (!config?.command?.trim()) error('command.required', msg('validation.commandRequired', { nodeId: node.id }), `${base}/command/command`);
             const effect = config?.effect || 'command';
             if (effect !== 'none' && effect !== 'read' && !config?.idempotencyKey) error('command.idempotency', msg('validation.commandIdempotency', { nodeId: node.id }), `${base}/command/idempotencyKey`);
-            if (effect !== 'none' && effect !== 'read' && (config?.retries || 0) > 0) error('command.retry.unsafe', msg('validation.commandRetryUnsafe', { nodeId: node.id }), `${base}/command/retries`);
             if (!hasPermissionDeclaration(graph.permissions, node.permissions, config?.requiredPermissions || [permissionForEffect(effect)])) warn('command.permission', msg('validation.commandPermission', { nodeId: node.id }), `${base}/permissions`);
         }
         if (node.type === 'memory_write') {
@@ -475,7 +481,9 @@ function validateFlowStudioGraphInternal(graph: FlowStudioGraph, seen: Set<FlowS
             if (graph.state?.strictWrites && !graph.state.namespaces?.[namespace]) error('state.namespace.unknown', msg('validation.stateNamespaceUnknown', { target }), base);
         }
         if (node.next && !nodes.some(candidate => candidate.id === node.next)) error('node.next', msg('validation.nodeNext', { next: node.next }), `${base}/next`);
+        validateOnError(node, nodes, base, error);
     }
+    validateOnFailure(graph, error);
 
     if (graph.start && !nodeById.has(graph.start)) error('graph.start.unknown', msg('validation.graphStartUnknown', { start: graph.start }), 'start');
     const edgeIds = new Set<string>();
@@ -636,6 +644,13 @@ interface ExecutionOutcome {
     context: FlowStudioContext;
     terminal?: boolean;
     stoppedAt?: string;
+}
+
+/** The result of one node's work: `nextNodeId` undefined ends the path; `terminal` ends the run. */
+interface NodeStep {
+    context: FlowStudioContext;
+    nextNodeId?: string;
+    terminal?: boolean;
 }
 
 interface ForkBranchState {
@@ -952,96 +967,11 @@ class FlowStudioRuntime {
             const node = this.nodeById.get(nodeId);
             if (!node) throw new Error(msg('error.nodeUnknown', { nodeId }));
             this.enterNode(node, signal);
-            const outgoing = this.outgoing.get(node.id) || [];
-            let nextNodeId: string | undefined;
-
-            if (node.type === 'input') {
-                context = deepMerge(context, collectInputValues(node, this.request.input || {}));
-                nextNodeId = pickNextEdge(node, outgoing, context)?.to;
-            } else if (node.type === 'context') {
-                context = await this.runContext(node, context, signal);
-                nextNodeId = pickNextEdge(node, outgoing, context)?.to;
-            } else if (node.type === 'agent' || node.type === 'report') {
-                context = await this.runAgent(node, context, signal);
-                nextNodeId = pickNextEdge(node, outgoing, context)?.to;
-            } else if (node.type === 'playbook') {
-                const playbook = await this.runPlaybook(node, context, signal);
-                context = playbook.context;
-                if (playbook.stop) {
-                    this.emit('node.success', node.id, undefined, msg('event.playbookEnded', { nodeLabel: node.label }));
-                    await this.checkpoint(node, context, undefined, 'node-complete');
-                    return { context, terminal: true };
-                }
-                nextNodeId = pickNextEdge(node, outgoing, context)?.to;
-            } else if (node.type === 'action') {
-                context = await this.runAction(node, context, signal);
-                nextNodeId = pickNextEdge(node, outgoing, context)?.to;
-            } else if (node.type === 'command') {
-                context = await this.runCommand(node, context, signal);
-                nextNodeId = pickNextEdge(node, outgoing, context)?.to;
-            } else if (node.type === 'memory_write') {
-                context = await this.runMemoryWrite(node, context, signal);
-                nextNodeId = pickNextEdge(node, outgoing, context)?.to;
-            } else if (node.type === 'transform') {
-                const transformed = evaluate(node.condition || node.prompt || '({})', context, {});
-                if (!isRecord(transformed)) throw new Error(msg('error.transformNotObject', { nodeId: node.id }));
-                assertNoReservedRoot(transformed, msg('label.transformOutput', { nodeId: node.id }));
-                context = applyNodeOutputs(context, node, transformed, this.graph.state?.strictWrites === true);
-                this.emit('node.output', node.id, undefined, msg('event.transformOutput', { nodeLabel: node.label, count: Object.keys(transformed).length }), transformed);
-                this.emit('node.success', node.id, undefined, msg('event.transformCompleted', { nodeLabel: node.label }));
-                nextNodeId = pickNextEdge(node, outgoing, context)?.to;
-            } else if (node.type === 'router') {
-                const condition = node.condition ? evaluateBoolean(node.condition, context, false, { nodeId: node.id }) : undefined;
-                nextNodeId = pickNextEdge(node, outgoing, context, { condition })?.to;
-                if (!nextNodeId) this.emit('node.skipped', node.id, undefined, msg('event.routerNoRoute', { nodeLabel: node.label }));
-                else this.emit('node.success', node.id, undefined, msg('event.routerChose', { nextNodeId }), { condition });
-            } else if (node.type === 'gate') {
-                const result = enforceGateEvidence(node, normalizeGateResult(node, await this.runGate(node, context, signal)));
-                if (result.action === 'wait') await this.pauseForGate(node, context, result);
-                if (result.action === 'fail') {
-                    this.emit('gate.resolved', node.id, undefined, result.message || msg('error.gateBlocked', { nodeLabel: node.label }), { action: 'fail', score: result.score, blockers: result.blockers, warnings: result.warnings });
-                    throw new Error(result.message || msg('error.gateBlocked', { nodeLabel: node.label }));
-                }
-                this.recordMemoryApprovals(result.memoryApprovals);
-                nextNodeId = this.resolveGateRoute(node, result, context);
-                if (!nextNodeId) throw new Error(msg('error.gateNoContinuation', { nodeId: node.id }));
-                if (result.evidence?.length) this.addArtifacts(result.evidence);
-                this.emit('gate.resolved', node.id, undefined, result.message || msg('event.gateApproved', { nodeLabel: node.label }), { decisionId: result.decisionId, toNodeId: nextNodeId, score: result.score, blockers: result.blockers, warnings: result.warnings });
-            } else if (node.type === 'wait') {
-                nextNodeId = pickNextEdge(node, outgoing, context)?.to;
-                await this.pauseForWait(node, context, nextNodeId);
-            } else if (node.type === 'fork') {
-                context = await this.runFork(node, context, signal);
-                nextNodeId = node.fork?.join;
-            } else if (node.type === 'dynamic_parallel') {
-                context = await this.runDynamicParallel(node, context, signal);
-                nextNodeId = pickNextEdge(node, outgoing, context)?.to;
-            } else if (node.type === 'tournament') {
-                context = await this.runTournament(node, context, signal);
-                nextNodeId = pickNextEdge(node, outgoing, context)?.to;
-            } else if (node.type === 'join') {
-                this.emit('node.success', node.id, undefined, msg('event.joinCompleted', { nodeLabel: node.label, strategy: node.join?.strategy || 'all' }));
-                nextNodeId = pickNextEdge(node, outgoing, context)?.to;
-            } else if (node.type === 'loop') {
-                context = await this.runLoop(node, context, signal);
-                nextNodeId = pickNextEdge(node, outgoing, context)?.to;
-            } else if (node.type === 'subgraph') {
-                context = await this.runSubgraph(node, context, signal);
-                nextNodeId = pickNextEdge(node, outgoing, context)?.to;
-            } else if (node.type === 'end') {
-                this.assertContextSize(context);
-                this.assertStateSchemas(context, node);
-                this.emit('node.success', node.id, undefined, msg('event.endReached', { nodeLabel: node.label }));
-                await this.checkpoint(node, context, undefined, 'node-complete');
-                return { context, terminal: true };
-            } else {
-                const handler = blockHandlerFor(node.type);
-                if (!handler) throw new Error(t('engine.nodeTypeUnsupported', { type: String(node.type) }));
-                const outcome = await this.runBlock(handler, node, context, signal);
-                context = outcome.context;
-                nextNodeId = outcome.nextNodeId ?? pickNextEdge(node, outgoing, context)?.to;
-            }
-
+            const entered = context;
+            const step = await this.runNodeWithOnError(node, entered, signal, () => this.executeNode(node, clone(entered), signal));
+            if (step.terminal) return { context: step.context, terminal: true };
+            context = step.context;
+            const nextNodeId = step.nextNodeId;
             this.assertContextSize(context);
             this.assertStateSchemas(context, node);
             await this.checkpoint(node, context, nextNodeId, 'node-complete');
@@ -1050,13 +980,146 @@ class FlowStudioRuntime {
         return { context };
     }
 
+    /** One attempt of a node's work; `terminal` steps already wrote their checkpoint. */
+    private async executeNode(node: FlowStudioNode, startContext: FlowStudioContext, signal: AbortSignal | undefined): Promise<NodeStep> {
+        let context = startContext;
+        const outgoing = this.outgoing.get(node.id) || [];
+        let nextNodeId: string | undefined;
+        if (node.type === 'input') {
+            context = deepMerge(context, collectInputValues(node, this.request.input || {}));
+            nextNodeId = pickNextEdge(node, outgoing, context)?.to;
+        } else if (node.type === 'context') {
+            context = await this.runContext(node, context, signal);
+            nextNodeId = pickNextEdge(node, outgoing, context)?.to;
+        } else if (node.type === 'agent' || node.type === 'report') {
+            context = await this.runAgent(node, context, signal);
+            nextNodeId = pickNextEdge(node, outgoing, context)?.to;
+        } else if (node.type === 'playbook') {
+            const playbook = await this.runPlaybook(node, context, signal);
+            context = playbook.context;
+            if (playbook.stop) {
+                this.emit('node.success', node.id, undefined, msg('event.playbookEnded', { nodeLabel: node.label }));
+                await this.checkpoint(node, context, undefined, 'node-complete');
+                return { context, terminal: true };
+            }
+            nextNodeId = pickNextEdge(node, outgoing, context)?.to;
+        } else if (node.type === 'action') {
+            context = await this.runAction(node, context, signal);
+            nextNodeId = pickNextEdge(node, outgoing, context)?.to;
+        } else if (node.type === 'command') {
+            context = await this.runCommand(node, context, signal);
+            nextNodeId = pickNextEdge(node, outgoing, context)?.to;
+        } else if (node.type === 'memory_write') {
+            context = await this.runMemoryWrite(node, context, signal);
+            nextNodeId = pickNextEdge(node, outgoing, context)?.to;
+        } else if (node.type === 'transform') {
+            const transformed = evaluate(node.condition || node.prompt || '({})', context, {});
+            if (!isRecord(transformed)) throw new Error(msg('error.transformNotObject', { nodeId: node.id }));
+            assertNoReservedRoot(transformed, msg('label.transformOutput', { nodeId: node.id }));
+            context = applyNodeOutputs(context, node, transformed, this.graph.state?.strictWrites === true);
+            this.emit('node.output', node.id, undefined, msg('event.transformOutput', { nodeLabel: node.label, count: Object.keys(transformed).length }), transformed);
+            this.emit('node.success', node.id, undefined, msg('event.transformCompleted', { nodeLabel: node.label }));
+            nextNodeId = pickNextEdge(node, outgoing, context)?.to;
+        } else if (node.type === 'router') {
+            const condition = node.condition ? evaluateBoolean(node.condition, context, false, { nodeId: node.id }) : undefined;
+            nextNodeId = pickNextEdge(node, outgoing, context, { condition })?.to;
+            if (!nextNodeId) this.emit('node.skipped', node.id, undefined, msg('event.routerNoRoute', { nodeLabel: node.label }));
+            else this.emit('node.success', node.id, undefined, msg('event.routerChose', { nextNodeId }), { condition });
+        } else if (node.type === 'gate') {
+            const result = enforceGateEvidence(node, normalizeGateResult(node, await this.runGate(node, context, signal)));
+            if (result.action === 'wait') await this.pauseForGate(node, context, result);
+            if (result.action === 'fail') {
+                this.emit('gate.resolved', node.id, undefined, result.message || msg('error.gateBlocked', { nodeLabel: node.label }), { action: 'fail', score: result.score, blockers: result.blockers, warnings: result.warnings });
+                throw new Error(result.message || msg('error.gateBlocked', { nodeLabel: node.label }));
+            }
+            this.recordMemoryApprovals(result.memoryApprovals);
+            nextNodeId = this.resolveGateRoute(node, result, context);
+            if (!nextNodeId) throw new Error(msg('error.gateNoContinuation', { nodeId: node.id }));
+            if (result.evidence?.length) this.addArtifacts(result.evidence);
+            this.emit('gate.resolved', node.id, undefined, result.message || msg('event.gateApproved', { nodeLabel: node.label }), { decisionId: result.decisionId, toNodeId: nextNodeId, score: result.score, blockers: result.blockers, warnings: result.warnings });
+        } else if (node.type === 'wait') {
+            nextNodeId = pickNextEdge(node, outgoing, context)?.to;
+            await this.pauseForWait(node, context, nextNodeId);
+        } else if (node.type === 'fork') {
+            context = await this.runFork(node, context, signal);
+            nextNodeId = node.fork?.join;
+        } else if (node.type === 'dynamic_parallel') {
+            context = await this.runDynamicParallel(node, context, signal);
+            nextNodeId = pickNextEdge(node, outgoing, context)?.to;
+        } else if (node.type === 'tournament') {
+            context = await this.runTournament(node, context, signal);
+            nextNodeId = pickNextEdge(node, outgoing, context)?.to;
+        } else if (node.type === 'join') {
+            this.emit('node.success', node.id, undefined, msg('event.joinCompleted', { nodeLabel: node.label, strategy: node.join?.strategy || 'all' }));
+            nextNodeId = pickNextEdge(node, outgoing, context)?.to;
+        } else if (node.type === 'loop') {
+            context = await this.runLoop(node, context, signal);
+            nextNodeId = pickNextEdge(node, outgoing, context)?.to;
+        } else if (node.type === 'subgraph') {
+            context = await this.runSubgraph(node, context, signal);
+            nextNodeId = pickNextEdge(node, outgoing, context)?.to;
+        } else if (node.type === 'end') {
+            this.assertContextSize(context);
+            this.assertStateSchemas(context, node);
+            this.emit('node.success', node.id, undefined, msg('event.endReached', { nodeLabel: node.label }));
+            await this.checkpoint(node, context, undefined, 'node-complete');
+            return { context, terminal: true };
+        } else {
+            const handler = blockHandlerFor(node.type);
+            if (!handler) throw new Error(t('engine.nodeTypeUnsupported', { type: String(node.type) }));
+            const outcome = await this.runBlock(handler, node, context, signal);
+            context = outcome.context;
+            nextNodeId = outcome.nextNodeId ?? pickNextEdge(node, outgoing, context)?.to;
+        }
+
+        return { context, nextNodeId };
+    }
+
+    /**
+     * Runs a node's work under its `onError` (ADR-0019): retries with the declared delay, then stops, continues with
+     * the default output or routes to another node. Cancellation, pauses and run limits are never handled.
+     */
+    private async runNodeWithOnError(node: FlowStudioNode, context: FlowStudioContext, signal: AbortSignal | undefined, work: (attempt: number) => Promise<NodeStep>): Promise<NodeStep> {
+        const onError = node.onError;
+        const times = Math.max(0, Math.floor(onError?.retry?.times || 0));
+        let attempt = 1;
+        while (true) {
+            try {
+                return await work(attempt);
+            } catch (caught) {
+                if (!isHandleableNodeError(caught, signal)) throw caught;
+                const error = caught instanceof Error ? caught.message : String(caught);
+                if (onError?.retry && attempt <= times) {
+                    const delayMs = onErrorRetryDelay(onError.retry, attempt);
+                    this.emit('node.retry', node.id, undefined, msg('event.nodeRetry', { nodeLabel: node.label, attempt, delayMs, error }), { attempt, delayMs, error });
+                    if (delayMs > 0) await abortableDelay(delayMs, this.remainingRunMs(), signal);
+                    attempt += 1;
+                    continue;
+                }
+                const then = onError?.then || 'stop';
+                if (then === 'continue') {
+                    const next = deepMerge(context, clone(onError?.output || {}));
+                    this.emit('node.handled', node.id, undefined, msg('event.nodeHandledContinue', { nodeLabel: node.label, attempts: attempt, error }), { then, attempts: attempt, error });
+                    const nextNodeId = node.type === 'fork' ? node.fork?.join : pickNextEdge(node, this.outgoing.get(node.id) || [], next)?.to;
+                    return { context: next, nextNodeId };
+                }
+                if (then === 'goto' && onError?.goto) {
+                    const next = { ...context, error: { message: error, nodeId: node.id, attempts: attempt } };
+                    this.emit('node.handled', node.id, undefined, msg('event.nodeHandledGoto', { nodeLabel: node.label, attempts: attempt, goto: onError.goto, error }), { then, goto: onError.goto, attempts: attempt, error });
+                    return { context: next, nextNodeId: onError.goto };
+                }
+                throw caught;
+            }
+        }
+    }
+
     private enterNode(node: FlowStudioNode, signal = this.request.signal): void {
         if (signal?.aborted) throw abortError();
         this.consumeGlobalStep(node.id);
         const count = (this.visits.get(node.id) || 0) + 1;
         this.visits.set(node.id, count);
         const maxVisits = node.budget?.maxSteps || FLOW_STUDIO_MAX_VISITS_PER_NODE_DEFAULT;
-        if (count > maxVisits) throw new Error(msg('error.nodeMaxVisits', { nodeId: node.id, maxVisits }));
+        if (count > maxVisits) throw new RunLimitError(msg('error.nodeMaxVisits', { nodeId: node.id, maxVisits }));
         this.visited.push(node.id);
         this.nodeEnteredAt.set(node.id, [...(this.nodeEnteredAt.get(node.id) || []), Date.now()]);
         const parent = trace.setSpan(otelContext.active(), this.runSpan);
@@ -1096,19 +1159,15 @@ class FlowStudioRuntime {
             const adapter = resolveRunnerAdapter(this.request.runnerAdapters || this.request.providerAdapters || {}, effectiveBinding, selectedModel)
                 || (this.request.simulationMode ? defaultProviderAdapter : unavailableRunnerAdapter);
             try {
-                output = await withRetry(
-                    () => this.concurrencyLimiter.run(() => withAbortableTimeout(attemptSignal => adapter({
-                        node, graph: isEmbeddedJudge(node) ? judgeVisibleGraph(this.graph, node, this.request.workspaceRoot) : this.graph, runId: this.runId, context: clone(context), input: node.id.includes('::') ? clone(context) : clone(this.request.input || {}),
-                        prompt: `${prompt}${rag}`, runner: effectiveBinding, model: selectedModel,
-                        signal: attemptSignal, onEvent: event => this.forwardAdapterEvent(node.id, event)
-                    }), this.nodeRuntimeTimeout(node, node.timeoutMs, binding.timeoutMs), signal), signal),
-                    node.retries || 0, node.retryDelayMs || 0,
-                    attempt => this.emit('node.requeued', node.id, undefined, msg('event.nodeAttempt', { attempt, nodeLabel: node.label })),
-                    signal, () => this.runtimeTimeout()
-                );
+                output = await this.concurrencyLimiter.run(() => withAbortableTimeout(attemptSignal => adapter({
+                    node, graph: isEmbeddedJudge(node) ? judgeVisibleGraph(this.graph, node, this.request.workspaceRoot) : this.graph, runId: this.runId, context: clone(context), input: node.id.includes('::') ? clone(context) : clone(this.request.input || {}),
+                    prompt: `${prompt}${rag}`, runner: effectiveBinding, model: selectedModel,
+                    signal: attemptSignal, onEvent: event => this.forwardAdapterEvent(node.id, event)
+                }), this.nodeRuntimeTimeout(node, node.timeoutMs, binding.timeoutMs), signal), signal);
                 selectedBinding = effectiveBinding;
                 break;
             } catch (caught) {
+                if (isAbortError(caught) || signal?.aborted) throw caught;
                 lastError = caught;
                 if (index < bindings.length - 1) this.emit('node.requeued', node.id, undefined, msg('event.runnerFallback', { providerId: binding.providerId, fallbackId: bindings[index + 1].providerId }));
             }
@@ -1164,7 +1223,8 @@ class FlowStudioRuntime {
                 this.emit('effect.skipped', node.id, undefined, msg('event.toolEffectSkipped', { toolName: tool.name }), { idempotencyKey: key });
                 return { output: previous.output || {} };
             }
-            if (previous?.status === 'started' || previous?.status === 'uncertain') {
+            // An uncertain effect runs again only in a node that declares a retry, which validation allows only with a key.
+            if ((previous?.status === 'started' || previous?.status === 'uncertain') && !((node.onError?.retry?.times || 0) > 0 && tool.idempotencyKey)) {
                 throw new Error(msg('error.toolEffectAmbiguous', { toolName: tool.name }));
             }
             const effect: FlowStudioEffectRecord = {
@@ -1179,13 +1239,7 @@ class FlowStudioRuntime {
                 const adapter = localAdapter || resolveToolAdapter(this.request.toolAdapters || {}, tool)
                     || (this.request.simulationMode ? defaultToolAdapter : unavailableToolAdapter);
                 const timeoutMs = this.nodeRuntimeTimeout(node, tool.timeoutMs, node.timeoutMs);
-                const mutating = !['none', 'read'].includes(tool.effect || 'command');
-                const output = await withRetry(
-                    () => this.concurrencyLimiter.run(() => withAbortableTimeout(attemptSignal => adapter({ nodeId: node.id, runId: this.runId, context: clone(context), tool, node, signal: attemptSignal, onEvent: event => this.forwardAdapterEvent(node.id, event) }), timeoutMs, actionController.signal), actionController.signal),
-                    mutating ? 0 : tool.retries ?? node.retries ?? 0, tool.retryDelayMs ?? node.retryDelayMs ?? 0,
-                    attempt => this.emit('node.requeued', node.id, undefined, msg('event.toolAttempt', { attempt, toolName: tool.name })),
-                    actionController.signal, () => this.runtimeTimeout()
-                );
+                const output = await this.concurrencyLimiter.run(() => withAbortableTimeout(attemptSignal => adapter({ nodeId: node.id, runId: this.runId, context: clone(context), tool, node, signal: attemptSignal, onEvent: event => this.forwardAdapterEvent(node.id, event) }), timeoutMs, actionController.signal), actionController.signal);
                 if (!localAdapter) assertNoReservedRoot(output.output, msg('label.toolOutput', { toolId: tool.id }));
                 effect.status = 'completed';
                 effect.finishedAt = new Date().toISOString();
@@ -1200,9 +1254,7 @@ class FlowStudioRuntime {
                 effect.finishedAt = new Date().toISOString();
                 effect.error = caught instanceof Error ? caught.message : String(caught);
                 await this.request.onEffect?.(clone(effect));
-                if (mutating || !node.continueOnError) throw caught;
-                this.emit('node.failed', node.id, undefined, msg('event.toolFailedContinue', { toolName: tool.name }), { error: effect.error });
-                return undefined;
+                throw caught;
             }
         };
         const outputs: Array<FlowStudioRunnerOutput | undefined> = new Array(tools.length);
@@ -1272,8 +1324,6 @@ class FlowStudioRuntime {
             args: config.args,
             cwd: config.cwd,
             timeoutMs: config.timeoutMs,
-            retries: config.retries,
-            retryDelayMs: config.retryDelayMs,
             effect: config.effect || 'command',
             idempotencyKey: config.idempotencyKey,
             requiredPermissions: config.requiredPermissions || [permissionForEffect(config.effect || 'command')]
@@ -1702,7 +1752,7 @@ class FlowStudioRuntime {
             if (!isRecord(reduced)) throw new Error(msg('error.joinReducerNotObject', { joinNodeId: joinNode.id }));
             merged = deepMerge(context, reduced);
         }
-        if (successful.length < config.branches.length && !config.continueOnError && !node.continueOnError && join.strategy === 'all') {
+        if (successful.length < config.branches.length && join.strategy === 'all') {
             throw new Error(msg('error.forkBranchFailed', { nodeId: node.id }));
         }
         this.emit('node.success', node.id, undefined, `Fork "${node.label}" concluiu ${successful.length}/${config.branches.length} branches.`);
@@ -2163,8 +2213,7 @@ class FlowStudioRuntime {
                 const adapter = resolveRunnerAdapter(this.request.runnerAdapters || this.request.providerAdapters || {}, effectiveBinding, selectedModel)
                     || (this.request.simulationMode ? defaultProviderAdapter : unavailableRunnerAdapter);
                 try {
-                    output = await withRetry(
-                        () => this.concurrencyLimiter.run(() => withAbortableTimeout(attemptSignal => adapter({
+                    output = await this.concurrencyLimiter.run(() => withAbortableTimeout(attemptSignal => adapter({
                             node,
                             graph: this.graph,
                             runId: this.runId,
@@ -2175,13 +2224,7 @@ class FlowStudioRuntime {
                             model: selectedModel,
                             signal: attemptSignal,
                             onEvent: event => this.forwardAdapterEvent(node.id, event)
-                        }), this.nodeRuntimeTimeout(node, gate.timeoutMs, effectiveBinding.timeoutMs), signal), signal),
-                        node.retries || 0,
-                        node.retryDelayMs || 0,
-                        attempt => this.emit('node.requeued', node.id, undefined, msg('event.reviewerAttempt', { attempt, nodeLabel: node.label })),
-                        signal,
-                        () => this.nodeRuntimeTimeout(node, gate.timeoutMs, effectiveBinding.timeoutMs)
-                    );
+                        }), this.nodeRuntimeTimeout(node, gate.timeoutMs, effectiveBinding.timeoutMs), signal), signal);
                     selectedBinding = effectiveBinding;
                     break;
                 } catch (caught) {
@@ -2481,10 +2524,10 @@ class FlowStudioRuntime {
     private assertNodeBudget(node: FlowStudioNode, usage: FlowStudioUsage): void {
         const budget = node.budget;
         if (!budget) return;
-        if (budget.maxCostUsd !== undefined && usage.costUsd > budget.maxCostUsd) throw new Error(msg('error.nodeCost', { nodeId: node.id, maxCostUsd: budget.maxCostUsd }));
-        if (budget.maxInputTokens !== undefined && usage.inputTokens > budget.maxInputTokens) throw new Error(msg('error.nodeInputTokens', { nodeId: node.id }));
-        if (budget.maxOutputTokens !== undefined && usage.outputTokens > budget.maxOutputTokens) throw new Error(msg('error.nodeOutputTokens', { nodeId: node.id }));
-        if (budget.maxDurationMs !== undefined && (this.nodeWallTimeMs.get(node.id) || 0) > budget.maxDurationMs) throw new Error(msg('error.nodeDuration', { nodeId: node.id, maxDurationMs: budget.maxDurationMs }));
+        if (budget.maxCostUsd !== undefined && usage.costUsd > budget.maxCostUsd) throw new RunLimitError(msg('error.nodeCost', { nodeId: node.id, maxCostUsd: budget.maxCostUsd }));
+        if (budget.maxInputTokens !== undefined && usage.inputTokens > budget.maxInputTokens) throw new RunLimitError(msg('error.nodeInputTokens', { nodeId: node.id }));
+        if (budget.maxOutputTokens !== undefined && usage.outputTokens > budget.maxOutputTokens) throw new RunLimitError(msg('error.nodeOutputTokens', { nodeId: node.id }));
+        if (budget.maxDurationMs !== undefined && (this.nodeWallTimeMs.get(node.id) || 0) > budget.maxDurationMs) throw new RunLimitError(msg('error.nodeDuration', { nodeId: node.id, maxDurationMs: budget.maxDurationMs }));
     }
 
     private assertStateSchemas(context: FlowStudioContext, node: FlowStudioNode): void {
@@ -2515,10 +2558,15 @@ class FlowStudioRuntime {
         }
     }
 
+    /** What is left of the run's duration budget, in ms. */
+    private remainingRunMs(): number {
+        return (this.graph.budget?.maxDurationMs || FLOW_STUDIO_MAX_DURATION_DEFAULT) - this.activeDurationMs();
+    }
+
     private runtimeTimeout(...localLimits: Array<number | undefined>): number {
         const graphLimit = this.graph.budget?.maxDurationMs || FLOW_STUDIO_MAX_DURATION_DEFAULT;
         const remaining = graphLimit - this.activeDurationMs();
-        if (remaining <= 0) throw new Error(msg('error.runDuration'));
+        if (remaining <= 0) throw new RunLimitError(msg('error.runDuration'));
         const limits = localLimits.filter((value): value is number => typeof value === 'number' && value > 0);
         return Math.max(1, Math.min(remaining, ...limits));
     }
@@ -2528,7 +2576,7 @@ class FlowStudioRuntime {
         const entered = this.nodeEnteredAt.get(node.id)?.at(-1);
         const current = entered === undefined ? 0 : Date.now() - entered;
         const nodeRemaining = node.budget?.maxDurationMs === undefined ? undefined : node.budget.maxDurationMs - completed - current;
-        if (nodeRemaining !== undefined && nodeRemaining <= 0) throw new Error(msg('error.nodeDuration', { nodeId: node.id, maxDurationMs: node.budget?.maxDurationMs }));
+        if (nodeRemaining !== undefined && nodeRemaining <= 0) throw new RunLimitError(msg('error.nodeDuration', { nodeId: node.id, maxDurationMs: node.budget?.maxDurationMs }));
         return this.runtimeTimeout(nodeRemaining, ...localLimits);
     }
 
@@ -2536,16 +2584,16 @@ class FlowStudioRuntime {
         if (signal?.aborted) throw abortError();
         const budget: FlowStudioBudgetSpec = { ...this.graph.budget };
         const duration = this.activeDurationMs();
-        if (duration > (budget.maxDurationMs || FLOW_STUDIO_MAX_DURATION_DEFAULT)) throw new Error(msg('error.runDuration'));
-        if (budget.maxCostUsd !== undefined && this.usage.costUsd > budget.maxCostUsd) throw new Error(msg('error.runCost', { maxCostUsd: budget.maxCostUsd }));
-        if (budget.maxInputTokens !== undefined && this.usage.inputTokens > budget.maxInputTokens) throw new Error(msg('error.runInputTokens'));
-        if (budget.maxOutputTokens !== undefined && this.usage.outputTokens > budget.maxOutputTokens) throw new Error(msg('error.runOutputTokens'));
+        if (duration > (budget.maxDurationMs || FLOW_STUDIO_MAX_DURATION_DEFAULT)) throw new RunLimitError(msg('error.runDuration'));
+        if (budget.maxCostUsd !== undefined && this.usage.costUsd > budget.maxCostUsd) throw new RunLimitError(msg('error.runCost', { maxCostUsd: budget.maxCostUsd }));
+        if (budget.maxInputTokens !== undefined && this.usage.inputTokens > budget.maxInputTokens) throw new RunLimitError(msg('error.runInputTokens'));
+        if (budget.maxOutputTokens !== undefined && this.usage.outputTokens > budget.maxOutputTokens) throw new RunLimitError(msg('error.runOutputTokens'));
     }
 
     private consumeGlobalStep(nodeId: string): void {
-        if (this.stepLedger.count >= this.stepLedger.maxSteps) throw new Error(msg('error.runMaxSteps', { maxSteps: this.stepLedger.maxSteps, nodeId }));
+        if (this.stepLedger.count >= this.stepLedger.maxSteps) throw new RunLimitError(msg('error.runMaxSteps', { maxSteps: this.stepLedger.maxSteps, nodeId }));
         const localMaxSteps = this.graph.budget?.maxSteps;
-        if (localMaxSteps !== undefined && this.visited.length >= localMaxSteps) throw new Error(msg('error.localMaxSteps', { maxSteps: localMaxSteps, nodeId }));
+        if (localMaxSteps !== undefined && this.visited.length >= localMaxSteps) throw new RunLimitError(msg('error.localMaxSteps', { maxSteps: localMaxSteps, nodeId }));
         this.stepLedger.count += 1;
     }
 
@@ -2588,7 +2636,7 @@ class FlowStudioRuntime {
         const checkpointBytes = serializedSize(checkpoint);
         if (this.checkpoints.length >= FLOW_STUDIO_MAX_CHECKPOINTS || this.checkpointBytes + checkpointBytes > FLOW_STUDIO_MAX_CHECKPOINT_TOTAL_BYTES) {
             if (reason === 'failure') return checkpoint;
-            throw new Error(msg('error.checkpointLimit', { limit: FLOW_STUDIO_MAX_CHECKPOINTS, limitBytes: FLOW_STUDIO_MAX_CHECKPOINT_TOTAL_BYTES }));
+            throw new RunLimitError(msg('error.checkpointLimit', { limit: FLOW_STUDIO_MAX_CHECKPOINTS, limitBytes: FLOW_STUDIO_MAX_CHECKPOINT_TOTAL_BYTES }));
         }
         this.checkpoints.push(checkpoint);
         this.checkpointBytes += checkpointBytes;
@@ -2624,13 +2672,16 @@ class FlowStudioRuntime {
         const bytes = serializedSize(event);
         if (this.events.length >= FLOW_STUDIO_MAX_EVENTS || this.eventBytes + bytes > FLOW_STUDIO_MAX_EVENT_TOTAL_BYTES) {
             if (kind === 'run.failed' || kind === 'run.cancelled' || kind === 'run.completed') return;
-            throw new Error(msg('error.eventLimit', { limit: FLOW_STUDIO_MAX_EVENTS, limitBytes: FLOW_STUDIO_MAX_EVENT_TOTAL_BYTES }));
+            throw new RunLimitError(msg('error.eventLimit', { limit: FLOW_STUDIO_MAX_EVENTS, limitBytes: FLOW_STUDIO_MAX_EVENT_TOTAL_BYTES }));
         }
         this.events.push(event);
         this.eventBytes += bytes;
         this.request.onEvent?.(event);
     }
 }
+
+/** A run limit (duration, cost, tokens, steps, visits, sizes): never handled by a node's `onError`. */
+class RunLimitError extends Error {}
 
 class WaitingSignal extends Error {
     constructor(message: string, readonly context: FlowStudioContext, readonly waiting: NonNullable<FlowStudioRunResult['waiting']>) { super(message); }
@@ -2769,6 +2820,15 @@ function projectContext(source: FlowStudioContext, mapping: Record<string, strin
     const result: FlowStudioContext = {};
     for (const [sourcePath, targetPath] of Object.entries(mapping)) if (hasPath(source, sourcePath)) setPath(result, targetPath, getPath(source, sourcePath));
     return result;
+}
+
+/** Whether every binding of the tree (fallbacks included) runs on Codex or OpenCode, the runners with code, browser and media tools. */
+function bindingTreeHasAbilityRunners(binding: FlowStudioRunnerBinding, profiles: Record<string, FlowStudioModelProfile>, runners: Map<string, FlowStudioRunnerDefinition>): boolean {
+    const profile = resolveModel(binding, profiles);
+    const runnerId = binding.runnerId || profile?.runnerId;
+    const kind = (runnerId && runners.get(runnerId)?.kind) || runnerId || binding.providerId;
+    if (kind !== 'codex' && kind !== 'opencode') return false;
+    return (binding.fallbacks || []).every(fallback => bindingTreeHasAbilityRunners(fallback, profiles, runners));
 }
 
 function resolveModel(binding: FlowStudioRunnerBinding, available: Record<string, FlowStudioModelProfile>): FlowStudioModelProfile | undefined {
@@ -3615,7 +3675,6 @@ function validateEmbeddedNode(
         const config = node.command;
         if (!config?.command?.trim()) error(`${role}.command`, msg('validation.embeddedCommand', { role }), `${nodePath}/command`);
         if (!['none', 'read'].includes(config?.effect || 'command') && !config?.idempotencyKey) error(`${role}.command.idempotency`, msg('validation.embeddedCommandIdempotency', { role }), `${nodePath}/command/idempotencyKey`);
-        if (!['none', 'read'].includes(config?.effect || 'command') && (config?.retries || 0) > 0) error(`${role}.command.retry`, msg('validation.embeddedCommandRetry', { role }), `${nodePath}/command/retries`);
     }
     if (node.type === 'context') {
         const config = node.context;
@@ -3742,17 +3801,46 @@ function mergeEffectsInPlace(target: FlowStudioEffectRecord[], source: FlowStudi
     for (const effect of source) if (!ids.has(effect.id)) target.push(effect);
 }
 
-async function withRetry<T>(task: () => Promise<T>, retries: number, delayMs: number, onRetry: (attempt: number) => void, signal?: AbortSignal, remainingMs?: () => number): Promise<T> {
-    let attempt = 0;
-    while (true) {
-        try { return await task(); } catch (caught) {
-            if (isAbortError(caught) || signal?.aborted) throw caught;
-            if (attempt >= retries) throw caught;
-            attempt += 1;
-            onRetry(attempt);
-            if (delayMs > 0) await abortableDelay(delayMs, remainingMs?.(), signal);
-        }
+/** The effects a node may cause and the idempotency key each has; used to decide whether a retry is safe. */
+function nodeEffects(node: FlowStudioNode): Array<{ effect: FlowStudioEffectKind; key?: string }> {
+    if (node.type === 'command') return [{ effect: node.command?.effect || 'command', key: node.command?.idempotencyKey }];
+    if (node.type === 'action') return (node.tools || []).map(tool => ({ effect: tool.effect || 'command', key: tool.idempotencyKey }));
+    if (node.type === 'playbook') {
+        const config = node.playbook;
+        const external = !config?.inline && !config?.graphId && !config?.graphRef;
+        return external ? [{ effect: 'custom', key: config?.idempotencyKey }] : [];
     }
+    const handler = blockHandlerFor(node.type);
+    // Blocks have no key field: a mutating block cannot declare a retry.
+    return handler ? [{ effect: handler.effectOf?.(node) ?? handler.effect }] : [];
+}
+
+function validateOnError(node: FlowStudioNode, nodes: FlowStudioNode[], base: string, error: (code: string, message: string, path: string) => void): void {
+    const onError = node.onError;
+    if (!onError) return;
+    if (onError.then === 'goto' && !onError.goto?.trim()) error('onError.goto.required', msg('validation.onErrorGotoRequired', { nodeId: node.id }), `${base}/onError/goto`);
+    if (onError.goto && !nodes.some(candidate => candidate?.id === onError.goto)) error('onError.goto.unknown', msg('validation.onErrorGotoUnknown', { nodeId: node.id, goto: onError.goto }), `${base}/onError/goto`);
+    if ((onError.retry?.times || 0) > 0 && nodeEffects(node).some(item => item.effect !== 'none' && item.effect !== 'read' && !item.key?.trim())) {
+        error('onError.retry.unsafe', msg('validation.onErrorRetryUnsafe', { nodeId: node.id }), `${base}/onError/retry`);
+    }
+}
+
+function validateOnFailure(graph: FlowStudioGraph, error: (code: string, message: string, path: string) => void): void {
+    const onFailure = graph.onFailure;
+    if (!onFailure) return;
+    if (onFailure.startFlow && onFailure.startFlow === graph.id) error('onFailure.startFlow.self', msg('validation.onFailureSelf', { graphId: graph.id }), 'onFailure/startFlow');
+    if (onFailure.notify?.includes('email') && !onFailure.email?.to?.some(item => item.trim())) error('onFailure.email.required', msg('validation.onFailureEmail'), 'onFailure/email/to');
+}
+
+/** Whether a node's `onError` may handle this failure: not a cancellation, a pause or a run limit. */
+function isHandleableNodeError(caught: unknown, signal?: AbortSignal): boolean {
+    return !(caught instanceof WaitingSignal) && !(caught instanceof RunLimitError) && !isAbortError(caught) && !signal?.aborted;
+}
+
+/** The wait before retry number `attempt` (1-based): `delayMs`, or `delayMs * 2^(attempt-1)` when exponential. */
+export function onErrorRetryDelay(retry: NonNullable<FlowStudioOnError['retry']>, attempt: number): number {
+    const base = Math.max(0, retry.delayMs || 0);
+    return retry.backoff === 'exponential' ? base * 2 ** Math.max(0, attempt - 1) : base;
 }
 
 async function abortableDelay(delayMs: number, remainingMs?: number, signal?: AbortSignal): Promise<void> {
@@ -3760,7 +3848,7 @@ async function abortableDelay(delayMs: number, remainingMs?: number, signal?: Ab
     await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => {
             cleanup();
-            if (timeoutMs < delayMs) reject(new Error(msg('error.runDuration')));
+            if (timeoutMs < delayMs) reject(new RunLimitError(msg('error.runDuration')));
             else resolve();
         }, timeoutMs);
         const onAbort = (): void => {
@@ -3870,8 +3958,6 @@ function assertSerializedLimit(value: unknown, limit: number, label: string): vo
     const bytes = serializedSize(value);
     if (bytes > limit) throw new Error(msg('error.sizeLimit', { label, limit, bytes }));
 }
-
-function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
 
 function pathParts(pathValue: string): string[] {
     const parts = pathValue.split('.').map(item => item.trim()).filter(Boolean);

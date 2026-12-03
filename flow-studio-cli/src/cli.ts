@@ -8,6 +8,7 @@ import url from 'node:url';
 import process from 'node:process';
 import {
     applyGraphRules,
+    isRecord,
     createFlowStudioTemplate,
     validateFlowStudioGraph,
     runFlowStudioGraph,
@@ -70,7 +71,8 @@ import {
 } from './provider-broker';
 import { createStandaloneProviderAdapter, runStandaloneProviderText } from './native-provider';
 import { defaultFlowConfigRoot, FlowStandaloneProviderService } from './standalone-provider';
-import { createLaunchBuilder } from './launch';
+import { createLaunchBuilder, type FlowLaunchBuilder } from './launch';
+import { runOnFailure } from './features/on-failure/index';
 import { createFeatureContext, featureUsageLines, findFeatureCommand, handleFeatureRoute, notifyRunWaiting, resolveFeatureRunInput, startFeatures } from './features/index';
 import { loadedHeavyModules } from './heavy-modules';
 
@@ -125,6 +127,15 @@ export interface FlowStudioCliOptions {
     action?: string;
     set?: string[];
     'answer-json'?: string;
+    /** `flow triggers add`: the trigger as JSON or `@file`; `flow triggers test`: the event as JSON or `@file`. */
+    trigger?: string;
+    event?: string;
+    /** `flow daemon run --logon`: the daemon starts because the user signed in. */
+    logon?: boolean;
+    /** `flow daemon settings --webhook-port <n>`. */
+    'webhook-port'?: number;
+    /** `flow tunnel start --way agent|sdk`. */
+    way?: string;
 }
 
 const DEFAULT_WEB_PORT = 4200;
@@ -1653,9 +1664,11 @@ const parseArgs = (argv: string[]): ParsedArgs => {
             break;
         }
         if (token.startsWith('--')) {
-            const [rawName, rawValue] = token.slice(2).split('=', 2);
-            if (rawValue !== undefined) {
-                addOption(rawName, rawValue);
+            // `--name=value` keeps the whole value, even one that starts with `-` or contains `=`.
+            const separator = token.indexOf('=');
+            const rawName = separator < 0 ? token.slice(2) : token.slice(2, separator);
+            if (separator >= 0) {
+                addOption(rawName, token.slice(separator + 1));
                 continue;
             }
             const next = argv[index + 1];
@@ -1839,7 +1852,7 @@ const runGraphFromFile = async (graphPath: string, options: FlowStudioCliOptions
     const launch = createLaunchBuilder({ workspaceRoot: path.dirname(path.resolve(graphPath)), graphPath, options });
     const mode = { interactive: isInteractiveTerminal() };
     const input = await resolveFeatureRunInput(graph, await parseFlowInput(options.input) ?? {}, mode, launch.feature);
-    const launchOptions = await launch.build(graph, { input });
+    const { onFinished: _onFinished, ...launchOptions } = await launch.build(graph, { input });
     const request = {
         ...launchOptions,
         defaultProvider: { ...launchOptions.defaultProvider as FlowStudioProviderBinding, reasoningEffort: options.reasoning },
@@ -1859,7 +1872,22 @@ const runGraphFromFile = async (graphPath: string, options: FlowStudioCliOptions
         };
         await notifyRunWaiting(transientRunRecord(launchOptions.graph, input, result), { ...mode, resume }, launch.feature);
     }
+    if (result.status === 'failed' && launchOptions.graph.onFailure) result = await runFailureActions(launch, transientRunRecord(launchOptions.graph, input, result));
     return result;
+};
+
+/**
+ * `onFailure` after a failed `flow run`: the started flow runs through a manager over the workspace's run store and
+ * is awaited, so it finishes before the command exits; the actions' events are added to the printed result.
+ */
+const runFailureActions = async (launch: FlowLaunchBuilder, record: FlowStudioRunRecord): Promise<FlowStudioRunResult> => {
+    const store = new FlowStudioFileRunStore(path.join(launch.workspaceRoot, '.flow-studio', 'runs'));
+    await store.initialize();
+    const manager = new FlowStudioRunManager(store);
+    const events = await runOnFailure(record, manager, launch.feature);
+    for (const event of events) if (typeof event.detail?.runId === 'string') await manager.wait(event.detail.runId);
+    const result = record.result as FlowStudioRunResult;
+    return { ...result, events: [...result.events, ...events] };
 };
 
 const handleRunCommand = async (graphPath: string, options: FlowStudioCliOptions): Promise<void> => {
@@ -2420,7 +2448,6 @@ const assertCanonicalInsideWorkspace = async (workspaceRoot: string, candidate: 
     if (relative.startsWith('..') || path.isAbsolute(relative)) throw new HttpStatusError(403, t('cli.workspace.canonicalOutside', { path: candidate }));
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const compareRunRecords = (left: FlowStudioRunRecord, right: FlowStudioRunRecord): Record<string, unknown> => {
     const leftResult = left.result;
@@ -2524,6 +2551,11 @@ const extractOptions = (args: ParsedArgs): FlowStudioCliOptions => {
         , action: toStringOption(args, 'action')
         , set: toStringArrayOption(args, 'set')
         , 'answer-json': toStringOption(args, 'json')
+        , trigger: toStringOption(args, 'trigger')
+        , event: toStringOption(args, 'event')
+        , logon: args.logon === true
+        , 'webhook-port': toNumberOption(args, 'webhook-port')
+        , way: toStringOption(args, 'way')
         , 'provider-host': providerHostOption(toStringOption(args, 'provider-host') || toStringOption(args, 'source'))
     };
     return result;

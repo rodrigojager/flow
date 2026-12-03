@@ -1,21 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FlowStudioGraph, FlowStudioTrigger } from 'flow-studio-shared';
+import type { FlowStudioGraph, FlowStudioTrigger, FlowStudioTriggerKind } from 'flow-studio-shared';
 import { ApiError, errorText, type GraphListing } from '../../api/client';
+import { href, navigate } from '../../app/router';
 import type { ScreenProps } from '../../app/routes';
 import { api } from '../../app/session';
-import { Button, Pill } from '../../design';
+import { Button, Icon, Pill } from '../../design';
 import { EMPTY_SELECTION, GraphCanvas, type GraphSelection } from '../../graph';
+import { TRIGGER_KIND_ICON } from '../../graph/GraphNodes';
 import { t } from '../../i18n';
 import { DaemonCard } from './DaemonCard';
+import { formatInZone } from './forms/ScheduleFields';
 import { HistoryCard } from './HistoryCard';
-import { formFromTrigger, freshTriggerId, newTrigger, replaceTrigger, triggerFromForm, type ScheduleForm, type ScheduleOverview } from './model';
-import { formatInZone, ScheduleFormCard } from './ScheduleForm';
+import { InternetCard } from './InternetCard';
+import { KindPicker } from './KindPicker';
+import { formFromTrigger, freshTriggerId, matchGraphPath, newTrigger, replaceTrigger, triggerFromForm, type ScheduleOverview, type TriggerForm, type TriggerListing } from './model';
+import { TriggerFormCard } from './TriggerFormCard';
+import { triggersApi } from './triggers-api';
 import './triggers.css';
 
 /** How often the daemon card and the next runs refresh while the screen is open. */
 const REFRESH_MS = 10_000;
 
-type Notice = { tone: 'ok' | 'error'; text: string };
+type Notice = { tone: 'ok' | 'error'; text: string; runId?: string };
 
 /** Field-level messages of a refused save (the server's validator), else the error itself. */
 function saveErrors(error: unknown): string[] {
@@ -23,10 +29,25 @@ function saveErrors(error: unknown): string[] {
     return [errorText(error)];
 }
 
+/** The second line of a trigger in the list: what starts it. */
+function triggerMeta(trigger: FlowStudioTrigger, listing: TriggerListing | undefined, graphId: string): string {
+    switch (trigger.kind) {
+        case 'schedule': return listing?.nextRuns[0] ? t('triggers.list.next', { time: formatInZone(listing.nextRuns[0], listing.tz) }) : listing?.cron ?? '';
+        case 'webhook': return listing?.address?.path ?? (trigger.webhook.methods ?? ['POST']).join(', ');
+        case 'folder': return trigger.folder.path;
+        case 'run': return t('triggers.list.afterRun', { graph: trigger.run.graph });
+        case 'email': return trigger.email.host;
+        case 'git': return `${trigger.git.repository} (${trigger.git.branch})`;
+        case 'logon': return t('triggers.list.atLogon');
+        case 'telegram': return `/run ${trigger.telegram?.command || graphId}`;
+    }
+}
+
 /**
- * Schedules (W5): the triggers of a flow with their schedule editor, the next runs and generated cron as the server
- * computes them (`GET /api/schedule`, never in the browser), the background service card and the trigger history.
- * Deep link: `/schedules?graph=<workspace-relative path>&trigger=<id>`.
+ * Triggers (W5): what starts each flow by itself. The triggers of a flow with one form per kind, the next runs and
+ * generated cron of schedules as the server computes them (`GET /api/schedule`, never in the browser), Test runs,
+ * the background service card and the trigger history. Deep link: `/schedules?graph=<path>&trigger=<id>`, where
+ * `<path>` is workspace-relative (or the absolute file path the editor knows).
  */
 export default function TriggersScreen({ query }: ScreenProps) {
     const [graphs, setGraphs] = useState<GraphListing[]>();
@@ -35,7 +56,9 @@ export default function TriggersScreen({ query }: ScreenProps) {
     /** The saved id of the trigger in the form; undefined with `isNew`. */
     const [selected, setSelected] = useState<string | undefined>(query.get('trigger') ?? undefined);
     const [isNew, setIsNew] = useState(false);
-    const [form, setForm] = useState<ScheduleForm>();
+    /** The kind picker of a new trigger is open. */
+    const [picking, setPicking] = useState(false);
+    const [form, setForm] = useState<TriggerForm>();
     const [dirty, setDirty] = useState(false);
     const [presets, setPresets] = useState<string[]>([]);
     const [overview, setOverview] = useState<ScheduleOverview>();
@@ -57,7 +80,7 @@ export default function TriggersScreen({ query }: ScreenProps) {
         try {
             const listed = (await api().graphs()).graphs;
             setGraphs(listed);
-            setPath(current => (current && listed.some(item => item.path === current) ? current : (listed.find(item => item.triggers.length) ?? listed[0])?.path));
+            setPath(current => matchGraphPath(listed.map(item => item.path), current) ?? (listed.find(item => item.triggers.length) ?? listed[0])?.path);
         } catch (failure) {
             setGraphs([]);
             setNotice({ tone: 'error', text: t('triggers.loadFailed', { error: errorText(failure) }) });
@@ -72,6 +95,7 @@ export default function TriggersScreen({ query }: ScreenProps) {
     }, [loadGraphs, loadOverview]);
 
     const edit = useCallback((trigger: FlowStudioTrigger | undefined, options: { isNew?: boolean } = {}) => {
+        setPicking(false);
         setIsNew(Boolean(options.isNew));
         setSelected(options.isNew ? undefined : trigger?.id);
         setForm(trigger ? formFromTrigger(trigger) : undefined);
@@ -79,9 +103,11 @@ export default function TriggersScreen({ query }: ScreenProps) {
         setErrors([]);
     }, []);
 
-    // Loading a flow: its graph file and its input presets; the trigger of the deep link, else the first one.
+    // Loading a flow (once the graph list resolved its path): its graph file and its input presets; the trigger of
+    // the deep link, else the first one.
+    const graphsLoaded = graphs !== undefined;
     useEffect(() => {
-        if (!path) {
+        if (!path || !graphsLoaded) {
             setGraph(undefined);
             setForm(undefined);
             return;
@@ -103,13 +129,15 @@ export default function TriggersScreen({ query }: ScreenProps) {
             }
         })();
         return () => { live = false; };
-    }, [path, edit]);
+    }, [path, graphsLoaded, edit]);
 
     const triggers = useMemo(() => graph?.triggers ?? [], [graph]);
     const listingOf = useCallback((id: string | undefined) => overview?.triggers.find(item => item.graph === path && item.triggerId === id), [overview, path]);
     const base = triggers.find(trigger => trigger.id === selected);
+    const webhooks = useMemo(() => (overview?.triggers ?? []).filter(item => item.graph === path && item.kind === 'webhook'), [overview, path]);
+    const otherFlows = useMemo(() => (graphs ?? []).filter(item => item.id !== graph?.id).map(item => ({ id: item.id, name: item.name })), [graphs, graph]);
 
-    const change = (patch: Partial<ScheduleForm>) => {
+    const change = (patch: Partial<TriggerForm>) => {
         setForm(current => (current ? { ...current, ...patch } : current));
         setDirty(true);
     };
@@ -123,6 +151,9 @@ export default function TriggersScreen({ query }: ScreenProps) {
         return updated;
     };
 
+    /** Asks the daemon to read the change now; without a daemon there is nothing to tell. */
+    const refreshDaemon = () => triggersApi.refresh().catch(() => undefined);
+
     const save = async () => {
         if (!form || !graph) return;
         const trigger = triggerFromForm(form, base);
@@ -134,6 +165,7 @@ export default function TriggersScreen({ query }: ScreenProps) {
             await writeTriggers(replaceTrigger(triggers, isNew ? undefined : selected, trigger));
             edit(trigger);
             setNotice({ tone: 'ok', text: t('triggers.saved', { id: trigger.id }) });
+            await refreshDaemon();
             await Promise.all([loadOverview(), loadGraphs()]);
         } catch (failure) {
             setErrors(saveErrors(failure));
@@ -149,6 +181,7 @@ export default function TriggersScreen({ query }: ScreenProps) {
             const updated = await writeTriggers(triggers.filter(trigger => trigger.id !== selected));
             edit(updated.triggers?.[0]);
             setNotice({ tone: 'ok', text: t('triggers.removed', { id: selected }) });
+            await refreshDaemon();
             await Promise.all([loadOverview(), loadGraphs()]);
         } catch (failure) {
             setNotice({ tone: 'error', text: saveErrors(failure).join(' ') });
@@ -164,10 +197,23 @@ export default function TriggersScreen({ query }: ScreenProps) {
             const answer = await api().runScheduleNow({ graph: path, trigger: selected });
             const entry = answer.entry as { runId?: unknown } | undefined;
             const runId = typeof entry?.runId === 'string' ? entry.runId : undefined;
-            setNotice({ tone: 'ok', text: runId ? t('triggers.runStarted', { runId }) : t('triggers.runRequested') });
+            setNotice({ tone: 'ok', text: runId ? t('triggers.runStarted', { runId }) : t('triggers.runRequested'), runId });
             await loadOverview();
         } catch (failure) {
             setNotice({ tone: 'error', text: failure instanceof ApiError && failure.status === 503 ? t('triggers.daemonNeeded') : errorText(failure) });
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const testTrigger = async () => {
+        if (!selected || !path) return;
+        setBusy(true);
+        try {
+            const answer = await triggersApi.test({ graph: path, trigger: selected });
+            setNotice({ tone: 'ok', text: t('triggers.testStarted', { runId: answer.runId }), runId: answer.runId });
+        } catch (failure) {
+            setNotice({ tone: 'error', text: t('triggers.testFailed', { error: errorText(failure) }) });
         } finally {
             setBusy(false);
         }
@@ -187,6 +233,8 @@ export default function TriggersScreen({ query }: ScreenProps) {
         }
     };
 
+    const startNew = (kind: FlowStudioTriggerKind) => edit(newTrigger(kind, freshTriggerId(triggers, kind)), { isNew: true });
+
     const selection: GraphSelection = useMemo(() => ({ ...EMPTY_SELECTION, triggers: selected ? [selected] : [] }), [selected]);
     const onCanvasSelect = (next: GraphSelection) => {
         const id = next.triggers.length === 1 ? next.triggers[0] : undefined;
@@ -195,6 +243,7 @@ export default function TriggersScreen({ query }: ScreenProps) {
     };
 
     const workspaceTriggers = overview?.triggers ?? [];
+    const runPath = notice?.runId ? `/runs/${encodeURIComponent(notice.runId)}` : undefined;
 
     return (
         <section className="fs-screen fs-trg" data-testid="screen-triggers" aria-labelledby="screen-triggers-title">
@@ -202,7 +251,10 @@ export default function TriggersScreen({ query }: ScreenProps) {
                 <h1 id="screen-triggers-title" className="fs-screen__title">{t('triggers.title')}</h1>
             </header>
             <p className="fs-screen__summary">{t('triggers.summary')}</p>
-            <div className="fs-trg-notice" role="status" aria-live="polite" data-testid="triggers-notice" data-tone={notice?.tone}>{notice?.text}</div>
+            <div className="fs-trg-notice" role="status" aria-live="polite" data-testid="triggers-notice" data-tone={notice?.tone}>
+                {notice?.text}
+                {runPath ? <> <a className="fs-trg-notice__link" data-testid="triggers-notice-run" href={href(runPath)} onClick={event => { event.preventDefault(); navigate(runPath); }}>{t('triggers.openRun')}</a></> : null}
+            </div>
 
             <div className="fs-trg-layout">
                 <aside className="fs-trg-side">
@@ -216,23 +268,19 @@ export default function TriggersScreen({ query }: ScreenProps) {
                         <h2 id="trigger-list-title" className="fs-trg-card__title">{t('triggers.list.title')}</h2>
                         {graph && !triggers.length && !isNew ? <p className="fs-trg-hint" data-testid="no-triggers">{t('triggers.list.empty')}</p> : null}
                         <ul className="fs-trg-list" data-testid="trigger-list">
-                            {triggers.map(trigger => {
-                                const listing = listingOf(trigger.id);
-                                return (
-                                    <li key={trigger.id}>
-                                        <button type="button" className="fs-trg-item" aria-current={!isNew && trigger.id === selected ? 'true' : undefined} data-testid={`trigger-item-${trigger.id}`} onClick={() => edit(trigger)}>
-                                            <span className="fs-trg-item__name mono">{trigger.id}</span>
-                                            {trigger.enabled === false ? <Pill>{t('triggers.list.off')}</Pill> : <Pill tone="green">{t('triggers.list.on')}</Pill>}
-                                            <span className="fs-trg-item__meta">
-                                                {listing?.nextRuns[0] ? t('triggers.list.next', { time: formatInZone(listing.nextRuns[0], listing.tz) }) : listing?.cron ?? ''}
-                                            </span>
-                                        </button>
-                                    </li>
-                                );
-                            })}
+                            {triggers.map(trigger => (
+                                <li key={trigger.id}>
+                                    <button type="button" className="fs-trg-item" aria-current={!isNew && !picking && trigger.id === selected ? 'true' : undefined} data-testid={`trigger-item-${trigger.id}`} data-kind={trigger.kind} onClick={() => edit(trigger)}>
+                                        <span className="fs-trg-item__name mono"><Icon name={TRIGGER_KIND_ICON[trigger.kind]} size={13} label={t(`triggers.kind.${trigger.kind}.label`)} /> {trigger.id}</span>
+                                        {trigger.enabled === false ? <Pill>{t('triggers.list.off')}</Pill> : <Pill tone="green">{t('triggers.list.on')}</Pill>}
+                                        <span className="fs-trg-item__meta">{triggerMeta(trigger, listingOf(trigger.id), graph?.id ?? '')}</span>
+                                    </button>
+                                </li>
+                            ))}
                         </ul>
-                        <Button icon="plus" data-testid="trigger-add" disabled={!graph || busy} onClick={() => edit(newTrigger(freshTriggerId(triggers)), { isNew: true })}>{t('triggers.list.add')}</Button>
+                        <Button icon="plus" data-testid="trigger-add" disabled={!graph || busy} aria-expanded={picking} onClick={() => setPicking(true)}>{t('triggers.list.add')}</Button>
                     </section>
+                    {webhooks.length ? <InternetCard webhooks={webhooks} /> : null}
                     {graph ? (
                         <div className="fs-trg-canvas" data-testid="trigger-canvas" aria-label={t('triggers.canvas')}>
                             <GraphCanvas graph={graph} selection={selection} onSelect={onCanvasSelect} />
@@ -241,13 +289,17 @@ export default function TriggersScreen({ query }: ScreenProps) {
                 </aside>
 
                 <div className="fs-trg-main">
-                    {form ? (
-                        <ScheduleFormCard
-                            key={isNew ? 'new' : selected}
+                    {picking && graph ? (
+                        <KindPicker onPick={startNew} onCancel={() => setPicking(false)} />
+                    ) : form ? (
+                        <TriggerFormCard
+                            key={isNew ? `new-${form.kind}` : selected}
                             form={form}
                             onChange={change}
                             presets={presets}
                             listing={isNew ? undefined : listingOf(selected)}
+                            graphId={graph?.id}
+                            otherFlows={otherFlows}
                             dirty={dirty}
                             isNew={isNew}
                             busy={busy}
@@ -255,6 +307,7 @@ export default function TriggersScreen({ query }: ScreenProps) {
                             onSave={() => void save()}
                             onRemove={() => void remove()}
                             onRunNow={() => void runNow()}
+                            onTest={() => void testTrigger()}
                         />
                     ) : (
                         <section className="fs-trg-card fs-trg-empty" data-testid="schedule-empty">

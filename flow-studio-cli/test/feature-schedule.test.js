@@ -340,7 +340,7 @@ test('flow daemon install --autostart writes the Run value and starts the daemon
     assert.equal(value.status, 0, value.stderr);
     assert.match(value.stdout, /REG_SZ/);
     assert.match(value.stdout, /-WindowStyle Hidden/);
-    assert.match(value.stdout, /'daemon' 'run'/);
+    assert.match(value.stdout, /'daemon' 'run' '--logon'"\s*$/m, 'the autostart daemon says it starts because of a logon');
     assert.ok(value.stdout.includes(configDir), 'the Run value keeps the custom config directory');
     const running = await control(configDir, 'GET', '/status');
     assert.equal(running.payload.running, true);

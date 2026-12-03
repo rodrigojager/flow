@@ -1,21 +1,15 @@
 import path from 'node:path';
-import { parseArgs } from 'node:util';
 import { t } from 'flow-studio-shared';
+import { print, printJson } from '../../print';
 import { FlowStudioFileRunStore } from '../../run-store';
 import type { FlowRunSummary, FlowRunWaitingItem } from '../../run-summary';
 import type { FlowFeature, FlowFeatureContext, FlowRouteHandler } from '../types';
 
 /** One dialog or gate waiting for a person; `runId` and `stepId` are what `flow answer` and the resume route take. */
-export interface FlowInboxItem {
+export interface FlowInboxItem extends FlowRunWaitingItem {
     runId: string;
-    stepId: string;
-    kind: FlowRunWaitingItem['kind'];
-    title: string;
     flowId: string;
     flowName: string;
-    stepLabel: string;
-    since: string;
-    dueAt?: string;
 }
 
 /** The answer of the route and of `flow inbox --json`. */
@@ -78,18 +72,12 @@ const inboxRoute: FlowRouteHandler = async ({ method, pathname, manager, sendJso
 
 /** `flow inbox`: the same items as the route, read from the workspace's run store without a server. */
 const inboxCommand = async (remaining: string[], ctx: FlowFeatureContext): Promise<void> => {
-    const commandIndex = process.argv.findIndex((arg, index) => index >= 2 && arg.toLowerCase() === 'inbox');
-    const { values } = parseArgs({
-        args: commandIndex >= 0 ? process.argv.slice(commandIndex + 1) : remaining,
-        options: { json: { type: 'boolean' }, workspace: { type: 'string' } },
-        strict: false,
-        allowPositionals: true
-    });
+    const json = ctx.options.json === true || remaining.includes('--json');
     const workspaceRoot = path.resolve(ctx.workspaceRoot);
     const store = new FlowStudioFileRunStore(path.join(workspaceRoot, '.flow-studio', 'runs'));
     const answer = inboxAnswer(await store.listSummaries());
-    if (values.json === true || ctx.options.json) process.stdout.write(`${JSON.stringify(answer, null, 2)}\n`);
-    else process.stdout.write(`${formatInbox(answer.items).join('\n')}\n`);
+    if (json) printJson(answer);
+    else print(formatInbox(answer.items).join('\n'));
 };
 
 function formatInbox(items: FlowInboxItem[]): string[] {

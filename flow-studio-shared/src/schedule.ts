@@ -1,36 +1,6 @@
 import { Cron } from 'croner';
 import { registerMessages, t } from './i18n';
-import { entryFields, entrySchema } from './input-schema';
-import type { FlowStudioBlockIssueWriter, FlowStudioBudgetSpec, FlowStudioGraph, FlowStudioTrigger } from './types';
-
-/** JSON Schema of one graph trigger; self-contained (the per-run budget is checked by the validator). */
-export const FLOW_STUDIO_TRIGGER_SCHEMA: Record<string, unknown> = {
-    type: 'object', additionalProperties: false, required: ['id', 'kind', 'enabled', 'schedule', 'overlap', 'catchUp', 'mode'],
-    properties: {
-        id: { type: 'string', minLength: 1 },
-        kind: { const: 'schedule' },
-        enabled: { type: 'boolean' },
-        schedule: {
-            type: 'object', additionalProperties: false, required: ['tz'],
-            properties: {
-                every: { type: 'string', minLength: 1 },
-                cron: { type: 'string', minLength: 1 },
-                window: {
-                    type: 'object', additionalProperties: false, required: ['from', 'to'],
-                    properties: { from: { type: 'string', pattern: '^\\d{2}:\\d{2}$' }, to: { type: 'string', pattern: '^\\d{2}:\\d{2}$' } }
-                },
-                days: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 }, uniqueItems: true },
-                tz: { type: 'string', minLength: 1 }
-            }
-        },
-        inputPreset: { type: 'string', minLength: 1 },
-        overlap: { enum: ['skip', 'queue', 'cancel'] },
-        catchUp: { enum: ['ignore', 'once'] },
-        mode: { enum: ['real', 'simulate'] },
-        budget: { type: 'object' },
-        notifyOn: { type: 'array', items: { enum: ['failure', 'needs-you'] }, uniqueItems: true }
-    }
-};
+import type { FlowStudioBlockIssueWriter, FlowStudioBudgetSpec, FlowStudioScheduleTrigger } from './types';
 
 registerMessages('triggers', {
     en: {
@@ -103,7 +73,7 @@ export function isKnownTimeZone(tz: string): boolean {
  * `every`, `window` and `days`. The window end is exclusive ("06:00" to "23:00" every 30 minutes ends at 22:30); a
  * window bound with minutes is applied exactly by `nextRuns`. Throws when the schedule cannot be compiled.
  */
-export function compileSchedule(trigger: Pick<FlowStudioTrigger, 'id' | 'schedule'>): string {
+export function compileSchedule(trigger: Pick<FlowStudioScheduleTrigger, 'id' | 'schedule'>): string {
     const { schedule } = trigger;
     if (schedule.cron?.trim()) return schedule.cron.trim().split(/\s+/).join(' ');
     if (!schedule.every?.trim()) throw new Error(t('triggers.everyOrCron', { id: trigger.id }));
@@ -136,7 +106,7 @@ function localMinutes(date: Date, tz: string): number {
     return read('hour') * 60 + read('minute');
 }
 
-function insideWindow(trigger: FlowStudioTrigger, date: Date): boolean {
+function insideWindow(trigger: FlowStudioScheduleTrigger, date: Date): boolean {
     const window = trigger.schedule.cron?.trim() ? undefined : trigger.schedule.window;
     if (!window) return true;
     const from = parseTime(window.from);
@@ -146,12 +116,12 @@ function insideWindow(trigger: FlowStudioTrigger, date: Date): boolean {
     return local >= minutesOf(from) && local < minutesOf(to);
 }
 
-function cronOf(trigger: FlowStudioTrigger): Cron {
+function cronOf(trigger: FlowStudioScheduleTrigger): Cron {
     return new Cron(compileSchedule(trigger), { timezone: trigger.schedule.tz, paused: true, mode: '5-part' });
 }
 
 /** Scheduled times strictly after `after` and at or before `until`, oldest first, at most `limit`. */
-export function runsBetween(trigger: FlowStudioTrigger, after: Date, until: Date, limit = 1000): Date[] {
+export function runsBetween(trigger: FlowStudioScheduleTrigger, after: Date, until: Date, limit = 1000): Date[] {
     const cron = cronOf(trigger);
     const found: Date[] = [];
     let cursor: Date | null = after;
@@ -164,7 +134,7 @@ export function runsBetween(trigger: FlowStudioTrigger, after: Date, until: Date
 }
 
 /** The next `count` run times of a trigger strictly after `from`; empty when the schedule cannot be compiled. */
-export function nextRuns(trigger: FlowStudioTrigger, from: Date, count: number): Date[] {
+export function nextRuns(trigger: FlowStudioScheduleTrigger, from: Date, count: number): Date[] {
     let cron: Cron;
     try {
         cron = cronOf(trigger);
@@ -185,8 +155,6 @@ export function nextRuns(trigger: FlowStudioTrigger, from: Date, count: number):
     return found;
 }
 
-const BUDGET_FIELDS: Array<keyof FlowStudioBudgetSpec> = ['maxSteps', 'maxDurationMs', 'maxCostUsd', 'maxParallelism', 'maxInputTokens', 'maxOutputTokens'];
-
 /** The budget of a scheduled run: the trigger budget, never above the graph budget. */
 export function triggerRunBudget(graphBudget: FlowStudioBudgetSpec | undefined, triggerBudget: FlowStudioBudgetSpec | undefined): FlowStudioBudgetSpec | undefined {
     if (!triggerBudget) return graphBudget;
@@ -199,11 +167,10 @@ export function triggerRunBudget(graphBudget: FlowStudioBudgetSpec | undefined, 
 }
 
 /**
- * Checks one trigger: a compilable `every` or a parseable cron, `window.from < window.to`, a known time zone, an
- * `inputPreset` when the Entry has required fields without defaults, and a budget within the graph budget.
- * Paths are relative to the trigger.
+ * The schedule-only checks of a trigger: a compilable `every` or a parseable cron, `window.from < window.to`, a known
+ * time zone, and a time that matches. Paths are relative to the trigger.
  */
-export function validateTrigger(trigger: FlowStudioTrigger, issue: FlowStudioBlockIssueWriter, graph?: FlowStudioGraph): void {
+export function validateScheduleFields(trigger: FlowStudioScheduleTrigger, issue: FlowStudioBlockIssueWriter): void {
     if (!trigger || typeof trigger !== 'object' || !trigger.schedule || typeof trigger.schedule !== 'object') return;
     const id = String(trigger.id);
     const { schedule } = trigger;
@@ -237,27 +204,4 @@ export function validateTrigger(trigger: FlowStudioTrigger, issue: FlowStudioBlo
         }
     }
     if (compiled && isKnownTimeZone(schedule.tz) && !nextRuns(trigger, new Date(), 1).length) issue('warning', 'trigger.never', t('triggers.noNextRun', { id }), 'schedule');
-    if (graph) {
-        const open = entryFields(entrySchema(graph)).filter(field => field.required && !field.hasDefault).map(field => field.name);
-        if (open.length && !trigger.inputPreset) issue('error', 'trigger.preset', t('triggers.presetRequired', { id, fields: open.join(', ') }), 'inputPreset');
-        if (trigger.budget && graph.budget) {
-            for (const field of BUDGET_FIELDS) {
-                const own = (trigger.budget as Record<string, unknown>)[field];
-                const limit = (graph.budget as Record<string, unknown>)[field];
-                if (typeof own === 'number' && typeof limit === 'number' && own > limit) issue('error', 'trigger.budget', t('triggers.budgetExceeds', { id, field }), `budget/${field}`);
-            }
-        }
-    }
-}
-
-/** Checks every trigger of a graph, plus unique ids; paths are relative to the graph. */
-export function validateGraphTriggers(graph: FlowStudioGraph, issue: FlowStudioBlockIssueWriter): void {
-    if (!Array.isArray(graph.triggers)) return;
-    const seen = new Set<string>();
-    graph.triggers.forEach((trigger, index) => {
-        if (!trigger || typeof trigger !== 'object') return;
-        if (seen.has(trigger.id)) issue('error', 'trigger.duplicate', t('triggers.duplicateId', { id: String(trigger.id) }), `triggers/${index}/id`);
-        seen.add(trigger.id);
-        validateTrigger(trigger, (kind, code, message, at) => issue(kind, code, message, `triggers/${index}${at ? `/${at}` : ''}`), graph);
-    });
 }

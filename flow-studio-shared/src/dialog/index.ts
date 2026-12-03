@@ -1,6 +1,7 @@
 import { registerMessages, t } from '../i18n';
 import type { FlowStudioDialogAction, FlowStudioDialogAnswer, FlowStudioDialogConfig } from '../types';
 import { deriveChecks, DIALOG_TYPED_VALUE_MAX_LENGTH, evaluateCheck, FlowDialogSurfaceError, readPointer, type FlowDialogField, type FlowDialogFieldError } from './checks';
+import { isRecord } from '../guards';
 
 registerMessages('dialog', {
     en: {
@@ -71,7 +72,6 @@ export interface FlowDialogValidation {
     typed?: Record<string, string[]>;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const isEmpty = (value: unknown): boolean => value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
 
 /** Type errors of one bound value; values of a choice field outside its options are added to `typed` when accepted. */

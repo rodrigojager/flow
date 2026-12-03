@@ -1,4 +1,4 @@
-import { Icon, type IconName } from '../../design';
+import { Icon, Pill, type IconName, type PillTone } from '../../design';
 import { formatRemaining } from '../../dialog';
 import { t } from '../../i18n';
 import { inboxItemKey, type InboxItem } from './inbox-api';
@@ -7,15 +7,11 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
 const KIND_ICON: Record<InboxItem['kind'], IconName> = { form: 'form', review: 'eye', gate: 'shield' };
+const KIND_TONE: Record<InboxItem['kind'], PillTone> = { form: 'blue', review: 'violet', gate: 'amber' };
 
-/** The kind badge (Form, Review, Gate), shared by the list and the selected item's header. */
-export function InboxKindBadge({ kind }: { kind: InboxItem['kind'] }) {
-    return (
-        <span className={`fs-inbox-kind fs-inbox-kind--${kind}`} data-testid="inbox-kind">
-            <Icon name={KIND_ICON[kind]} size={12} />
-            {t(`inbox.kind.${kind}`)}
-        </span>
-    );
+/** The kind pill (Form, Review, Gate), shared by the list and the selected item's header. */
+export function inboxKindPill(kind: InboxItem['kind']) {
+    return <Pill tone={KIND_TONE[kind]} icon={KIND_ICON[kind]} testId="inbox-kind">{t(`inbox.kind.${kind}`)}</Pill>;
 }
 
 /** How long an item has waited: "just now", "12 min", "3 h", "2 d". */
@@ -58,7 +54,7 @@ export function InboxList({ items, selectedKey, now, onSelect }: {
                             onClick={() => onSelect(item)}
                         >
                             <span className="fs-inbox-item__top">
-                                <InboxKindBadge kind={item.kind} />
+                                {inboxKindPill(item.kind)}
                                 {due ? (
                                     <span className={`fs-inbox-due${due.urgent ? ' fs-inbox-due--urgent' : ''}`} data-testid="inbox-due">
                                         <Icon name="clock" size={12} />

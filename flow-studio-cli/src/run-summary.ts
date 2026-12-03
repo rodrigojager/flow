@@ -1,8 +1,9 @@
-import { t, FLOW_RUN_SUMMARY_FORMAT, type FlowStudioRunStatus } from 'flow-studio-shared';
+import { t, FLOW_RUN_SUMMARY_FORMAT, FLOW_STUDIO_TRIGGER_KINDS, type FlowStudioRunStatus, type FlowStudioTriggerKind } from 'flow-studio-shared';
 import type { FlowStudioRunRecord } from './run-store';
 
-/** What started a run; a schedule's `name` is its trigger id. */
-export type FlowRunOrigin = { kind: 'manual' } | { kind: 'schedule'; name: string } | { kind: 'api' };
+/** What started a run; a trigger's `name` is its trigger id, `event` the event summary, `test` a Test run. */
+export type FlowRunOrigin = { kind: 'manual' } | { kind: 'api' }
+    | { kind: 'failure' | FlowStudioTriggerKind; name: string; event?: string; test?: boolean };
 
 /** The person a waiting run waits for: a form to fill, a review to read, or a gate to decide. */
 export interface FlowRunWaitingItem {
@@ -56,7 +57,7 @@ export interface FlowRunSummaryPage {
 }
 
 export const FLOW_RUN_STATUSES: readonly FlowStudioRunStatus[] = ['running', 'waiting', 'completed', 'failed', 'cancelled'];
-export const FLOW_RUN_ORIGINS: readonly FlowRunOrigin['kind'][] = ['manual', 'schedule', 'api'];
+export const FLOW_RUN_ORIGINS: readonly FlowRunOrigin['kind'][] = ['manual', 'api', 'failure', ...FLOW_STUDIO_TRIGGER_KINDS];
 export const FLOW_RUN_SUMMARY_PAGE_DEFAULT = 50;
 export const FLOW_RUN_SUMMARY_PAGE_MAX = 200;
 
@@ -118,9 +119,15 @@ export function queryRunSummaries(summaries: FlowRunSummary[], query: FlowRunSum
 }
 
 function originOf(record: FlowStudioRunRecord): FlowRunOrigin {
-    if (record.trigger?.kind === 'schedule') return { kind: 'schedule', name: record.trigger.triggerId || '' };
-    if (record.trigger?.kind === 'api') return { kind: 'api' };
-    return { kind: 'manual' };
+    const trigger = record.trigger;
+    if (!trigger || trigger.kind === 'manual') return { kind: 'manual' };
+    if (trigger.kind === 'api') return { kind: 'api' };
+    return {
+        kind: trigger.kind,
+        name: trigger.triggerId || '',
+        ...(trigger.summary ? { event: trigger.summary } : {}),
+        ...(trigger.test ? { test: true } : {})
+    };
 }
 
 function waitingItemOf(record: FlowStudioRunRecord): FlowRunWaitingItem | undefined {

@@ -10,11 +10,12 @@ import type {
 import { validateFlowStudioGraph } from './engine';
 import { BLOCK_HANDLERS, FLOW_STUDIO_NODE_TYPES } from './blocks/index';
 import { applyGraphRules, FLOW_STUDIO_RULE_SET_SCHEMA } from './rules';
-import { FLOW_STUDIO_TRIGGER_SCHEMA } from './schedule';
+import { FLOW_STUDIO_TRIGGER_SCHEMA } from './triggers';
+import { isRecord } from './guards';
 import { entryFields, entrySchema, FLOW_STUDIO_INPUT_CONFIG_SCHEMA } from './input-schema';
 import { locale, registerMessages, t } from './i18n';
 import './messages/engine';
-import type { FlowStudioNode, FlowStudioRuleSet } from './types';
+import type { FlowStudioNode, FlowStudioRuleSet, FlowStudioTrigger } from './types';
 
 function msg(key: string, params?: Record<string, string>): string {
     return t(`engine.${key}`, params);
@@ -67,7 +68,14 @@ registerMessages('authoring', {
         'outline.triggerEvery': 'It runs by itself every {every}{window} ({tz} time).',
         'outline.triggerCron': 'It runs by itself on the schedule "{cron}"{window} ({tz} time).',
         'outline.window': ', between {from} and {to}',
-        'outline.triggerOff': 'It has a schedule that is turned off.',
+        'outline.triggerWebhook': 'It runs when a web address receives a call (webhook "{id}").',
+        'outline.triggerFolder': 'It runs for each new file in the folder {path}.',
+        'outline.triggerRun': 'It runs when the flow "{graph}" ends.',
+        'outline.triggerEmail': 'It runs for each new e-mail in {mailbox} of {user}.',
+        'outline.triggerGit': 'It runs for each new commit on the branch {branch} of {repository}.',
+        'outline.triggerLogon': 'It runs when you sign in to the computer.',
+        'outline.triggerTelegram': 'It runs when you send /run {command} in Telegram.',
+        'outline.triggerOff': 'It has triggers that are turned off.',
         'outline.manual': 'It runs when you start it.',
         'outline.inputNone': 'It needs nothing to start.',
         'outline.input': 'It asks for: {fields}.',
@@ -134,7 +142,14 @@ registerMessages('authoring', {
         'outline.triggerEvery': 'Ele roda sozinho a cada {every}{window} (horário de {tz}).',
         'outline.triggerCron': 'Ele roda sozinho na agenda "{cron}"{window} (horário de {tz}).',
         'outline.window': ', entre {from} e {to}',
-        'outline.triggerOff': 'Ele tem uma agenda que está desligada.',
+        'outline.triggerWebhook': 'Ele roda quando um endereço web recebe uma chamada (webhook "{id}").',
+        'outline.triggerFolder': 'Ele roda para cada arquivo novo na pasta {path}.',
+        'outline.triggerRun': 'Ele roda quando o fluxo "{graph}" termina.',
+        'outline.triggerEmail': 'Ele roda para cada e-mail novo em {mailbox} de {user}.',
+        'outline.triggerGit': 'Ele roda para cada commit novo no branch {branch} de {repository}.',
+        'outline.triggerLogon': 'Ele roda quando você entra no computador.',
+        'outline.triggerTelegram': 'Ele roda quando você envia /run {command} no Telegram.',
+        'outline.triggerOff': 'Ele tem gatilhos que estão desligados.',
         'outline.manual': 'Ele roda quando você o inicia.',
         'outline.inputNone': 'Ele não precisa de nada para começar.',
         'outline.input': 'Ele pede: {fields}.',
@@ -202,10 +217,28 @@ export const FLOW_STUDIO_GRAPH_SCHEMA: Record<string, unknown> = {
         runners: { type: 'array', items: { $ref: '#/$defs/runner' } },
         subgraphs: { type: 'object', additionalProperties: { $ref: '#' } },
         triggers: { type: 'array', items: FLOW_STUDIO_TRIGGER_SCHEMA },
+        onFailure: {
+            type: 'object', additionalProperties: false,
+            properties: {
+                notify: { type: 'array', items: { enum: ['windows', 'telegram', 'email'] }, uniqueItems: true },
+                email: { type: 'object', additionalProperties: false, required: ['to'], properties: { to: { type: 'array', items: { type: 'string', minLength: 1 } } } },
+                startFlow: { type: 'string', minLength: 1 }
+            }
+        },
         nodes: { type: 'array', minItems: 1, items: { $ref: '#/$defs/node' } },
         edges: { type: 'array', items: { $ref: '#/$defs/edge' } }
     },
     $defs: {
+        onError: {
+            type: 'object', additionalProperties: false,
+            properties: {
+                retry: {
+                    type: 'object', additionalProperties: false, required: ['times', 'delayMs'],
+                    properties: { times: { type: 'integer', minimum: 0, maximum: 10 }, delayMs: { type: 'integer', minimum: 0 }, backoff: { enum: ['fixed', 'exponential'] } }
+                },
+                then: { enum: ['stop', 'continue', 'goto'] }, goto: { type: 'string', minLength: 1 }, output: { type: 'object' }
+            }
+        },
         budget: {
             type: 'object', additionalProperties: false,
             properties: {
@@ -285,10 +318,10 @@ export const FLOW_STUDIO_GRAPH_SCHEMA: Record<string, unknown> = {
         },
         commandConfig: {
             type: 'object', additionalProperties: false, required: ['command'],
-            description: 'Execucao direta de um executavel com args separados, nunca uma linha interpretada por shell. Efeitos mutaveis exigem idempotencia e zero retry automatico.',
+            description: 'Execucao direta de um executavel com args separados, nunca uma linha interpretada por shell. Efeitos mutaveis exigem idempotencia; so repetem por onError.retry com idempotencyKey.',
             properties: {
                 command: { type: 'string', minLength: 1 }, args: { type: 'array', items: { type: 'string' } }, cwd: { type: 'string' },
-                timeoutMs: { type: 'integer', minimum: 1 }, retries: { type: 'integer', minimum: 0 }, retryDelayMs: { type: 'integer', minimum: 0 },
+                timeoutMs: { type: 'integer', minimum: 1 },
                 effect: { enum: ['none', 'read', 'write', 'command', 'network', 'message', 'deploy', 'custom'] }, idempotencyKey: { type: 'string' },
                 requiredPermissions: { type: 'array', items: { type: 'string' } }
             }
@@ -334,8 +367,7 @@ export const FLOW_STUDIO_GRAPH_SCHEMA: Record<string, unknown> = {
             type: 'object', additionalProperties: false, required: ['id', 'name', 'command'],
             properties: {
                 id: { type: 'string' }, name: { type: 'string' }, command: { type: 'string' }, args: { type: 'array', items: { type: 'string' } },
-                cwd: { type: 'string' }, timeoutMs: { type: 'integer', minimum: 1 }, retries: { type: 'integer', minimum: 0 },
-                retryDelayMs: { type: 'integer', minimum: 0 }, effect: { enum: ['none', 'read', 'write', 'command', 'network', 'message', 'deploy', 'custom'] },
+                cwd: { type: 'string' }, timeoutMs: { type: 'integer', minimum: 1 }, effect: { enum: ['none', 'read', 'write', 'command', 'network', 'message', 'deploy', 'custom'] },
                 idempotencyKey: { type: 'string' }, requiredPermissions: { type: 'array', items: { type: 'string' } }
             }
         },
@@ -346,11 +378,10 @@ export const FLOW_STUDIO_GRAPH_SCHEMA: Record<string, unknown> = {
                 description: { type: 'string' }, prompt: { type: 'string' }, condition: { type: 'string' }, next: { type: 'string' },
                 tags: { type: 'array', items: { type: 'string' } }, outputs: { type: 'object', additionalProperties: { type: 'string' } },
                 provider: { $ref: '#/$defs/runnerBinding' }, runner: { $ref: '#/$defs/runnerBinding' }, tools: { type: 'array', items: { $ref: '#/$defs/tool' } },
-                retries: { type: 'integer', minimum: 0 }, retryDelayMs: { type: 'integer', minimum: 0 }, timeoutMs: { type: 'integer', minimum: 1 },
-                continueOnError: { type: 'boolean' }, toolExecMode: { enum: ['first', 'all'] }, budget: { $ref: '#/$defs/budget' }, permissions: { $ref: '#/$defs/permissions' },
+                timeoutMs: { type: 'integer', minimum: 1 }, onError: { $ref: '#/$defs/onError' }, needs: { type: 'array', uniqueItems: true, items: { enum: ['code', 'browser', 'media'] } }, toolExecMode: { enum: ['first', 'all'] }, budget: { $ref: '#/$defs/budget' }, permissions: { $ref: '#/$defs/permissions' },
                 rag: { type: 'object', additionalProperties: false, properties: { markdown: { type: 'string' }, filePath: { type: 'string' }, maxBytes: { type: 'integer', minimum: 1 } } },
                 loop: { type: 'object', additionalProperties: false, required: ['bodyStart', 'condition', 'maxIterations'], properties: { bodyStart: { type: 'string' }, condition: { type: 'string' }, maxIterations: { type: 'integer', minimum: 1 }, breakWhen: { type: 'string' } } },
-                fork: { type: 'object', additionalProperties: false, required: ['branches', 'join'], properties: { branches: { type: 'array', minItems: 1, items: { type: 'string' } }, join: { type: 'string' }, maxConcurrency: { type: 'integer', minimum: 1 }, continueOnError: { type: 'boolean' } } },
+                fork: { type: 'object', additionalProperties: false, required: ['branches', 'join'], properties: { branches: { type: 'array', minItems: 1, items: { type: 'string' } }, join: { type: 'string' }, maxConcurrency: { type: 'integer', minimum: 1 } } },
                 join: { type: 'object', additionalProperties: false, required: ['strategy'], properties: { strategy: { enum: ['all', 'any', 'quorum', 'majority'] }, quorum: { type: 'integer', minimum: 1 }, cancelRemaining: { type: 'boolean' }, reducer: { type: 'string' } } },
                 gate: { $ref: '#/$defs/gateConfig' },
                 gatePrompt: { type: 'string' }, gateDecisions: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'label', 'decision'], properties: { id: { type: 'string' }, label: { type: 'string' }, toNodeId: { type: 'string' }, decision: { enum: ['continue', 'wait', 'fail'] }, note: { type: 'string' } } } },
@@ -376,9 +407,30 @@ export function validateFlowStudioGraphSchema(value: unknown): Array<{ path: str
     if (validateAuthorGraphSchema(value)) return [];
     return (validateAuthorGraphSchema.errors || []).map(error => ({
         path: error.instancePath || '/',
-        message: error.message || msg('authoring.valueInvalid')
+        message: schemaErrorMessage(error.keyword, error.params, error.message)
     }));
 }
+
+/** The node fields ADR-0019 replaced with onError and onFailure; a graph that still has them is told what to use. */
+const REMOVED_RETRY_FIELDS = new Set(['retries', 'retryDelayMs', 'continueOnError']);
+
+function schemaErrorMessage(keyword: string, params: Record<string, unknown>, message: string | undefined): string {
+    const field = keyword === 'additionalProperties' ? params.additionalProperty : undefined;
+    if (typeof field === 'string') return msg(REMOVED_RETRY_FIELDS.has(field) ? 'authoring.removedRetryField' : 'authoring.unknownField', { field });
+    return message || msg('authoring.valueInvalid');
+}
+
+/** One example trigger per kind, listed in the authoring prompt. */
+const TRIGGER_PROMPT_EXAMPLES: FlowStudioTrigger[] = [
+    { id: 'every-30m', kind: 'schedule', enabled: true, schedule: { every: '30m', window: { from: '06:00', to: '23:00' }, tz: 'America/Sao_Paulo' }, overlap: 'skip', catchUp: 'once', mode: 'real' },
+    { id: 'webhook-1', kind: 'webhook', enabled: true, webhook: { secret: 'ORDERS_WEBHOOK_SECRET', check: 'token' }, overlap: 'queue', mode: 'real' },
+    { id: 'folder-1', kind: 'folder', enabled: true, folder: { path: 'inbox', pattern: '*.pdf', moveWhenDone: true }, overlap: 'queue', mode: 'real' },
+    { id: 'run-1', kind: 'run', enabled: true, run: { graph: 'other-flow-id', statuses: ['completed'] }, overlap: 'queue', mode: 'real' },
+    { id: 'email-1', kind: 'email', enabled: true, email: { host: 'imap.example.com', port: 993, secure: true, user: 'me@example.com', passwordSecret: 'MAIL_PASSWORD', subject: 'invoice' }, overlap: 'queue', mode: 'real' },
+    { id: 'git-1', kind: 'git', enabled: true, git: { repository: 'D:/code/app', branch: 'main' }, overlap: 'queue', mode: 'real' },
+    { id: 'logon-1', kind: 'logon', enabled: true, overlap: 'skip', mode: 'real' },
+    { id: 'telegram-1', kind: 'telegram', enabled: true, telegram: { command: 'report' }, overlap: 'queue', mode: 'real' }
+];
 
 export function createFlowStudioAuthorPrompt(request: FlowStudioAuthorRequest): string {
     const catalog = {
@@ -403,7 +455,7 @@ export function createFlowStudioAuthorPrompt(request: FlowStudioAuthorRequest): 
         [
             'Required contracts of the specialized blocks:',
             '- Context: declare query, statePaths, filePaths or tags; select the smallest scopes; always limit maxItems and maxBytes; use required=true only if its absence blocks the flow.',
-            '- Command: separate command and args; never use a shell, chained operators or inline secrets; restrict cwd, commandPatterns and requiredPermissions. A mutable effect requires idempotencyKey and retries=0.',
+            '- Command: separate command and args; never use a shell, chained operators or inline secrets; restrict cwd, commandPatterns and requiredPermissions. A mutable effect requires idempotencyKey.',
             '- Memory Write: candidatesFrom must point to a FlowStudioMemoryCandidate; policy is approved-only; choose the minimal scope, an explicit onEmpty and a stable idempotency. The runtime persists the revision only with a human receipt bound to the content digest; never treat a textual status as authorization.',
             '- Playbook: use a stable playbookId; choose exactly one implementation (graphId, graphRef, inline or external host); map input and output. An external host requires idempotencyKey.',
             '- Dynamic Parallel: itemsFrom must return an array; declare an embedded worker, itemVariable, concurrency and maxItems; choose failurePolicy, failureThreshold when applicable, joinStrategy and outputPath.',
@@ -413,13 +465,17 @@ export function createFlowStudioAuthorPrompt(request: FlowStudioAuthorRequest): 
         [
             'No-code conditions and schedules:',
             `- Router: prefer "rules" { combine: "all" | "any", items: [{ path, op, value }] } over a hand-written condition; paths are state paths, op is one of exists, notExists, eq, ne, gt, gte, lt, lte, contains, lengthGt, lengthEq, matches. The condition is generated from the rules; route with edge guards "condition === true" and "condition === false". Example rules: ${JSON.stringify({ combine: 'all', items: [{ path: 'news.fresh', op: 'lengthGt', value: 0 }] })}`,
-            '- A flow that must run by itself declares graph "triggers": [{ id, kind: "schedule", enabled, schedule: { every: "30m" | cron, window?: { from: "06:00", to: "23:00" }, tz }, overlap: "skip", catchUp: "once", mode: "real" }].',
+            '- A flow that must run by itself declares graph "triggers": each has id, kind, enabled, overlap ("skip" | "queue" | "cancel"), mode ("real" | "simulate"), optional inputPreset, budget and notifyOn, and the fields of its kind under a key named like the kind. The run receives the event as input.event. One example per kind:',
+            ...TRIGGER_PROMPT_EXAMPLES.map(example => `  - ${example.kind}: ${JSON.stringify(example)}`),
             '- The Entry block (type input) declares what a run needs in input.schema (JSON Schema properties with title, default and x-flow-widget "textarea" or "file").'
         ].join('\n'),
         [
             'Limits, safety and state:',
             '- Every Loop has maxIterations; every fan-out has maxItems and concurrency; every tournament has maxComparisons; every effect and external call has a timeout.',
-            '- Mutable effects (write, command, network, message, deploy, custom) declare effect, idempotencyKey and requiredPermissions, and get no automatic retry after an ambiguous result.',
+            '- Mutable effects (write, command, network, message, deploy, custom) declare effect, idempotencyKey and requiredPermissions; they may retry only with that key.',
+            `- Needs: an agent node may declare "needs" ("code", "browser", "media") when its task requires writing and running code, a browser or media tools; bind it to the codex or opencode runner.`,
+            `- Errors: any node may declare "onError" { retry?: { times, delayMs, backoff: "fixed" | "exponential" }, then: "stop" | "continue" | "goto", goto?: <node id>, output?: <object merged into the state on continue> }. Default: no retry, then "stop". "goto" moves to that node with error { message, nodeId, attempts } in the state. Example: ${JSON.stringify({ retry: { times: 2, delayMs: 2000, backoff: 'exponential' }, then: 'goto', goto: 'report-problem' })}`,
+            `- A graph may declare "onFailure" { notify?: ["windows" | "telegram" | "email"], email?: { to: [addresses] }, startFlow?: <another graph id> }; it runs after a run has failed, and startFlow receives the failed run as input.event { runId, graphId, error, state }. Example: ${JSON.stringify({ notify: ['telegram'], startFlow: 'incident-report' })}`,
             '- Graph and node permissions intersect: a node never widens the global policy. Use minimal allowlists for commands, directories and hosts.',
             '- Create a global budget of steps, duration, cost, tokens and parallelism; add node budgets where the risk justifies them.',
             '- Use simple, safe state paths, explicit outputs, namespaces and reducers when branches can write together. Avoid hidden state and unbounded cycles.'
@@ -467,10 +523,6 @@ function parseAuthorPayload(raw: unknown): Record<string, unknown> {
     const parsed = JSON.parse(source) as unknown;
     if (!isRecord(parsed)) throw new Error(msg('authoring.notObject'));
     return parsed;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function describeRules(rules: FlowStudioRuleSet): string {
@@ -523,6 +575,26 @@ function stepsInOrder(graph: FlowStudioGraph): FlowStudioNode[] {
     return ordered;
 }
 
+/** One sentence saying what starts the flow, per trigger kind. */
+function describeTrigger(trigger: FlowStudioTrigger, graph: FlowStudioGraph): string {
+    switch (trigger.kind) {
+        case 'schedule': {
+            const schedule = trigger.schedule;
+            const window = schedule.window ? t('authoring.outline.window', { from: schedule.window.from, to: schedule.window.to }) : '';
+            return schedule.every
+                ? t('authoring.outline.triggerEvery', { every: schedule.every, window, tz: schedule.tz })
+                : t('authoring.outline.triggerCron', { cron: schedule.cron ?? '', window, tz: schedule.tz });
+        }
+        case 'webhook': return t('authoring.outline.triggerWebhook', { id: trigger.id });
+        case 'folder': return t('authoring.outline.triggerFolder', { path: trigger.folder.path });
+        case 'run': return t('authoring.outline.triggerRun', { graph: trigger.run.graph });
+        case 'email': return t('authoring.outline.triggerEmail', { mailbox: trigger.email.mailbox || 'INBOX', user: trigger.email.user });
+        case 'git': return t('authoring.outline.triggerGit', { branch: trigger.git.branch, repository: trigger.git.repository });
+        case 'logon': return t('authoring.outline.triggerLogon');
+        case 'telegram': return t('authoring.outline.triggerTelegram', { command: trigger.telegram?.command || graph.id });
+    }
+}
+
 /**
  * A plain-text outline of a flow in the current locale, built without a model: what starts it, what it asks for,
  * its steps in order, where it waits for a person and which sites it may reach. `explainFlow` falls back to it.
@@ -532,13 +604,7 @@ export function describeFlowStudioGraph(graph: FlowStudioGraph): string {
     if (graph.description?.trim()) lines.push(graph.description.trim());
     const triggers = graph.triggers || [];
     const active = triggers.filter(trigger => trigger.enabled);
-    for (const trigger of active) {
-        const schedule = trigger.schedule;
-        const window = schedule.window ? t('authoring.outline.window', { from: schedule.window.from, to: schedule.window.to }) : '';
-        lines.push(schedule.every
-            ? t('authoring.outline.triggerEvery', { every: schedule.every, window, tz: schedule.tz })
-            : t('authoring.outline.triggerCron', { cron: schedule.cron ?? '', window, tz: schedule.tz }));
-    }
+    for (const trigger of active) lines.push(describeTrigger(trigger, graph));
     if (!active.length) lines.push(t(triggers.length ? 'authoring.outline.triggerOff' : 'authoring.outline.manual'));
     const fields = entryFields(entrySchema(graph)).map(field => typeof field.schema.title === 'string' ? field.schema.title : field.name);
     lines.push(fields.length ? t('authoring.outline.input', { fields: fields.join(', ') }) : t('authoring.outline.inputNone'));

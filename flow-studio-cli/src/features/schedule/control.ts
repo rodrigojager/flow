@@ -23,6 +23,10 @@ export interface FlowDaemonControlHandlers {
     resume(): Promise<unknown>;
     runNow(body: Record<string, unknown>): Promise<unknown>;
     stop(): Promise<unknown>;
+    /** Ticks now (after a save in the Studio). */
+    tick(): Promise<unknown>;
+    /** An action of a daemon module: `POST /modules/<name>/<action>`. */
+    module(name: string, action: string, body: Record<string, unknown>): Promise<unknown>;
 }
 
 /** A refusal the control endpoint answers with this HTTP status. */
@@ -52,7 +56,7 @@ async function readBody(request: http.IncomingMessage): Promise<Record<string, u
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
 }
 
-/** Loopback-only control endpoint: `GET /status`, `POST /pause`, `/resume`, `/run-now`, `/stop`. */
+/** Loopback-only control endpoint: `GET /status`, `POST /pause`, `/resume`, `/run-now`, `/stop`, `/tick`, `/modules/<name>/<action>`. */
 export async function startControlServer(token: string, handlers: FlowDaemonControlHandlers): Promise<{ endpoint: string; close(): Promise<void> }> {
     const server = http.createServer(async (request, response) => {
         const send = (status: number, payload: unknown): void => {
@@ -72,6 +76,9 @@ export async function startControlServer(token: string, handlers: FlowDaemonCont
             if (pathname === '/resume') return send(200, await handlers.resume());
             if (pathname === '/run-now') return send(200, await handlers.runNow(body));
             if (pathname === '/stop') return send(200, await handlers.stop());
+            if (pathname === '/tick') return send(200, await handlers.tick());
+            const moduleAction = pathname.match(/^\/modules\/([a-z0-9-]+)\/([a-z0-9-]+)$/);
+            if (moduleAction) return send(200, await handlers.module(moduleAction[1], moduleAction[2], body));
             return send(404, { ok: false });
         } catch (error) {
             send(error instanceof FlowDaemonControlError ? error.status : 500, { ok: false, error: error instanceof Error ? error.message : String(error) });
@@ -111,7 +118,7 @@ export async function removeControlInfo(pid: number): Promise<void> {
 }
 
 /** Calls the running daemon; undefined when no daemon answers. */
-export async function daemonRequest(method: 'GET' | 'POST', pathname: string, body?: Record<string, unknown>): Promise<{ status: number; payload: Record<string, unknown> } | undefined> {
+export async function daemonRequest(method: 'GET' | 'POST', pathname: string, body?: Record<string, unknown>, timeoutMs = CLIENT_TIMEOUT_MS): Promise<{ status: number; payload: Record<string, unknown> } | undefined> {
     const info = await readControlInfo();
     if (!info) return undefined;
     try {
@@ -119,7 +126,7 @@ export async function daemonRequest(method: 'GET' | 'POST', pathname: string, bo
             method,
             headers: { [DAEMON_TOKEN_HEADER]: info.token, ...(body ? { 'content-type': 'application/json' } : {}) },
             body: body ? JSON.stringify(body) : undefined,
-            signal: AbortSignal.timeout(CLIENT_TIMEOUT_MS)
+            signal: AbortSignal.timeout(timeoutMs)
         });
         return { status: response.status, payload: await response.json() as Record<string, unknown> };
     } catch {

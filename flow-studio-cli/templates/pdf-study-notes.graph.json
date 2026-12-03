@@ -26,6 +26,7 @@
     {
       "id": "read-pdf", "type": "context", "label": "$t{pdfStudyNotes.readPdf}",
       "context": { "statePaths": ["study.pdf", "study.focus"], "maxItems": 10, "maxBytes": 262144, "outputPath": "study.context" },
+      "onError": { "retry": { "times": 2, "delayMs": 2000, "backoff": "exponential" } },
       "next": "write-notes", "position": { "x": 260, "y": 120 }
     },
     {

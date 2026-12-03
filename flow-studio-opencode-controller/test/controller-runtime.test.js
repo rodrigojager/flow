@@ -38,10 +38,10 @@ test('compiled app host selects absolute PATH Node and preserves CLI boundaries'
     assert.notEqual(file, process.execPath);
     assert.match(args[0], /[\\/]flow[^\\/]*[\\/]lib[\\/]index\.js$/);
     assert.deepEqual(args.slice(1), [
-        'serve', graphFile, '--host', '127.0.0.1', '--port', '43210', '--workspace', workspace,
-        '--token', 'host-test-token', '--provider-host', 'opencode', '--memory-exec', command,
-        '--provider-exec', `host=${command}`, '--tool-exec', `tool=${command}`, '--playbook-exec', `book=${command}`,
-        '--allow-command', command, '--allow-runner-host', 'opencode', '--allow-graph-tools', '--allow-graph-runners'
+        'serve', graphFile, '--host=127.0.0.1', '--port=43210', `--workspace=${workspace}`,
+        '--token=host-test-token', '--provider-host=opencode', `--memory-exec=${command}`,
+        `--provider-exec=host=${command}`, `--tool-exec=tool=${command}`, `--playbook-exec=book=${command}`,
+        `--allow-command=${command}`, '--allow-runner-host=opencode', '--allow-graph-tools', '--allow-graph-runners'
     ]);
     assert.equal(options.cwd, workspace);
     assert.equal(options.env, process.env);

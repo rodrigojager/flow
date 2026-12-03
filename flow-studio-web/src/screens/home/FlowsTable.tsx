@@ -11,11 +11,15 @@ function formatDate(iso: string): string {
     return Number.isNaN(date.getTime()) ? iso : date.toLocaleString(currentLocale(), { dateStyle: 'short', timeStyle: 'short' });
 }
 
+/** The first enabled trigger's rule ("Every 30m", "Webhook"), and how many more there are. */
 function triggerText(flow: GraphListing): string {
     const enabled = flow.triggers.filter(trigger => trigger.enabled !== false);
     if (!enabled.length) return t('home.trigger.manual');
-    const schedule = enabled[0].schedule;
-    const rule = schedule?.every ? t('home.trigger.every', { every: schedule.every }) : schedule?.cron ? t('home.trigger.cron', { cron: schedule.cron }) : t('home.trigger.scheduled');
+    const first = enabled[0];
+    const schedule = first.kind === 'schedule' ? first.schedule : undefined;
+    const rule = first.kind !== 'schedule'
+        ? t(`home.trigger.kind.${first.kind}`)
+        : schedule?.every ? t('home.trigger.every', { every: schedule.every }) : schedule?.cron ? t('home.trigger.cron', { cron: schedule.cron }) : t('home.trigger.scheduled');
     return enabled.length > 1 ? t('home.trigger.more', { rule, count: enabled.length - 1 }) : rule;
 }
 

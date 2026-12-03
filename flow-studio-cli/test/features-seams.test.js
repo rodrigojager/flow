@@ -19,7 +19,7 @@ const EXAMPLE_GRAPH = path.resolve(PACKAGE_ROOT, '..', 'examples', 'primeiro-flo
 const FAKE_SECRET = 'fake-secret-value-for-tests-only';
 
 test('FEATURES lists the plan features once, each with a key-parity bundle', () => {
-    assert.deepEqual(FEATURES.map(feature => feature.id), ['input', 'http-rss', 'data', 'chart', 'notify', 'mcp', 'schedule', 'dialog', 'templates', 'pack', 'runs', 'inbox']);
+    assert.deepEqual(FEATURES.map(feature => feature.id), ['input', 'http-rss', 'data', 'chart', 'notify', 'mcp', 'schedule', 'triggers', 'dialog', 'templates', 'pack', 'runs', 'inbox', 'on-failure']);
     assert.equal(new Set(HOST_FEATURES.map(feature => feature.id)).size, HOST_FEATURES.length);
     const messages = registeredMessages();
     for (const feature of FEATURES) {

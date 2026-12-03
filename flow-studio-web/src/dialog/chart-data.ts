@@ -6,6 +6,8 @@
  * - a list of numbers;
  * - an object `{ kind?, rows | points | data }` wrapping one of the above, where `kind` is bar, line, area or pie.
  */
+import { isRecord } from '../api/guards';
+
 export type ChartKind = 'bar' | 'line' | 'area' | 'pie';
 
 export interface ChartSeriesData {
@@ -16,7 +18,6 @@ export interface ChartSeriesData {
 }
 
 const KINDS: ChartKind[] = ['bar', 'line', 'area', 'pie'];
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 export function chartSeries(data: unknown): ChartSeriesData | undefined {
     let kind: ChartKind = 'bar';

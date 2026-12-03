@@ -4,6 +4,7 @@ import {
     applyEntryDefaults,
     entryFields,
     entrySchema,
+    isRecord,
     t,
     validateFlowStudioInput,
     type FlowStudioGraph,
@@ -52,7 +53,6 @@ export async function resolveRunInput(
     return resolved;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 async function readGraphFile(file: string): Promise<FlowStudioGraph> {
     const graph = JSON.parse(await fs.readFile(file, 'utf8')) as FlowStudioGraph;

@@ -227,6 +227,62 @@ typed ones in `typed` (for example `{ "channel": ["Podcast"] }`), so later steps
 terminal, pass typed values with `flow answer --data`; on Telegram, "Other…" asks for a reply that becomes the typed
 value.
 
+## Flow 2.1: triggers, webhooks, tunnel, error handling and AI tasks
+
+**Trigger kinds.** A graph's `triggers` list holds triggers of eight kinds, each with `id`, `enabled`, `overlap`
+(`skip`, `queue` or `cancel`), `mode` (`real` or `simulate`) and optional `inputPreset`, `budget` and `notifyOn`:
+`schedule`, `webhook` (`webhook: { secret, check: token|hmac-sha256, header?, prefix?, encoding?, methods? }`),
+`folder` (`folder: { path, pattern?, includeExisting?, moveWhenDone?, recursive? }`; a file starts a run once it is
+stable, and `moveWhenDone` moves it to `processed/` or `failed/`), `run` (`run: { graph, statuses? }`, the end of
+another flow's run; a loop stops after one round), `email` (IMAP: `email: { host, port, secure, user, passwordSecret,
+mailbox?, from?, subject?, markRead? }`; attachments are saved under `.flow-studio/inbox/`), `git` (`git: { repository,
+branch }`, new commits), `logon` (once per logon, when the daemon starts with `--logon`, as its autostart entry does)
+and `telegram` (`telegram: { command? }`, the bot command `/run <command> [text]`; `/flows` lists them). The per-user
+daemon handles every kind. The event becomes `input.event` of the run, and the run's origin in `flow runs` and the Runs
+screen is the trigger kind with the trigger id and a one-line event summary.
+
+- `flow triggers list [--json] | add <graph> --trigger <json|@file> | enable|disable|remove <graph> <trigger> | test
+  <graph> <trigger> [--event <json|@file>] [--json] | url <graph> <trigger> [--json]` lists and edits the triggers of
+  every kind. `test` starts a Test run with a sample event of the trigger's kind (or `--event`); `url` prints
+  `{ localUrl, path, check, header }` of a webhook trigger.
+- `flow runs --origin manual|api|failure|schedule|webhook|folder|run|email|git|logon|telegram` filters runs by origin.
+- `flow daemon settings [--webhook-port <port>] [--json]` shows or changes the per-user daemon settings
+  (`daemon-settings.json` in the Flow config directory; the webhook port is 4785 by default). The Studio's background
+  service card changes the same port (`POST /api/schedule/settings`); a running daemon uses it after a restart.
+- Logon triggers fire when the daemon starts at sign-in: through its autostart entry, or through a packaged app started
+  at sign-in. An autostart entry written by 2.0 lacks `--logon`: run `flow daemon install --autostart` once after
+  upgrading.
+
+**Webhook address and secrets.** The daemon's webhook listener binds only to `127.0.0.1`. A webhook trigger answers at
+`http://127.0.0.1:<port>/hooks/<workspace id>/<graph id>/<trigger id>`; the workspace id is the first 12 hex characters
+of a SHA-256 of the workspace folder's path, so **moving a workspace folder changes its webhook addresses**. The trigger
+names a vault secret (`flow secrets set <name>`), never its value. With `check: token` the caller sends the secret in the
+`X-Flow-Token` header (or `header`), or the `token` query parameter; with `check: hmac-sha256` it sends the HMAC-SHA256
+of the raw body, keyed by the secret, in `header`, after an optional `prefix` (such as `sha256=`), in `hex` or
+`base64`. The answers are 202 with the run id (or queued), 401 for a wrong secret (recorded as refused, without the
+secret), 404, 405, 413 past 1 MB, 429 when the overlap rule skips or the queue is full, 503 while paused or when the
+secret is missing, and 400 for a body that is not valid JSON. Headers carrying the secret never reach the run.
+
+**Receive from the internet.** `flow tunnel status|start|stop [--way agent|sdk] [--json]`, the Studio's Receive from
+the internet card on the Triggers tab, and `GET /api/tunnel` (`POST /api/tunnel/start|stop|way`) expose only the
+webhook listener through ngrok and show the public address of each webhook. The way is the installed ngrok agent
+(found on the PATH or in its usual install folders) or the ngrok SDK with the token saved in the vault as
+`NGROK_AUTHTOKEN`; the choice is kept per user in `daemon-settings.json`, and the tunnel opens again when the daemon
+starts.
+
+**Error handling.** One `onError` per node: `{ retry?: { times, delayMs, backoff?: fixed|exponential }, then?:
+stop|continue|goto, goto?, output? }`. Retries emit `node.retry`; `continue` deep-merges `output` into the state and
+follows the node's edges; `goto` moves to the named node with `error { message, nodeId, attempts }` in the state; both
+emit `node.handled`. Cancellation, pauses and run limits are never handled. A node with a mutating effect may retry only
+with an idempotency key. One `onFailure` per graph: `{ notify?, email?: { to }, startFlow? }` notifies, sends e-mail and
+starts another flow of the workspace with the failed run as `input.event` (origin `failure`); a run started by a
+failure starts no further flow. `retries`, `retryDelayMs` and `continueOnError` are no longer part of the format.
+
+**AI tasks.** The editor's palette has an AI tasks group of ready agent steps: Summarize (length), Translate (language),
+Classify (2 to 12 categories, with a router by category), and Write and run code, Browse the web and Process media,
+which declare `needs` (`code`, `browser`, `media`); `flow validate` warns when such a node's runner is neither Codex nor
+OpenCode.
+
 ## Host-owned production and visual review
 
 Opt-in library modules are available to trusted hosts. They are not enabled by

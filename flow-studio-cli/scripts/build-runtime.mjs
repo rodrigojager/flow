@@ -60,8 +60,9 @@ await build({
     minify: true,
     legalComments: 'none',
     logLevel: 'error',
-    // postject only serves the Node < 25.5 pack path, which never runs inside the runtime.
-    external: ['postject'],
+    // postject only serves the Node < 25.5 pack path, which never runs inside the runtime. The ngrok SDK is a native
+    // module; packaged apps do not offer the tunnel.
+    external: ['postject', '@ngrok/ngrok'],
     banner: { js: 'const __flowRuntimeDir = folder => require("node:path").join(__dirname, "..", folder);' },
     plugins: [libDirname]
 });

@@ -1,4 +1,4 @@
-import { t, validateDialogAnswer, type FlowDialogFieldError, type FlowDialogViewer, type FlowStudioDialogAnswer, type FlowStudioDialogConfig } from 'flow-studio-shared';
+import { isRecord, t, validateDialogAnswer, type FlowDialogFieldError, type FlowDialogViewer, type FlowStudioDialogAnswer, type FlowStudioDialogConfig } from 'flow-studio-shared';
 import type { FlowLaunchBuilder } from '../../launch';
 import type { FlowStudioRunManager } from '../../run-manager';
 import type { FlowStudioRunRecord } from '../../run-store';
@@ -24,7 +24,6 @@ export interface FlowOpenDialog {
     dueAt?: string;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /** The open dialog of a run that waits on a Dialog node; undefined otherwise. */
 export function openDialogOf(record: FlowStudioRunRecord): FlowOpenDialog | undefined {

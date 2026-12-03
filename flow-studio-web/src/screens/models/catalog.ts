@@ -4,6 +4,7 @@
  */
 import type { ProviderCatalog } from '../../api/client';
 import { t } from '../../i18n';
+import { isRecord } from '../../api/guards';
 
 export interface AuthPrompt {
     type: 'text' | 'select';
@@ -49,7 +50,6 @@ export interface Catalog {
     providers: CatalogProvider[];
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const text = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
 const num = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
 

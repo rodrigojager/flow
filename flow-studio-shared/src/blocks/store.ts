@@ -3,6 +3,7 @@ import { registerMessages, t } from '../i18n';
 import { FLOW_STUDIO_RULE_SET_SCHEMA } from '../rules';
 import type { FlowStudioBlockHandler, FlowStudioBlockRuntime, FlowStudioContext, FlowStudioDataService, FlowStudioRuleSet, FlowStudioStoreConfig } from '../types';
 import { validateBlockConfig } from './common';
+import { isRecord } from '../guards';
 
 registerMessages('blocks', {
     en: {
@@ -45,7 +46,6 @@ type StoreOperation = FlowStudioStoreConfig['operation'];
 const ITEM_OPERATIONS: readonly StoreOperation[] = ['insert', 'filterNew', 'update'];
 const READ_OPERATIONS: readonly StoreOperation[] = ['find', 'filterNew'];
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 export function readStatePath(source: unknown, pathValue: string): unknown {
     let cursor = source;

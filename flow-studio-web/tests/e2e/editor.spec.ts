@@ -77,7 +77,8 @@ test.describe('Editor', () => {
             await expect(page.getByTestId('field-label')).toBeVisible();
             await page.getByTestId('tab-run').click();
             await expect(page.getByTestId('panel-run')).toBeVisible();
-            await expect(page.getByTestId('field-retries')).toBeVisible();
+            await expect(page.getByTestId('on-error-section')).toBeVisible();
+            await expect(page.getByTestId('field-onError_retry_times')).toBeVisible();
             await page.getByTestId('tab-json').click();
             await expect(page.getByTestId('node-json')).toHaveValue(new RegExp(`"type": "${type}"`));
             const nodeId = await page.getByTestId('node-id').innerText();
@@ -309,11 +310,11 @@ test.describe('Editor', () => {
         await page.getByTestId('tab-configure').click();
         await expect(page.getByTestId('field-description')).toHaveValue('From JSON');
         await page.getByTestId('tab-run').click();
-        await page.getByTestId('field-retries').fill('2');
+        await page.getByTestId('field-onError_retry_times').fill('2');
         await page.getByTestId('field-next').selectOption('relatorio');
         await saveAndWait(page);
         const node = savedGraph(flowServer).nodes.find(item => item.id === 'planejador')!;
-        expect(node).toMatchObject({ description: 'From JSON', retries: 2, next: 'relatorio' });
+        expect(node).toMatchObject({ description: 'From JSON', onError: { retry: { times: 2, delayMs: 0 } }, next: 'relatorio' });
     });
 
     test('PAR-12: palette search ignores accents, has groups, an empty state and clear', async ({ page, flowServer }) => {

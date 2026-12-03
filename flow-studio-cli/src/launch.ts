@@ -1,6 +1,6 @@
 import type { FlowStudioGraph } from 'flow-studio-shared';
 import type { FlowStudioCliOptions } from './cli';
-import { createBlockServices, createFeatureContext } from './features/index';
+import { createBlockServices, createFeatureContext, runFinishedHooks } from './features/index';
 import type { FlowFeatureContext } from './features/types';
 import type { FlowStudioRunLaunchOptions } from './run-manager';
 
@@ -23,7 +23,11 @@ export function createLaunchBuilder(args: { workspaceRoot: string; graphPath: st
         graphPath: args.graphPath,
         feature,
         async build(graph, body) {
-            return { ...await core(graph, body), services: createBlockServices(feature) };
+            return {
+                ...await core(graph, body),
+                services: createBlockServices(feature),
+                onFinished: (record, manager) => runFinishedHooks(record, manager, feature)
+            };
         }
     };
 }

@@ -1,9 +1,29 @@
-import type { FlowStudioRunStatus } from 'flow-studio-shared';
+import type { FlowStudioRunStatus, FlowStudioTriggerKind } from 'flow-studio-shared';
 import { api } from '../../app/session';
 
 export type RunStatus = FlowStudioRunStatus;
-export type RunOrigin = { kind: 'manual' } | { kind: 'schedule'; name: string } | { kind: 'api' };
+/**
+ * What started a run; mirrors `FlowRunOrigin` of the CLI. A trigger's `name` is its trigger id, `event` the event
+ * summary and `test` marks a Test run.
+ */
+export type RunOrigin = { kind: 'manual' } | { kind: 'api' }
+    | { kind: 'failure' | FlowStudioTriggerKind; name: string; event?: string; test?: boolean };
 export type RunOriginKind = RunOrigin['kind'];
+/** Every origin, in the order the filter offers them (the CLI's `FLOW_RUN_ORIGINS`). */
+export const RUN_ORIGINS = ['manual', 'api', 'failure', 'schedule', 'webhook', 'folder', 'run', 'email', 'git', 'logon', 'telegram'] as const satisfies readonly RunOriginKind[];
+/** Fails to compile when an origin kind is missing from the list. */
+const ALL_ORIGINS_LISTED: [Exclude<RunOriginKind, (typeof RUN_ORIGINS)[number]>] extends [never] ? true : false = true;
+void ALL_ORIGINS_LISTED;
+
+/** What a waiting run waits on; mirrors `FlowRunWaitingItem` of the CLI's run summaries. */
+export interface RunWaitingItem {
+    kind: 'form' | 'review' | 'gate';
+    title: string;
+    stepId: string;
+    stepLabel: string;
+    since: string;
+    dueAt?: string;
+}
 
 /** One row of the runs list; mirrors `FlowRunSummary` of `flow-studio-cli/src/run-summary.ts`. */
 export interface RunSummary {
@@ -19,7 +39,7 @@ export interface RunSummary {
     stepsTotal: number;
     costUsd: number;
     tokens: number;
-    waiting?: { kind: 'form' | 'review' | 'gate'; title: string; stepId: string; stepLabel: string; since: string; dueAt?: string };
+    waiting?: RunWaitingItem;
     error?: string;
 }
 

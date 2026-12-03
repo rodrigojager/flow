@@ -1,36 +1,103 @@
 {
-    "title": "Schedules",
-    "summary": "When each flow runs on its own: the schedule editor, the next runs as the background service computes them, the service itself and what it decided.",
+    "title": "Triggers",
+    "summary": "What starts each flow by itself: schedules, web addresses, folders, other flows, e-mail, Git, logon and Telegram. Test each trigger, see the next runs as the background service computes them, the service itself and what it decided.",
     "loading": "Loading…",
-    "loadFailed": "Could not load the schedules: {error}",
+    "loadFailed": "Could not load the triggers: {error}",
     "flow": "Flow",
     "noFlow": "Pick a flow first.",
     "noFlows": "No flows in this workspace yet. Create one on the Flows screen.",
     "canvas": "Flow preview with its trigger cards",
-    "pickOrAdd": "Pick a schedule on the left or add one.",
-    "pickFlow": "Pick a flow to see its schedules.",
-    "saved": "Saved the schedule \"{id}\".",
-    "removed": "Removed the schedule \"{id}\".",
+    "pickOrAdd": "Pick a trigger on the left or add one.",
+    "pickFlow": "Pick a flow to see its triggers.",
+    "saved": "Saved the trigger \"{id}\".",
+    "removed": "Removed the trigger \"{id}\".",
     "runStarted": "The background service started run {runId}.",
     "runRequested": "The background service received the request.",
     "daemonNeeded": "Run now needs the background service. Start it with: flow daemon install",
+    "testStarted": "Started the test run {runId} with a sample event.",
+    "testFailed": "Could not start the test run: {error}",
+    "openRun": "Open run",
     "list": {
-        "title": "Schedules of this flow",
-        "empty": "This flow has no schedule yet.",
+        "title": "Triggers of this flow",
+        "empty": "This flow has no trigger yet.",
         "on": "On",
         "off": "Off",
         "next": "Next: {time}",
-        "add": "Add schedule"
+        "add": "Add trigger",
+        "afterRun": "After {graph}",
+        "atLogon": "At logon"
+    },
+    "picker": {
+        "title": "What starts this flow?",
+        "cancel": "Cancel"
+    },
+    "kind": {
+        "schedule": {
+            "label": "Schedule",
+            "help": "At set times: every few minutes, hours or days, or a cron expression.",
+            "new": "New schedule"
+        },
+        "webhook": {
+            "label": "Webhook",
+            "help": "A web address another app calls, checked with a secret from the vault.",
+            "new": "New webhook"
+        },
+        "folder": {
+            "label": "Folder",
+            "help": "A new file in a folder, one run per file.",
+            "new": "New folder trigger"
+        },
+        "run": {
+            "label": "Run finished",
+            "help": "When a run of another flow ends.",
+            "new": "New run finished trigger"
+        },
+        "email": {
+            "label": "E-mail",
+            "help": "A new message in a mailbox, checked every minute.",
+            "new": "New e-mail trigger"
+        },
+        "git": {
+            "label": "Git",
+            "help": "New commits on a branch of a local repository.",
+            "new": "New Git trigger"
+        },
+        "logon": {
+            "label": "Logon",
+            "help": "Once each time you log on to this computer.",
+            "new": "New logon trigger"
+        },
+        "telegram": {
+            "label": "Telegram",
+            "help": "A /run command from your Telegram chat.",
+            "new": "New Telegram trigger"
+        }
     },
     "form": {
-        "newTitle": "New schedule",
-        "title": "Schedule {id}",
+        "title": "{kind} {id}",
         "unsaved": "Unsaved",
         "enabled": "Enabled",
         "id": "Id",
         "idHelp": "Unique in this flow; the history and the CLI use it.",
-        "idRequired": "The schedule needs an id.",
-        "idTaken": "This flow already has a schedule \"{id}\".",
+        "idRequired": "The trigger needs an id.",
+        "idTaken": "This flow already has a trigger \"{id}\".",
+        "preset": "Input preset",
+        "presetHelp": "Needed when the flow's Entry has required fields without defaults.",
+        "noPreset": "No preset",
+        "mode": "Mode",
+        "overlap": "When the previous run is still going",
+        "maxCost": "Budget per run (USD)",
+        "maxSteps": "Maximum steps per run",
+        "budgetHelp": "Optional; it cannot exceed the flow's own budget.",
+        "notifyOn": "Notify me on",
+        "remove": "Remove",
+        "runNow": "Run now",
+        "test": "Test",
+        "testHelp": "Starts the flow now with a sample event of this kind. Save first.",
+        "save": "Save trigger",
+        "queued": "{count, plural, one {# event waits for the current run.} other {# events wait for the current run.}}"
+    },
+    "schedule": {
         "tz": "Time zone",
         "tzHelp": "IANA name, such as America/Sao_Paulo or UTC.",
         "frequency": "Frequency",
@@ -48,19 +115,77 @@
         "everyDay": "Every day.",
         "cron": "Cron expression",
         "cronHelp": "Five fields: minute, hour, day of month, month, day of week.",
-        "preset": "Input preset",
-        "presetHelp": "Needed when the flow's Entry has required fields without defaults.",
-        "noPreset": "No preset",
-        "mode": "Mode",
-        "overlap": "When the previous run is still going",
-        "catchUp": "After the computer was off or asleep",
-        "maxCost": "Budget per run (USD)",
-        "maxSteps": "Maximum steps per run",
-        "budgetHelp": "Optional; it cannot exceed the flow's own budget.",
-        "notifyOn": "Notify me on",
-        "remove": "Remove",
-        "runNow": "Run now",
-        "save": "Save schedule"
+        "catchUp": "After the computer was off or asleep"
+    },
+    "webhook": {
+        "secret": "Secret (vault name)",
+        "secretHelp": "The name of a vault entry, such as WEBHOOK_TOKEN; its value never appears here.",
+        "check": "Check",
+        "checks": {
+            "token": "Token",
+            "hmac-sha256": "HMAC-SHA256 signature"
+        },
+        "checkHelp": {
+            "token": "The caller sends the secret in a header or in the token query parameter.",
+            "hmac-sha256": "The caller signs the body with the secret and sends the signature in a header."
+        },
+        "header": "Header",
+        "headerHelpToken": "Optional; X-Flow-Token when empty.",
+        "headerHelpHmac": "Required: the header that carries the signature.",
+        "prefix": "Signature prefix",
+        "prefixHelp": "Optional text before the signature, such as sha256=.",
+        "encoding": "Signature encoding",
+        "methods": "Methods",
+        "methodsDefault": "POST only.",
+        "address": "Local address",
+        "addressPending": "Save the trigger to get its address.",
+        "addressHelp": "Reachable from this computer while the background service runs."
+    },
+    "folder": {
+        "path": "Folder",
+        "pathHelp": "Absolute, or relative to the workspace.",
+        "pattern": "File pattern",
+        "patternHelp": "A glob such as *.pdf; every file when empty.",
+        "recursive": "Include subfolders",
+        "includeExisting": "Also files already there",
+        "moveWhenDone": "Move each file to processed/ or failed/ after its run",
+        "help": "A file counts once its size stays the same for two seconds; each file starts one run."
+    },
+    "run": {
+        "graph": "Flow id",
+        "graphHelp": "The id of another flow of this workspace; a flow cannot trigger itself.",
+        "statuses": "When its run ends as",
+        "statusesDefault": "Completed only.",
+        "status": {
+            "completed": "Completed",
+            "failed": "Failed",
+            "cancelled": "Cancelled"
+        }
+    },
+    "email": {
+        "host": "IMAP server",
+        "port": "Port",
+        "secure": "Secure connection (TLS)",
+        "markRead": "Mark handled messages as read",
+        "user": "User",
+        "passwordSecret": "Password (vault name)",
+        "passwordSecretHelp": "The name of a vault entry that holds the password.",
+        "mailbox": "Mailbox",
+        "from": "From contains",
+        "subject": "Subject contains",
+        "filterHelp": "Optional; ignores case."
+    },
+    "git": {
+        "repository": "Repository",
+        "repositoryHelp": "The path of a local repository.",
+        "branch": "Branch"
+    },
+    "telegram": {
+        "command": "Command",
+        "commandHelp": "From the configured chat: /run {command} [text]. The flow's id when empty."
+    },
+    "logon": {
+        "help": "No settings: the flow runs once each time the background service starts because you logged on."
     },
     "frequency": {
         "minutes": "Minutes",
@@ -87,8 +212,8 @@
         "cancel": "Cancel previous"
     },
     "overlapHelp": {
-        "skip": "The new time is skipped and recorded in the history.",
-        "queue": "One run waits for the current one to end.",
+        "skip": "The new time or event is skipped and recorded in the history.",
+        "queue": "Runs wait for the current one to end.",
         "cancel": "The previous run is cancelled and a new one starts."
     },
     "catchUp": {
@@ -119,29 +244,51 @@
         "refresh": "Refresh",
         "running": "Running (PID {pid})",
         "stopped": "Not running",
-        "paused": "Schedules paused",
-        "active": "Schedules active",
+        "paused": "Triggers paused",
+        "active": "Triggers active",
         "autostartOn": "Starts with Windows",
         "autostartOff": "Does not start with Windows",
         "since": "Running since",
         "lastTick": "Last check",
-        "startHint": "Schedules run only while the service runs. Start it with:",
+        "startHint": "Triggers run only while the service runs. Start it with:",
         "autostartHint": "To start it with Windows, run:",
-        "unregistered": "The service does not schedule this workspace yet. Register it from the workspace folder with: flow daemon register .",
+        "unregistered": "The service does not watch this workspace yet. Register it from the workspace folder with: flow daemon register .",
         "pauseAll": "Pause all",
         "resumeAll": "Resume all",
-        "pausedNotice": "All schedules are paused.",
-        "resumedNotice": "All schedules are active again.",
+        "pausedNotice": "All triggers are paused.",
+        "resumedNotice": "All triggers are active again.",
+        "modules": "Parts of the service",
         "log": "Service log",
-        "logEmpty": "The log is empty."
+        "logEmpty": "The log is empty.",
+        "webhookPort": "Webhook port",
+        "webhookPortHelp": "Local port of the webhook listener (127.0.0.1); 4785 by default.",
+        "webhookPortSave": "Save port",
+        "webhookPortRestart": "Saved. Restart the background service to listen on the new port."
+    },
+    "module": {
+        "schedule": "Schedules",
+        "webhook": "Webhooks",
+        "folder": "Folders",
+        "run": "Run finished",
+        "email": "E-mail",
+        "git": "Git",
+        "logon": "Logon",
+        "telegram": "Telegram",
+        "tunnel": "Internet tunnel"
+    },
+    "moduleState": {
+        "on": "On",
+        "off": "Off",
+        "error": "Error"
     },
     "history": {
         "title": "Trigger history",
-        "empty": "No scheduled decision yet.",
+        "empty": "No trigger decision yet.",
         "at": "When",
-        "trigger": "Schedule",
+        "trigger": "Trigger",
         "decision": "Decision",
         "scheduledFor": "Scheduled for",
+        "event": "Event",
         "run": "Run",
         "missed": "{count, plural, one {(# missed time)} other {(# missed times)}}",
         "previousWaiting": "(the previous run was waiting for you)",
@@ -157,7 +304,10 @@
         "missed": "Missed",
         "cancelled-previous": "Cancelled previous",
         "failed": "Failed",
-        "invalid": "Invalid"
+        "invalid": "Invalid",
+        "refused": "Refused",
+        "error": "Error",
+        "dropped": "Dropped"
     },
     "runStatus": {
         "running": "running",

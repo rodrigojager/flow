@@ -45,14 +45,37 @@
         "warning": "Has warnings"
     },
     "trigger": {
-        "title": "Schedule",
+        "title": "Trigger",
         "every": "every {every}",
         "off": "Off",
-        "aria": "Schedule trigger: {when}"
+        "aria": "{kind} trigger: {when}",
+        "afterRun": "after {graph}",
+        "atLogon": "At logon",
+        "telegramDefault": "/run with the flow id",
+        "check": {
+            "token": "Token",
+            "hmac-sha256": "HMAC-SHA256 signature"
+        },
+        "kind": {
+            "schedule": "Schedule",
+            "webhook": "Webhook",
+            "folder": "Folder",
+            "run": "Run finished",
+            "email": "E-mail",
+            "git": "Git",
+            "logon": "Logon",
+            "telegram": "Telegram"
+        }
     },
     "a11y": {
         "node": "Press Enter or Space to select the block. Use the arrow keys to move it.",
         "edge": "Press Enter or Space to select the edge.",
         "handle": "Connection point"
-    }
+    },
+    "handled": {
+        "retried": "Failed, retried and recovered",
+        "continued": "Failed; the flow continued",
+        "routed": "Failed; the flow took the error route"
+    },
+    "errorEdge": "on error"
 }

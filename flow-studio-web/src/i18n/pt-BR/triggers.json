@@ -1,36 +1,103 @@
 {
-    "title": "Agendamentos",
-    "summary": "Quando cada fluxo roda sozinho: o editor de agendamento, as próximas execuções como o serviço em segundo plano as calcula, o próprio serviço e o que ele decidiu.",
+    "title": "Gatilhos",
+    "summary": "O que inicia cada fluxo sozinho: agendas, endereços web, pastas, outros fluxos, e-mail, Git, logon e Telegram. Teste cada gatilho, veja as próximas execuções como o serviço em segundo plano as calcula, o próprio serviço e o que ele decidiu.",
     "loading": "Carregando…",
-    "loadFailed": "Não foi possível carregar os agendamentos: {error}",
+    "loadFailed": "Não foi possível carregar os gatilhos: {error}",
     "flow": "Fluxo",
     "noFlow": "Escolha um fluxo primeiro.",
     "noFlows": "Ainda não há fluxos neste workspace. Crie um na tela Fluxos.",
     "canvas": "Prévia do fluxo com seus cartões de gatilho",
-    "pickOrAdd": "Escolha um agendamento à esquerda ou adicione um.",
-    "pickFlow": "Escolha um fluxo para ver seus agendamentos.",
-    "saved": "Agendamento \"{id}\" salvo.",
-    "removed": "Agendamento \"{id}\" removido.",
+    "pickOrAdd": "Escolha um gatilho à esquerda ou adicione um.",
+    "pickFlow": "Escolha um fluxo para ver seus gatilhos.",
+    "saved": "Gatilho \"{id}\" salvo.",
+    "removed": "Gatilho \"{id}\" removido.",
     "runStarted": "O serviço em segundo plano iniciou a execução {runId}.",
     "runRequested": "O serviço em segundo plano recebeu o pedido.",
     "daemonNeeded": "Executar agora precisa do serviço em segundo plano. Inicie-o com: flow daemon install",
+    "testStarted": "Execução de teste {runId} iniciada com um evento de exemplo.",
+    "testFailed": "Não foi possível iniciar a execução de teste: {error}",
+    "openRun": "Abrir execução",
     "list": {
-        "title": "Agendamentos deste fluxo",
-        "empty": "Este fluxo ainda não tem agendamento.",
+        "title": "Gatilhos deste fluxo",
+        "empty": "Este fluxo ainda não tem gatilho.",
         "on": "Ligado",
         "off": "Desligado",
         "next": "Próxima: {time}",
-        "add": "Adicionar agendamento"
+        "add": "Adicionar gatilho",
+        "afterRun": "Depois de {graph}",
+        "atLogon": "Ao fazer logon"
+    },
+    "picker": {
+        "title": "O que inicia este fluxo?",
+        "cancel": "Cancelar"
+    },
+    "kind": {
+        "schedule": {
+            "label": "Agenda",
+            "help": "Em horários definidos: a cada alguns minutos, horas ou dias, ou uma expressão cron.",
+            "new": "Novo agendamento"
+        },
+        "webhook": {
+            "label": "Webhook",
+            "help": "Um endereço web que outro app chama, verificado com um segredo do cofre.",
+            "new": "Novo webhook"
+        },
+        "folder": {
+            "label": "Pasta",
+            "help": "Um arquivo novo numa pasta, uma execução por arquivo.",
+            "new": "Novo gatilho de pasta"
+        },
+        "run": {
+            "label": "Fim de execução",
+            "help": "Quando uma execução de outro fluxo termina.",
+            "new": "Novo gatilho de fim de execução"
+        },
+        "email": {
+            "label": "E-mail",
+            "help": "Uma mensagem nova numa caixa de correio, verificada a cada minuto.",
+            "new": "Novo gatilho de e-mail"
+        },
+        "git": {
+            "label": "Git",
+            "help": "Commits novos num branch de um repositório local.",
+            "new": "Novo gatilho Git"
+        },
+        "logon": {
+            "label": "Logon",
+            "help": "Uma vez a cada logon neste computador.",
+            "new": "Novo gatilho de logon"
+        },
+        "telegram": {
+            "label": "Telegram",
+            "help": "Um comando /run vindo do seu chat do Telegram.",
+            "new": "Novo gatilho do Telegram"
+        }
     },
     "form": {
-        "newTitle": "Novo agendamento",
-        "title": "Agendamento {id}",
+        "title": "{kind} {id}",
         "unsaved": "Não salvo",
         "enabled": "Ativado",
         "id": "Id",
         "idHelp": "Único neste fluxo; o histórico e a CLI o usam.",
-        "idRequired": "O agendamento precisa de um id.",
-        "idTaken": "Este fluxo já tem um agendamento \"{id}\".",
+        "idRequired": "O gatilho precisa de um id.",
+        "idTaken": "Este fluxo já tem um gatilho \"{id}\".",
+        "preset": "Preset de entrada",
+        "presetHelp": "Necessário quando a Entrada do fluxo tem campos obrigatórios sem padrão.",
+        "noPreset": "Sem preset",
+        "mode": "Modo",
+        "overlap": "Quando a execução anterior ainda está rodando",
+        "maxCost": "Orçamento por execução (USD)",
+        "maxSteps": "Máximo de passos por execução",
+        "budgetHelp": "Opcional; não pode exceder o orçamento do próprio fluxo.",
+        "notifyOn": "Notificar-me em",
+        "remove": "Remover",
+        "runNow": "Executar agora",
+        "test": "Testar",
+        "testHelp": "Inicia o fluxo agora com um evento de exemplo deste tipo. Salve antes.",
+        "save": "Salvar gatilho",
+        "queued": "{count, plural, one {# evento espera a execução atual.} other {# eventos esperam a execução atual.}}"
+    },
+    "schedule": {
         "tz": "Fuso horário",
         "tzHelp": "Nome IANA, como America/Sao_Paulo ou UTC.",
         "frequency": "Frequência",
@@ -48,19 +115,77 @@
         "everyDay": "Todos os dias.",
         "cron": "Expressão cron",
         "cronHelp": "Cinco campos: minuto, hora, dia do mês, mês, dia da semana.",
-        "preset": "Preset de entrada",
-        "presetHelp": "Necessário quando a Entrada do fluxo tem campos obrigatórios sem padrão.",
-        "noPreset": "Sem preset",
-        "mode": "Modo",
-        "overlap": "Quando a execução anterior ainda está rodando",
-        "catchUp": "Depois que o computador esteve desligado ou suspenso",
-        "maxCost": "Orçamento por execução (USD)",
-        "maxSteps": "Máximo de passos por execução",
-        "budgetHelp": "Opcional; não pode exceder o orçamento do próprio fluxo.",
-        "notifyOn": "Notificar-me em",
-        "remove": "Remover",
-        "runNow": "Executar agora",
-        "save": "Salvar agendamento"
+        "catchUp": "Depois que o computador esteve desligado ou suspenso"
+    },
+    "webhook": {
+        "secret": "Segredo (nome no cofre)",
+        "secretHelp": "O nome de uma entrada do cofre, como WEBHOOK_TOKEN; o valor nunca aparece aqui.",
+        "check": "Verificação",
+        "checks": {
+            "token": "Token",
+            "hmac-sha256": "Assinatura HMAC-SHA256"
+        },
+        "checkHelp": {
+            "token": "Quem chama envia o segredo num cabeçalho ou no parâmetro token da URL.",
+            "hmac-sha256": "Quem chama assina o corpo com o segredo e envia a assinatura num cabeçalho."
+        },
+        "header": "Cabeçalho",
+        "headerHelpToken": "Opcional; X-Flow-Token quando vazio.",
+        "headerHelpHmac": "Obrigatório: o cabeçalho que leva a assinatura.",
+        "prefix": "Prefixo da assinatura",
+        "prefixHelp": "Texto opcional antes da assinatura, como sha256=.",
+        "encoding": "Codificação da assinatura",
+        "methods": "Métodos",
+        "methodsDefault": "Só POST.",
+        "address": "Endereço local",
+        "addressPending": "Salve o gatilho para ver o endereço.",
+        "addressHelp": "Acessível deste computador enquanto o serviço em segundo plano roda."
+    },
+    "folder": {
+        "path": "Pasta",
+        "pathHelp": "Absoluta, ou relativa ao workspace.",
+        "pattern": "Padrão de arquivo",
+        "patternHelp": "Um glob como *.pdf; todos os arquivos quando vazio.",
+        "recursive": "Incluir subpastas",
+        "includeExisting": "Também os arquivos que já estão lá",
+        "moveWhenDone": "Mover cada arquivo para processed/ ou failed/ depois da execução",
+        "help": "Um arquivo conta quando o tamanho fica igual por dois segundos; cada arquivo inicia uma execução."
+    },
+    "run": {
+        "graph": "Id do fluxo",
+        "graphHelp": "O id de outro fluxo deste workspace; um fluxo não pode disparar a si mesmo.",
+        "statuses": "Quando a execução dele termina como",
+        "statusesDefault": "Só concluída.",
+        "status": {
+            "completed": "Concluída",
+            "failed": "Falhou",
+            "cancelled": "Cancelada"
+        }
+    },
+    "email": {
+        "host": "Servidor IMAP",
+        "port": "Porta",
+        "secure": "Conexão segura (TLS)",
+        "markRead": "Marcar mensagens tratadas como lidas",
+        "user": "Usuário",
+        "passwordSecret": "Senha (nome no cofre)",
+        "passwordSecretHelp": "O nome de uma entrada do cofre que guarda a senha.",
+        "mailbox": "Caixa de correio",
+        "from": "Remetente contém",
+        "subject": "Assunto contém",
+        "filterHelp": "Opcional; ignora maiúsculas e minúsculas."
+    },
+    "git": {
+        "repository": "Repositório",
+        "repositoryHelp": "O caminho de um repositório local.",
+        "branch": "Branch"
+    },
+    "telegram": {
+        "command": "Comando",
+        "commandHelp": "Do chat configurado: /run {command} [texto]. O id do fluxo quando vazio."
+    },
+    "logon": {
+        "help": "Sem configurações: o fluxo roda uma vez a cada vez que o serviço em segundo plano inicia por causa do seu logon."
     },
     "frequency": {
         "minutes": "Minutos",
@@ -87,8 +212,8 @@
         "cancel": "Cancelar a anterior"
     },
     "overlapHelp": {
-        "skip": "O novo horário é pulado e registrado no histórico.",
-        "queue": "Uma execução espera a atual terminar.",
+        "skip": "O novo horário ou evento é pulado e registrado no histórico.",
+        "queue": "As execuções esperam a atual terminar.",
         "cancel": "A execução anterior é cancelada e uma nova começa."
     },
     "catchUp": {
@@ -119,29 +244,51 @@
         "refresh": "Atualizar",
         "running": "Em execução (PID {pid})",
         "stopped": "Parado",
-        "paused": "Agendamentos pausados",
-        "active": "Agendamentos ativos",
+        "paused": "Gatilhos pausados",
+        "active": "Gatilhos ativos",
         "autostartOn": "Inicia com o Windows",
         "autostartOff": "Não inicia com o Windows",
         "since": "Em execução desde",
         "lastTick": "Última verificação",
-        "startHint": "Os agendamentos só rodam enquanto o serviço roda. Inicie-o com:",
+        "startHint": "Os gatilhos só rodam enquanto o serviço roda. Inicie-o com:",
         "autostartHint": "Para iniciá-lo com o Windows, rode:",
-        "unregistered": "O serviço ainda não agenda este workspace. Registre-o a partir da pasta do workspace com: flow daemon register .",
+        "unregistered": "O serviço ainda não observa este workspace. Registre-o a partir da pasta do workspace com: flow daemon register .",
         "pauseAll": "Pausar tudo",
         "resumeAll": "Retomar tudo",
-        "pausedNotice": "Todos os agendamentos foram pausados.",
-        "resumedNotice": "Todos os agendamentos estão ativos novamente.",
+        "pausedNotice": "Todos os gatilhos foram pausados.",
+        "resumedNotice": "Todos os gatilhos estão ativos novamente.",
+        "modules": "Partes do serviço",
         "log": "Log do serviço",
-        "logEmpty": "O log está vazio."
+        "logEmpty": "O log está vazio.",
+        "webhookPort": "Porta dos webhooks",
+        "webhookPortHelp": "Porta local do receptor de webhooks (127.0.0.1); 4785 por padrão.",
+        "webhookPortSave": "Salvar porta",
+        "webhookPortRestart": "Salvo. Reinicie o serviço em segundo plano para escutar na nova porta."
+    },
+    "module": {
+        "schedule": "Agendas",
+        "webhook": "Webhooks",
+        "folder": "Pastas",
+        "run": "Fim de execução",
+        "email": "E-mail",
+        "git": "Git",
+        "logon": "Logon",
+        "telegram": "Telegram",
+        "tunnel": "Túnel para a internet"
+    },
+    "moduleState": {
+        "on": "Ligado",
+        "off": "Desligado",
+        "error": "Erro"
     },
     "history": {
         "title": "Histórico de gatilhos",
-        "empty": "Nenhuma decisão de agendamento ainda.",
+        "empty": "Nenhuma decisão de gatilho ainda.",
         "at": "Quando",
-        "trigger": "Agendamento",
+        "trigger": "Gatilho",
         "decision": "Decisão",
         "scheduledFor": "Agendado para",
+        "event": "Evento",
         "run": "Execução",
         "missed": "{count, plural, one {(# horário perdido)} other {(# horários perdidos)}}",
         "previousWaiting": "(a execução anterior estava esperando por você)",
@@ -157,7 +304,10 @@
         "missed": "Perdida",
         "cancelled-previous": "Anterior cancelada",
         "failed": "Falhou",
-        "invalid": "Inválida"
+        "invalid": "Inválida",
+        "refused": "Recusada",
+        "error": "Erro",
+        "dropped": "Descartada"
     },
     "runStatus": {
         "running": "rodando",

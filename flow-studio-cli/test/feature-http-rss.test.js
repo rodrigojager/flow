@@ -107,20 +107,22 @@ test('the HTTP block extracts with JSONPath and CSS and reads page text', async 
     assert.equal(result.finalContext.page.text, 'Headlines Story one Story two');
 });
 
-test('the HTTP block retries 503 up to the node retries and fails when they run out', async t => {
+test('an HTTP GET on /api/flaky with two failures completes with onError retry.times 2 and fails when the retries run out', async t => {
     const { web, services } = await fixture(t);
     web.failuresLeft = 2;
     const retried = await runFlowStudioGraph({
-        graph: graph(web, [{ id: 'flaky', type: 'http', retries: 2, retryDelayMs: 10, http: { method: 'GET', url: `${web.base}/api/flaky`, responseAs: 'json', outputPath: 'flaky' } }]),
+        graph: graph(web, [{ id: 'flaky', type: 'http', onError: { retry: { times: 2, delayMs: 10 } }, http: { method: 'GET', url: `${web.base}/api/flaky`, responseAs: 'json', outputPath: 'flaky' } }]),
         services: services()
     });
     assert.equal(retried.status, 'completed', retried.error);
     assert.deepEqual(retried.finalContext.flaky, { ok: true });
     assert.equal(web.requests.filter(request => request.path === '/api/flaky').length, 3);
+    assert.equal(retried.events.filter(event => event.kind === 'node.retry').length, 2);
+    assert.deepEqual(retried.effects.map(effect => [effect.kind, effect.status]), [['read', 'failed'], ['read', 'failed'], ['read', 'completed']]);
 
     web.failuresLeft = 5;
     const exhausted = await runFlowStudioGraph({
-        graph: graph(web, [{ id: 'flaky', type: 'http', retries: 1, retryDelayMs: 10, http: { method: 'GET', url: `${web.base}/api/flaky`, responseAs: 'json', outputPath: 'flaky' } }]),
+        graph: graph(web, [{ id: 'flaky', type: 'http', onError: { retry: { times: 1, delayMs: 10 } }, http: { method: 'GET', url: `${web.base}/api/flaky`, responseAs: 'json', outputPath: 'flaky' } }]),
         services: services()
     });
     assert.equal(exhausted.status, 'failed');

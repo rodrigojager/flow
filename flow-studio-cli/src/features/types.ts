@@ -1,5 +1,5 @@
 import type http from 'node:http';
-import type { FlowMessageBundles, FlowStudioBlockServices, FlowStudioDialogAnswer, FlowStudioGraph } from 'flow-studio-shared';
+import type { FlowMessageBundles, FlowStudioBlockServices, FlowStudioDialogAnswer, FlowStudioGraph, FlowStudioRunEvent } from 'flow-studio-shared';
 import type { FlowStudioCliOptions } from '../cli';
 import type { FlowLaunchBuilder } from '../launch';
 import type { FlowStudioRunManager } from '../run-manager';
@@ -52,4 +52,6 @@ export interface FlowFeature {
     resolveRunInput?(graph: FlowStudioGraph, input: Record<string, unknown> | undefined, mode: { interactive: boolean }, ctx: FlowFeatureContext): Promise<Record<string, unknown>>;
     onRunWaiting?(record: FlowStudioRunRecord, mode: FlowRunWaitingMode, ctx: FlowFeatureContext): Promise<'answered' | 'not-handled'>;
     onServerStart?(server: { manager: FlowStudioRunManager; launch: FlowLaunchBuilder }, ctx: FlowFeatureContext): Promise<void>;
+    /** After a run's terminal record is saved; the events returned are appended to that run. */
+    onRunFinished?(record: FlowStudioRunRecord, host: { manager: FlowStudioRunManager }, ctx: FlowFeatureContext): Promise<FlowStudioRunEvent[]>;
 }

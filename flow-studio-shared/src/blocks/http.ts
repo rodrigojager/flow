@@ -4,6 +4,7 @@ import type {
     FlowStudioBlockHandler,
     FlowStudioBlockRuntime,
     FlowStudioContext,
+    FlowStudioEffectKind,
     FlowStudioGraph,
     FlowStudioHttpConfig,
     FlowStudioHttpRequest,
@@ -127,7 +128,7 @@ function resolveDeep(value: unknown, context: FlowStudioContext, runtime: FlowSt
     return value;
 }
 
-function buildRequest(node: FlowStudioNode, config: FlowStudioHttpConfig, context: FlowStudioContext, runtime: FlowStudioBlockRuntime): FlowStudioHttpRequest {
+function buildRequest(config: FlowStudioHttpConfig, context: FlowStudioContext, runtime: FlowStudioBlockRuntime): FlowStudioHttpRequest {
     const headers: Record<string, string> = {};
     for (const [name, value] of Object.entries(config.headers || {})) headers[name] = runtime.resolveTemplate(value, context);
     let body: string | undefined;
@@ -146,10 +147,13 @@ function buildRequest(node: FlowStudioNode, config: FlowStudioHttpConfig, contex
         responseAs: config.responseAs,
         ...(config.fileName ? { fileName: config.fileName } : {}),
         ...(config.extract ? { extract: { ...config.extract } } : {}),
-        retries: node.retries || 0,
-        retryDelayMs: node.retryDelayMs || 0,
         runId: runtime.runId
     };
+}
+
+/** A GET only reads; any other method may change something on the server. */
+function httpEffect(config: FlowStudioHttpConfig | undefined): FlowStudioEffectKind {
+    return (config?.method || 'GET').toUpperCase() === 'GET' ? 'read' : 'network';
 }
 
 /** The fixed response of a simulated run, so flows can be tried without network access. */
@@ -181,8 +185,8 @@ function outputOf(node: FlowStudioNode, config: FlowStudioHttpConfig, response: 
 /**
  * HTTP block (E3): one request to an allowed host through `FlowStudioHttpService`.
  * Placeholders resolve in the URL, header values and body; the auth vault key name is passed, never its value.
- * Retries (408, 429, 5xx) use the node's `retries` and `retryDelayMs`. A response that is still 4xx or 5xx fails
- * the node. Bodies above FLOW_STUDIO_MAX_NODE_OUTPUT_BYTES come back as a file, kept as an artifact.
+ * A 4xx or 5xx response fails inside the effect, so the node's `onError.retry` repeats a GET (a read effect); other
+ * methods are network effects and are never repeated. Bodies above FLOW_STUDIO_MAX_NODE_OUTPUT_BYTES come back as a file, kept as an artifact.
  * Simulation without a service returns HTTP_SIMULATED_JSON or HTTP_SIMULATED_TEXT.
  */
 export const httpBlock: FlowStudioBlockHandler = {
@@ -190,6 +194,7 @@ export const httpBlock: FlowStudioBlockHandler = {
     configKey: 'http',
     configSchema: HTTP_CONFIG_SCHEMA,
     effect: 'network',
+    effectOf: node => httpEffect(node.http),
     authoring: {
         summary: 'HTTP: calls an API or reads a page on an allowed host (permissions.networkHosts, plus allow "tool:network"); placeholders in url, headers and body; auth.vaultKey names a Flow secret; responseAs json, text (page text) or file; extract.jsonPath (json) or extract.css with optional attr (text) returns a list; writes the result to outputPath.',
         example: { method: 'GET', url: 'https://api.example.com/items?q={{query}}', responseAs: 'json', extract: { jsonPath: '$.items[*].title' }, outputPath: 'http.items' }
@@ -212,16 +217,19 @@ export const httpBlock: FlowStudioBlockHandler = {
         const config = node.http as FlowStudioHttpConfig;
         const service = runtime.services.http;
         if (!service && !runtime.simulation) throw new Error(runtime.t('blocks.serviceMissing', { type: 'http', service: 'http' }));
-        const request = buildRequest(node, config, context, runtime);
+        const request = buildRequest(config, context, runtime);
         const url = assertNetworkUrl('http', node, runtime, request.url);
         await runtime.authorize('tool:network');
         const { runId: _runId, ...identity } = request;
         const response = await runtime.withEffect(
-            'network',
+            httpEffect(config),
             `http:${runtime.runId}:${node.id}:${shortDigest(identity)}`,
-            async () => service ? service.request(request, runtime.signal) : simulate(config)
+            async () => {
+                const received = service ? await service.request(request, runtime.signal) : simulate(config);
+                if (received.status >= 400) throw new Error(runtime.t('blocks.http.failed', { nodeId: node.id, status: received.status, host: url.host }));
+                return received;
+            }
         );
-        if (response.status >= 400) throw new Error(runtime.t('blocks.http.failed', { nodeId: node.id, status: response.status, host: url.host }));
         return { context: writeStatePath(context, config.outputPath, outputOf(node, config, response, runtime)) };
     }
 };

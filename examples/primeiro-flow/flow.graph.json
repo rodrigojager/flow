@@ -356,6 +356,13 @@
       "outputs": {
         "result": "branches.research"
       },
+      "onError": {
+        "retry": {
+          "times": 2,
+          "delayMs": 2000,
+          "backoff": "exponential"
+        }
+      },
       "next": "consolidar",
       "position": {
         "x": 1040,

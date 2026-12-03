@@ -16,6 +16,7 @@
             "trigger": "Triggers",
             "flow": "Flow",
             "ai": "AI",
+            "aiTasks": "AI tasks",
             "data": "Web and data",
             "interaction": "Interaction",
             "logic": "Logic",
@@ -137,6 +138,30 @@
             "mcp": {
                 "label": "MCP tool",
                 "description": "Uses any installed MCP connector."
+            },
+            "summarize": {
+                "label": "Summarize",
+                "description": "An agent that summarizes the input into “summary”, at the length you choose."
+            },
+            "translate": {
+                "label": "Translate",
+                "description": "An agent that translates the input into the language you choose, into “translation”."
+            },
+            "classify": {
+                "label": "Classify",
+                "description": "An agent that picks one of your categories, and a router with one branch per category."
+            },
+            "writeAndRunCode": {
+                "label": "Write and run code",
+                "description": "An agent on Codex or OpenCode that writes and runs code, into “result”."
+            },
+            "browseWeb": {
+                "label": "Browse the web",
+                "description": "An agent on a runner with a browser that researches the web, into “findings”."
+            },
+            "processMedia": {
+                "label": "Process media",
+                "description": "An agent on a runner with media tools (transcribe, cut, convert), into “files”."
             }
         }
     },
@@ -194,17 +219,15 @@
         "rag": "Context and RAG",
         "response": "Response",
         "reviewer": "Reviewer",
-        "tools": "Tools"
+        "tools": "Tools",
+        "onError": "On error"
     },
     "fields": {
         "label": "Name",
         "description": "Description",
         "outputs": "Block output → state path",
         "next": "Next block",
-        "retries": "Retries",
-        "retryDelayMs": "Retry delay (ms)",
         "timeoutMs": "Timeout (ms)",
-        "continueOnError": "Continue the flow if this block fails",
         "permissions_allow": "Allowed permissions",
         "permissions_requireApproval": "Require approval for",
         "permissions_fileRoots": "Allowed folders",
@@ -243,8 +266,6 @@
         "command_effect": "Effect",
         "command_idempotencyKey": "Idempotency key",
         "command_timeoutMs": "Timeout (ms)",
-        "command_retries": "Retries",
-        "command_retryDelayMs": "Retry delay (ms)",
         "command_requiredPermissions": "Required permissions",
         "context_query": "Query",
         "context_scopes": "Memory scopes",
@@ -296,7 +317,6 @@
         "fork_branches": "Branches",
         "fork_join": "Join block",
         "fork_maxConcurrency": "Maximum concurrency",
-        "fork_continueOnError": "Continue when a branch fails",
         "join_strategy": "Strategy",
         "join_quorum": "Quorum",
         "join_cancelRemaining": "Cancel the remaining branches",
@@ -422,7 +442,13 @@
         "trigger_overlap": "If the previous run is still going",
         "trigger_catchUp": "Missed runs",
         "trigger_mode": "Mode",
-        "trigger_inputPreset": "Input preset"
+        "trigger_inputPreset": "Input preset",
+        "onError_retry_times": "Retries",
+        "onError_retry_delayMs": "Wait before retrying (ms)",
+        "onError_retry_backoff": "Wait grows",
+        "onError_then": "Then",
+        "onError_goto": "Go to block",
+        "onError_output": "Default output (JSON merged into the state)"
     },
     "actions": {
         "duplicate": "Duplicate",
@@ -453,7 +479,9 @@
         "back": "Back"
     },
     "trigger": {
-        "note": "The flow daemon starts this flow on schedule. The Schedules screen shows the next runs and the history."
+        "note": "The flow daemon starts this flow on schedule. The Triggers screen shows the next runs and the history.",
+        "eventNote": "The flow daemon starts this flow on each event of this {kind} trigger. Edit its own fields, test it and see its history in the Triggers screen.",
+        "openTab": "Open this {kind} trigger in Triggers"
     },
     "flow": {
         "aria": "Flow",
@@ -565,5 +593,47 @@
         "warnings": "Warnings",
         "json": "View JSON",
         "dismiss": "Hide"
+    },
+    "onError": {
+        "help": {
+            "stop": "When this block still fails, the run stops and fails.",
+            "continue": "When this block still fails, the default output is merged into the state and the flow follows its edges.",
+            "goto": "When this block still fails, the flow goes to the chosen block with \"error\" (message, block, attempts) in the state."
+        }
+    },
+    "onFailure": {
+        "title": "On failure",
+        "help": "What happens after a run of this flow fails.",
+        "notify": "Notify",
+        "channels": {
+            "windows": "Windows",
+            "telegram": "Telegram",
+            "email": "E-mail"
+        },
+        "emailTo": "E-mail recipients",
+        "startFlow": "Start the flow",
+        "noFlow": "No flow"
+    },
+    "presets": {
+        "title": "Add “{name}”",
+        "cancel": "Cancel",
+        "insert": "Insert",
+        "length": "Summary length",
+        "lengths": {
+            "short": "Short",
+            "medium": "Medium",
+            "long": "Long"
+        },
+        "language": "Target language",
+        "categories": "Categories",
+        "categoriesHint": "One per line or separated by commas, from 2 to {max}. Answers outside them go to “Other”."
+    },
+    "needs": {
+        "title": "This step needs a runner with:",
+        "items": {
+            "code": "Code: writes and runs programs (Codex or OpenCode).",
+            "browser": "Browser: opens and reads web pages (Codex or OpenCode).",
+            "media": "Media tools: transcribe, cut and convert audio and video (Codex or OpenCode)."
+        }
     }
 }

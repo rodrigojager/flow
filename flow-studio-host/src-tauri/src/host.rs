@@ -1,6 +1,7 @@
 //! The running host of one app: starts and talks to its runtime, keeps the tray status, shows notifications and
 //! opens the panel, dialog and setup windows. The runtime's behaviour is never changed here.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -76,6 +77,8 @@ impl Host {
         let port_text = serve_port.to_string();
         let shared = runtime.shared;
         let host_env = (bridge_endpoint.clone(), bridge_token.clone());
+        // Started by the Run value at sign-in: the first daemon start says so, so its logon triggers fire once.
+        let started_at_logon = launch_args.iter().any(|a| a == "--autostart");
 
         let serve_runtime = runtime.clone();
         let serve_log = log.clone();
@@ -94,8 +97,10 @@ impl Host {
             let rt = runtime.clone();
             let ws = workspace.clone();
             let env = host_env.clone();
+            let logon_pending = AtomicBool::new(started_at_logon);
             Supervised::new("flow daemon", move || {
-                let mut cmd = launcher::command(&rt, &ws, &["daemon", "run"]);
+                let args: &[&str] = if logon_pending.swap(false, Ordering::SeqCst) { &["daemon", "run", "--logon"] } else { &["daemon", "run"] };
+                let mut cmd = launcher::command(&rt, &ws, args);
                 cmd.env("FLOW_HOST_ENDPOINT", &env.0).env("FLOW_HOST_TOKEN", &env.1);
                 launcher::log_output(&mut cmd, &log);
                 cmd
@@ -147,7 +152,8 @@ impl Host {
             self.serve_process.start();
             daemon.start();
         } else if daemon::status(&self.runtime.config_dir).is_none() {
-            let cmd = launcher::command(&self.runtime, &self.ctx.workspace, &["daemon", "run"]);
+            let args: &[&str] = if self.launch_args.iter().any(|a| a == "--autostart") { &["daemon", "run", "--logon"] } else { &["daemon", "run"] };
+            let cmd = launcher::command(&self.runtime, &self.ctx.workspace, args);
             match launcher::spawn_detached(cmd) {
                 Ok(pid) => logbook::line(format!("started the shared daemon {} (pid {pid})", self.runtime.version)),
                 Err(e) => logbook::line(format!("could not start the shared daemon: {e}")),

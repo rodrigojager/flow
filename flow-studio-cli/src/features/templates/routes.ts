@@ -1,7 +1,7 @@
 import { existsSync, promises as fs, type Dirent } from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
-import type { FlowStudioGraph, FlowStudioNode } from 'flow-studio-shared';
+import { isRecord, type FlowStudioGraph, type FlowStudioNode } from 'flow-studio-shared';
 import { listPresets } from '../input/presets';
 import { readMcpConfig, type FlowMcpServerConfig } from '../mcp/mcp-service';
 import { referencedFiles } from '../pack/manifest';
@@ -19,7 +19,6 @@ const TEMPLATE_PATH = /^\/api\/templates\/([a-z0-9-]{1,64})(?:\/(export|use|file
 const SKIPPED_FOLDERS = new Set(['.git', '.flow-studio', 'node_modules', 'dist', 'lib']);
 const CANDIDATE_FILES_MAX = 500;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /** Answers a refusal with its own message and code; other errors go to the server's handler. */
 async function answering(sendJson: FlowRouteContext['sendJson'], work: () => Promise<void>): Promise<true> {

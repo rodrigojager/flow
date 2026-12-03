@@ -328,9 +328,6 @@ class FlowStudioTui {
             const args = parseStringList(await this.ask(t('tui.prompt.argsList'), JSON.stringify(config.args || ['--version'])));
             const effect = await this.choose(t('tui.prompt.effect'), ['none', 'read', 'write', 'command', 'network', 'message', 'deploy', 'custom'] as const, config.effect || 'read') || 'read';
             const permission = `tool:${effect === 'none' ? 'read' : effect}`;
-            const retries = effect === 'none' || effect === 'read'
-                ? nonNegativeInteger(await this.ask(t('tui.command.retries'), String(config.retries || 0)), 0)
-                : 0;
             const idempotencyKey = effect === 'none' || effect === 'read'
                 ? empty(await this.ask(t('tui.prompt.idempotencyOptional'), config.idempotencyKey || ''))
                 : await this.ask(t('tui.prompt.idempotencyRequired'), config.idempotencyKey || `${node.id}:{{flow.request}}`);
@@ -339,8 +336,6 @@ class FlowStudioTui {
                 args,
                 cwd: empty(await this.ask(t('tui.command.cwd'), config.cwd || '.')),
                 timeoutMs: positiveInteger(await this.ask(t('tui.command.timeout'), String(config.timeoutMs || 30_000)), 30_000),
-                retries,
-                retryDelayMs: retries ? nonNegativeInteger(await this.ask(t('tui.command.retryDelay'), String(config.retryDelayMs || 500)), 500) : undefined,
                 effect,
                 idempotencyKey,
                 requiredPermissions: splitComma(await this.ask(t('tui.prompt.permissions'), (config.requiredPermissions || [permission]).join(', ')))
@@ -403,7 +398,7 @@ class FlowStudioTui {
         } else if (node.type === 'fork') {
             const branches = splitComma(await this.ask(t('tui.fork.branches'), (node.fork?.branches || []).join(', ')));
             const join = await chooseNode(t('tui.fork.join'), node.fork?.join, candidate => candidate.type === 'join');
-            node.fork = { branches, join: join || node.fork?.join || '', maxConcurrency: Math.max(1, Number(await this.ask(t('tui.fork.concurrency'), String(node.fork?.maxConcurrency || 2))) || 1), continueOnError: await this.confirm(t('tui.fork.continueOnError'), node.fork?.continueOnError || false) };
+            node.fork = { branches, join: join || node.fork?.join || '', maxConcurrency: Math.max(1, Number(await this.ask(t('tui.fork.concurrency'), String(node.fork?.maxConcurrency || 2))) || 1) };
         } else if (node.type === 'dynamic_parallel') {
             const config = node.dynamicParallel || {
                 itemsFrom: 'context.flow?.items || []',
@@ -761,7 +756,7 @@ function defaultNode(type: FlowStudioNodeType, id: string, label: string, index:
     if (type === 'agent' || type === 'report') { node.prompt = ''; node.provider = { runnerId: 'codex', providerId: 'codex', reasoningEffort: 'medium', fallbacks: [{ runnerId: 'opencode', providerId: 'opencode', reasoningEffort: 'medium' }] }; node.rag = {}; }
     if (type === 'context') node.context = { statePaths: ['flow.request'], scopes: ['workspace', 'project', 'run'], maxItems: 20, maxBytes: 65_536, outputPath: 'contextPack' };
     if (type === 'command') {
-        node.command = { command: 'node', args: ['--version'], cwd: '.', timeoutMs: 30_000, retries: 0, effect: 'read', requiredPermissions: ['tool:read'] };
+        node.command = { command: 'node', args: ['--version'], cwd: '.', timeoutMs: 30_000, effect: 'read', requiredPermissions: ['tool:read'] };
         node.permissions = { allow: ['tool:read'], commandPatterns: ['node'] };
     }
     if (type === 'memory_write') node.memoryWrite = { scope: 'project', candidatesFrom: 'flow.memoryCandidates', policy: 'approved-only', onEmpty: 'skip', kind: 'fact', outputPath: 'memoryWrites', idempotencyKey: `${id}:{{flow.request}}` };

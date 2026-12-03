@@ -24,7 +24,16 @@
         "scheduled": "Agendado",
         "every": "A cada {every}",
         "cron": "Cron {cron}",
-        "more": "{rule} e mais {count, plural, one {#} other {#}}"
+        "more": "{rule} e mais {count, plural, one {#} other {#}}",
+        "kind": {
+            "webhook": "Webhook",
+            "folder": "Arquivo novo numa pasta",
+            "run": "Depois de outro fluxo",
+            "email": "E-mail novo",
+            "git": "Commit novo",
+            "logon": "Ao fazer logon",
+            "telegram": "Comando do Telegram"
+        }
     },
     "inputKind": {
         "one-click": "Um clique",

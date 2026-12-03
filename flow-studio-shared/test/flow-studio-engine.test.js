@@ -2034,7 +2034,7 @@ test('runtime fails closed on output, context, artifact, event, and checkpoint g
 
 test('adapter rejection is handled and retry delay cannot exceed the global deadline', async () => {
     const candidate = graph('retry-deadline', 'agent', [
-        node('agent', 'agent', { prompt: 'fail', runner: { providerId: 'rejecting' }, retries: 1, retryDelayMs: 200, next: 'end' }),
+        node('agent', 'agent', { prompt: 'fail', runner: { providerId: 'rejecting' }, onError: { retry: { times: 1, delayMs: 200 } }, next: 'end' }),
         node('end', 'end')
     ], { budget: { maxDurationMs: 20 } });
     const started = Date.now();
@@ -2771,12 +2771,10 @@ test('nested runner fallbacks execute recursively up to the bounded depth', asyn
     assert.deepEqual(calls, ['primary', 'secondary', 'tertiary']);
 });
 
-test('AI gate reviewers honor recursive fallbacks, profile defaults, retries, sessions, and adapter events', async () => {
+test('AI gate reviewers honor recursive fallbacks, profile defaults, sessions, and adapter events', async () => {
     const candidate = graph('ai-gate-fallback-session', 'loop', [
         node('loop', 'loop', { loop: { bodyStart: 'gate', condition: 'iteration < 2', maxIterations: 2 }, next: 'end' }),
         node('gate', 'gate', {
-            retries: 1,
-            retryDelayMs: 1,
             gate: {
                 kind: 'ai',
                 prompt: 'review',
@@ -2811,9 +2809,10 @@ test('AI gate reviewers honor recursive fallbacks, profile defaults, retries, se
         onEvent: event => forwarded.push(event)
     });
     assert.equal(result.status, 'completed', result.error);
-    assert.equal(primaryCalls, 4, 'the primary reviewer gets one retry on each gate visit');
+    assert.equal(primaryCalls, 2, 'the fallback is tried inside one attempt on each gate visit');
     assert.deepEqual(fallbackSessions, [undefined, 'review-session']);
-    assert.equal(result.events.filter(event => event.kind === 'node.requeued' && event.nodeId === 'gate').length, 4);
+    assert.equal(result.events.filter(event => event.kind === 'node.requeued' && event.nodeId === 'gate').length, 2);
+    assert.equal(result.events.filter(event => event.kind === 'node.retry').length, 0);
     assert.equal(forwarded.filter(event => event.kind === 'runner.progress' && event.nodeId === 'gate').length, 2);
 });
 

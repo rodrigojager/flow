@@ -1,7 +1,9 @@
 import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { nextRuns, t, type FlowStudioGraph } from 'flow-studio-shared';
+import { isRecord, nextRuns, t, type FlowStudioGraph, type FlowStudioScheduleTrigger } from 'flow-studio-shared';
+import { print, printJson } from '../../print';
+import { DEFAULT_WEBHOOK_PORT, isValidWebhookPort, readDaemonSettings, writeDaemonSettings } from '../triggers/settings';
 import { findGraphFiles } from '../input/graphs';
 import type { FlowFeature, FlowFeatureContext, FlowRouteHandler } from '../types';
 import { cliInvocation, daemonLaunchCommand, installAutostart, readAutostart, runValueName, uninstallAutostart } from './autostart';
@@ -27,8 +29,6 @@ const DEFAULT_LOG_LINES = 100;
 const DEFAULT_NEXT_COUNT = 5;
 const MAX_NEXT_COUNT = 100;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-const print = (line: string): void => { process.stdout.write(`${line}\n`); };
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 
 /** Starts `flow daemon run` detached and hidden; resolves the PID once its control endpoint is up. */
@@ -98,7 +98,7 @@ async function runDaemonCommand(remaining: string[], ctx: FlowFeatureContext): P
             const autostart = await readAutostart(runValueName());
             const payload = answer?.status === 200 ? answer.payload : { ok: true, running: false, paused: (await readState()).paused, workspaces: (await readRegistry()).workspaces };
             if (ctx.options.json) {
-                print(JSON.stringify({ ...payload, autostart: autostart ?? null }, null, 2));
+                printJson({ ...payload, autostart: autostart ?? null });
                 return;
             }
             print(payload.running
@@ -135,13 +135,29 @@ async function runDaemonCommand(remaining: string[], ctx: FlowFeatureContext): P
             print(lines.length ? lines.join('\n') : t('schedule.logEmpty'));
             return;
         }
+        case 'settings': {
+            const settings = await readDaemonSettings();
+            const port = ctx.options['webhook-port'];
+            if (port !== undefined) {
+                if (!isValidWebhookPort(port)) throw new Error(t('schedule.webhookPortInvalid'));
+                settings.webhookPort = port;
+                await writeDaemonSettings(settings);
+            }
+            if (ctx.options.json) {
+                printJson({ ok: true, ...settings, ...(port !== undefined ? { restartNeeded: Boolean(await readControlInfo()) } : {}) });
+                return;
+            }
+            print(t('schedule.settingsWebhookPort', { port: settings.webhookPort, default: DEFAULT_WEBHOOK_PORT }));
+            if (port !== undefined && await readControlInfo()) print(t('schedule.settingsRestart'));
+            return;
+        }
         default:
             throw new Error(action ? `${t('schedule.unknownAction', { action })} ${t('schedule.daemonUsage')}` : t('schedule.daemonUsage'));
     }
 }
 
 /** A graph argument is a graph file or a graph id of the workspace. */
-async function resolveGraph(argument: string | undefined, ctx: FlowFeatureContext): Promise<{ file: string; graph: FlowStudioGraph }> {
+export async function resolveGraph(argument: string | undefined, ctx: FlowFeatureContext): Promise<{ file: string; graph: FlowStudioGraph }> {
     if (!argument) throw new Error(t('schedule.scheduleUsage'));
     const candidates = [path.resolve(argument), path.resolve(ctx.workspaceRoot, argument)];
     for (const candidate of candidates) {
@@ -156,14 +172,14 @@ async function resolveGraph(argument: string | undefined, ctx: FlowFeatureContex
     throw new Error(t('schedule.graphNotFound', { graph: argument }));
 }
 
-function findTrigger(graph: FlowStudioGraph, triggerId: string | undefined): NonNullable<FlowStudioGraph['triggers']>[number] {
+export function findTrigger(graph: FlowStudioGraph, triggerId: string | undefined): NonNullable<FlowStudioGraph['triggers']>[number] {
     const trigger = (graph.triggers || []).find(item => isRecord(item) && item.id === triggerId);
     if (!triggerId || !trigger) throw new Error(t('schedule.triggerNotFound', { graph: graph.id, trigger: String(triggerId) }));
     return trigger;
 }
 
 /** The registered workspace of a graph: the command's workspace when the graph is inside it, else the graph's folder. */
-function workspaceOf(file: string, ctx: FlowFeatureContext): string {
+export function workspaceOf(file: string, ctx: FlowFeatureContext): string {
     const relative = path.relative(path.resolve(ctx.workspaceRoot), file);
     return relative && !relative.startsWith('..') && !path.isAbsolute(relative) ? path.resolve(ctx.workspaceRoot) : path.dirname(file);
 }
@@ -175,9 +191,9 @@ async function runScheduleCommand(remaining: string[], ctx: FlowFeatureContext):
             const registry = await readRegistry();
             const daemon = await daemonRequest('GET', '/status');
             const state = await readState();
-            const triggers = await listTriggers([...registry.workspaces, ctx.workspaceRoot], state, new Date());
+            const triggers = (await listTriggers([...registry.workspaces, ctx.workspaceRoot], state, new Date())).filter(item => item.kind === 'schedule');
             if (ctx.options.json) {
-                print(JSON.stringify({ daemon: { running: daemon?.status === 200, paused: state.paused }, triggers }, null, 2));
+                printJson({ daemon: { running: daemon?.status === 200, paused: state.paused }, triggers });
                 return;
             }
             if (!triggers.length) {
@@ -208,13 +224,15 @@ async function runScheduleCommand(remaining: string[], ctx: FlowFeatureContext):
         }
         case 'next': {
             const { graph } = await resolveGraph(remaining[1], ctx);
-            const trigger = findTrigger(graph, remaining[2]);
+            const found = findTrigger(graph, remaining[2]);
+            if (found.kind !== 'schedule') throw new Error(t('schedule.notASchedule', { trigger: found.id, kind: found.kind }));
+            const trigger: FlowStudioScheduleTrigger = found;
             const count = ctx.options.count ?? DEFAULT_NEXT_COUNT;
             if (!Number.isInteger(count) || count < 1 || count > MAX_NEXT_COUNT) throw new Error(t('schedule.countInvalid', { max: MAX_NEXT_COUNT }));
             const cron = compiledCron(trigger);
             const times = nextRuns(trigger, new Date(), count).map(date => date.toISOString());
             if (ctx.options.json) {
-                print(JSON.stringify({ graph: graph.id, trigger: trigger.id, cron, tz: trigger.schedule.tz, next: times }, null, 2));
+                printJson({ graph: graph.id, trigger: trigger.id, cron, tz: trigger.schedule.tz, next: times });
                 return;
             }
             print(t('schedule.cronLine', { cron: cron ?? '-', tz: trigger.schedule.tz }));
@@ -243,14 +261,30 @@ const scheduleStatusRoute: FlowRouteHandler = async ({ method, pathname, feature
     sendJson(200, {
         ok: true,
         daemon: running
-            ? { running: true, pid: answer.payload.pid, paused: answer.payload.paused, lastTickAt: answer.payload.lastTickAt, startedAt: answer.payload.startedAt }
+            ? { running: true, pid: answer.payload.pid, paused: answer.payload.paused, lastTickAt: answer.payload.lastTickAt, startedAt: answer.payload.startedAt, modules: answer.payload.modules ?? {} }
             : { running: false, paused: state.paused },
         registered,
         triggers,
         // For the Studio's daemon card (W5): the Run value as `flow daemon status` reads it, and the log tail.
+        webhookPort: (await readDaemonSettings()).webhookPort,
         autostart: await Promise.resolve().then(() => readAutostart(runValueName())).then(value => value !== undefined, () => false),
         log: await readLogTail(20).catch(() => [])
     });
+    return true;
+};
+
+/** `POST /api/schedule/settings` (`{ webhookPort }`): `flow daemon settings --webhook-port` for the Studio. */
+const daemonSettingsRoute: FlowRouteHandler = async ({ method, pathname, sendJson, body }) => {
+    if (method !== 'POST' || pathname !== '/api/schedule/settings') return false;
+    const port = (await body())?.webhookPort;
+    if (!isValidWebhookPort(port)) {
+        sendJson(400, { ok: false, error: t('schedule.webhookPortInvalid') });
+        return true;
+    }
+    const settings = await readDaemonSettings();
+    settings.webhookPort = port;
+    await writeDaemonSettings(settings);
+    sendJson(200, { ok: true, webhookPort: port, restartNeeded: Boolean(await readControlInfo()) });
     return true;
 };
 
@@ -280,7 +314,7 @@ export const scheduleFeature: FlowFeature = {
     messages: {
         en: {
             title: 'Schedules and the background service',
-            daemonUsage: 'Usage: flow daemon run | install [--autostart] | uninstall | status [--json] | pause | resume | register <path> | forget <path> | log [--count <lines>]',
+            daemonUsage: 'Usage: flow daemon run [--logon] | install [--autostart] | uninstall | status [--json] | pause | resume | register <path> | forget <path> | log [--count <lines>] | settings [--webhook-port <n>] [--json]',
             scheduleUsage: 'Usage: flow schedule list [--json] | enable <graph> <trigger> | disable <graph> <trigger> | next <graph> <trigger> [--count 5] [--json]',
             unknownAction: 'Unknown action "{action}".',
             clockRefused: 'The --clock option is for automated tests and needs FLOW_TEST_HOOKS=1.',
@@ -342,11 +376,19 @@ export const scheduleFeature: FlowFeature = {
             logCancelled: 'cancelled the previous run {runId}',
             logStarted: 'started run {runId} for {scheduledFor}',
             logPaused: 'all schedules paused',
-            logResumedAll: 'all schedules resumed'
+            logResumedAll: 'all schedules resumed',
+            logPausedSkip: 'skipped {scheduledFor}: triggers are paused',
+            logDropped: 'dropped {event}: {limit} events are already queued',
+            moduleActionUnknown: 'The daemon module "{name}" has no action "{action}".',
+            runNowScheduleOnly: 'Run now is for schedules; use Test for the trigger "{trigger}".',
+            notASchedule: 'The trigger "{trigger}" is a {kind} trigger, not a schedule.',
+            webhookPortInvalid: '--webhook-port must be a whole number from 0 to 65535 (0 picks a free port).',
+            settingsWebhookPort: 'Webhook port: {port} (default {default}).',
+            settingsRestart: 'Restart the daemon to use the new port: flow daemon uninstall, then flow daemon install.'
         },
         'pt-BR': {
             title: 'Agendamentos e o serviço em segundo plano',
-            daemonUsage: 'Uso: flow daemon run | install [--autostart] | uninstall | status [--json] | pause | resume | register <caminho> | forget <caminho> | log [--count <linhas>]',
+            daemonUsage: 'Uso: flow daemon run [--logon] | install [--autostart] | uninstall | status [--json] | pause | resume | register <caminho> | forget <caminho> | log [--count <linhas>] | settings [--webhook-port <n>] [--json]',
             scheduleUsage: 'Uso: flow schedule list [--json] | enable <grafo> <gatilho> | disable <grafo> <gatilho> | next <grafo> <gatilho> [--count 5] [--json]',
             unknownAction: 'Ação desconhecida "{action}".',
             clockRefused: 'A opção --clock é para testes automatizados e exige FLOW_TEST_HOOKS=1.',
@@ -408,11 +450,19 @@ export const scheduleFeature: FlowFeature = {
             logCancelled: 'execução anterior {runId} cancelada',
             logStarted: 'execução {runId} iniciada para {scheduledFor}',
             logPaused: 'todos os agendamentos pausados',
-            logResumedAll: 'todos os agendamentos retomados'
+            logResumedAll: 'todos os agendamentos retomados',
+            logPausedSkip: '{scheduledFor} ignorado: os gatilhos estão pausados',
+            logDropped: '{event} descartado: {limit} eventos já estão na fila',
+            moduleActionUnknown: 'O módulo do daemon "{name}" não tem a ação "{action}".',
+            runNowScheduleOnly: 'Executar agora é para agendamentos; use Testar para o gatilho "{trigger}".',
+            notASchedule: 'O gatilho "{trigger}" é do tipo {kind}, não um agendamento.',
+            webhookPortInvalid: '--webhook-port deve ser um número inteiro de 0 a 65535 (0 escolhe uma porta livre).',
+            settingsWebhookPort: 'Porta dos webhooks: {port} (padrão {default}).',
+            settingsRestart: 'Reinicie o daemon para usar a nova porta: flow daemon uninstall e depois flow daemon install.'
         }
     },
     commands: { daemon: runDaemonCommand, schedule: runScheduleCommand },
-    routes: [scheduleStatusRoute, scheduleControlRoute],
+    routes: [scheduleStatusRoute, daemonSettingsRoute, scheduleControlRoute],
     async onServerStart(_server, ctx) {
         // `flow serve` registers its workspace when it has schedules, so the daemon runs them with the Studio closed.
         if ((await findScheduledGraphs(ctx.workspaceRoot).catch(() => [])).length) await registerWorkspace(ctx.workspaceRoot).catch(() => undefined);

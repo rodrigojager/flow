@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import type { Page } from '@playwright/test';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -22,6 +23,77 @@ const REPORT = {
     budget: { maxSteps: 20, maxDurationMs: 10_000 }
 };
 const GRAPH_FILE = 'weekday-report.graph.json';
+
+/** A second flow for the triggers of every kind (its run trigger waits for the weekday report). */
+const KINDS_GRAPH = { ...REPORT, id: 'kinds-flow', name: 'Kinds flow' };
+const KINDS_FILE = 'kinds-flow.graph.json';
+
+interface KindCase {
+    kind: string;
+    /** The kind's name in the Runs origin cell. */
+    label: string;
+    /** Fills the required fields of a new trigger of the kind. */
+    fill(page: Page): Promise<void>;
+    /** Changes one field of the kind. */
+    edit(page: Page): Promise<void>;
+    /** What the edit writes into the graph file. */
+    edited: Record<string, unknown>;
+}
+
+const KIND_CASES: KindCase[] = [
+    {
+        kind: 'schedule', label: 'Schedule',
+        fill: async page => { await page.getByTestId('trigger-tz').fill('UTC'); },
+        edit: async page => { await page.getByTestId('trigger-every').fill('3'); },
+        edited: { schedule: { every: '3h', tz: 'UTC' }, catchUp: 'once' }
+    },
+    {
+        kind: 'webhook', label: 'Webhook',
+        fill: async page => { await page.getByTestId('webhook-secret').fill('HOOK_TOKEN'); },
+        edit: async page => { await page.getByTestId('webhook-methods').getByRole('button', { name: 'PUT' }).click(); },
+        edited: { webhook: { secret: 'HOOK_TOKEN', check: 'token', methods: ['POST', 'PUT'] } }
+    },
+    {
+        kind: 'folder', label: 'Folder',
+        fill: async page => { await page.getByTestId('folder-path').fill('inbox'); },
+        edit: async page => { await page.getByTestId('folder-pattern').fill('*.txt'); },
+        edited: { folder: { path: 'inbox', pattern: '*.txt' } }
+    },
+    {
+        kind: 'run', label: 'Run finished',
+        fill: async page => { await page.getByTestId('run-graph').fill('weekday-report'); },
+        edit: async page => { await page.getByTestId('run-statuses').getByRole('button', { name: 'Failed' }).click(); },
+        edited: { run: { graph: 'weekday-report', statuses: ['completed', 'failed'] } }
+    },
+    {
+        kind: 'email', label: 'E-mail',
+        fill: async page => {
+            await page.getByTestId('email-host').fill('imap.example.com');
+            await page.getByTestId('email-user').fill('me@example.com');
+            await page.getByTestId('email-password-secret').fill('MAIL_PASSWORD');
+        },
+        edit: async page => { await page.getByTestId('email-subject').fill('report'); },
+        edited: { email: { host: 'imap.example.com', port: 993, secure: true, user: 'me@example.com', passwordSecret: 'MAIL_PASSWORD', subject: 'report' } }
+    },
+    {
+        kind: 'git', label: 'Git',
+        fill: async page => { await page.getByTestId('git-repository').fill('.'); },
+        edit: async page => { await page.getByTestId('git-branch').fill('release'); },
+        edited: { git: { repository: '.', branch: 'release' } }
+    },
+    {
+        kind: 'logon', label: 'Logon',
+        fill: async page => { await expect(page.getByTestId('logon-help')).toBeVisible(); },
+        edit: async () => undefined,
+        edited: {}
+    },
+    {
+        kind: 'telegram', label: 'Telegram',
+        fill: async () => undefined,
+        edit: async page => { await page.getByTestId('telegram-command').fill('kinds_report'); },
+        edited: { telegram: { command: 'kinds_report' } }
+    }
+];
 
 /** The environment `flow serve` of the fixture runs with, so the CLI and the daemon see the same config directory. */
 function cliEnv(server: FlowServer): NodeJS.ProcessEnv {
@@ -54,16 +126,18 @@ async function stopDaemon(server: FlowServer, child: ChildProcess): Promise<void
 
 test.describe.configure({ mode: 'serial' });
 
-test.describe('Schedules', () => {
+test.describe('Triggers', () => {
     test('creating a schedule shows the generated cron and the next three runs from the server', async ({ page, flowServer }) => {
         writeFileSync(join(flowServer.workspace, GRAPH_FILE), JSON.stringify(REPORT, null, 2));
         await page.goto(flowServer.studioUrl(`/schedules?graph=${encodeURIComponent(GRAPH_FILE)}`));
         const view = page.getByTestId('screen-triggers');
-        await expect(view.getByRole('heading', { level: 1 })).toHaveText('Schedules');
+        await expect(view.getByRole('heading', { level: 1 })).toHaveText('Triggers');
         await expect(page.getByTestId('trigger-flow')).toHaveValue(GRAPH_FILE);
         await expect(page.getByTestId('no-triggers')).toBeVisible();
 
         await page.getByTestId('trigger-add').click();
+        await expect(page.getByTestId('trigger-kind-picker')).toBeVisible();
+        await page.getByTestId('trigger-kind-schedule').click();
         const form = page.getByTestId('schedule-form');
         await expect(form.getByRole('heading', { name: 'New schedule' })).toBeVisible();
         await expect(page.getByTestId('preview-empty')).toBeVisible();
@@ -82,7 +156,7 @@ test.describe('Schedules', () => {
         await page.getByTestId('trigger-notify').getByRole('button', { name: 'Failure' }).click();
         await page.getByTestId('trigger-save').click();
 
-        await expect(page.getByTestId('triggers-notice')).toHaveText('Saved the schedule "weekdays".');
+        await expect(page.getByTestId('triggers-notice')).toHaveText('Saved the trigger "weekdays".');
         await expect(page.getByTestId('trigger-item-weekdays')).toBeVisible();
         await expect(page.getByTestId('generated-cron')).toHaveText('0 6-17/2 * * 1,2,3,4,5');
         const next = page.getByTestId('next-run');
@@ -166,6 +240,10 @@ test.describe('Schedules', () => {
             await expect(card).toHaveAttribute('data-state', 'running');
             await expect(page.getByTestId('daemon-status')).toHaveText(`Running (PID ${status.pid})`);
             await expect(page.getByTestId('daemon-since')).not.toHaveText('-');
+            // One part per trigger kind plus the tunnel, each with its label.
+            await expect(page.getByTestId('daemon-modules').locator('li')).toHaveCount(9);
+            await expect(page.getByTestId('daemon-module-webhook')).toContainText('Webhooks');
+            await expect(page.getByTestId('daemon-module-tunnel')).toContainText('Internet tunnel');
 
             await page.getByTestId('daemon-pause').click();
             await expect(card).toHaveAttribute('data-paused', 'true');
@@ -195,10 +273,99 @@ test.describe('Schedules', () => {
         await page.goto(flowServer.studioUrl('/settings'));
         await page.getByTestId('locale-switch').getByRole('radio', { name: 'Português (Brasil)' }).click();
         await page.goto(flowServer.studioUrl(`/schedules?graph=${encodeURIComponent(GRAPH_FILE)}&trigger=weekdays`));
-        await expect(page.getByTestId('screen-triggers').getByRole('heading', { level: 1 })).toHaveText('Agendamentos');
-        await expect(page.getByTestId('trigger-save')).toHaveText('Salvar agendamento');
+        await expect(page.getByTestId('screen-triggers').getByRole('heading', { level: 1 })).toHaveText('Gatilhos');
+        await expect(page.getByTestId('trigger-save')).toHaveText('Salvar gatilho');
+        await expect(page.getByTestId('nav-triggers')).toContainText('Gatilhos');
         await expect(page.getByTestId('daemon-card').getByRole('heading', { name: 'Serviço em segundo plano' })).toBeVisible();
         await page.goto(flowServer.studioUrl('/settings'));
         await page.getByTestId('locale-switch').getByRole('radio', { name: 'English' }).click();
+    });
+
+    test('one trigger of each kind: create, edit, disable, enable, test, see the Test run in Runs, delete', async ({ page, flowServer }) => {
+        test.setTimeout(240_000);
+        writeFileSync(join(flowServer.workspace, KINDS_FILE), JSON.stringify(KINDS_GRAPH, null, 2));
+        const savedTrigger = (id: string) => (JSON.parse(readFileSync(join(flowServer.workspace, KINDS_FILE), 'utf8')).triggers ?? []).find((item: { id: string }) => item.id === id);
+        const notice = page.getByTestId('triggers-notice');
+        const form = page.getByTestId('schedule-form');
+        const runs = new Map<string, string>();
+
+        await page.goto(flowServer.studioUrl(`/schedules?graph=${encodeURIComponent(KINDS_FILE)}`));
+        await expect(page.getByTestId('no-triggers')).toBeVisible();
+
+        for (const kind of KIND_CASES) {
+            const id = `${kind.kind}-1`;
+            // Create: the kind picker, the kind's form, its required fields.
+            await page.getByTestId('trigger-add').click();
+            await page.getByTestId(`trigger-kind-${kind.kind}`).click();
+            await expect(form).toHaveAttribute('data-kind', kind.kind);
+            await expect(page.getByTestId('trigger-id')).toHaveValue(id);
+            await expect(page.getByTestId('trigger-overlap').getByRole('radio', { checked: true })).toHaveText(kind.kind === 'schedule' ? 'Skip' : 'Queue');
+            await expect(page.getByTestId('trigger-run-now')).toHaveCount(0);
+            await kind.fill(page);
+            await page.getByTestId('trigger-save').click();
+            await expect(notice).toHaveText(`Saved the trigger "${id}".`);
+            await expect(page.getByTestId(`trigger-item-${id}`)).toHaveAttribute('data-kind', kind.kind);
+            expect(savedTrigger(id)).toMatchObject({ id, kind: kind.kind, enabled: true, overlap: kind.kind === 'schedule' ? 'skip' : 'queue' });
+            if (kind.kind === 'webhook') await expect(page.getByTestId('webhook-address')).toContainText('/hooks/');
+
+            // Edit: the shared mode and one field of the kind.
+            await page.getByTestId('trigger-mode').getByRole('radio', { name: 'Simulated' }).click();
+            await kind.edit(page);
+            await page.getByTestId('trigger-save').click();
+            await expect(notice).toHaveText(`Saved the trigger "${id}".`);
+            expect(savedTrigger(id)).toMatchObject({ mode: 'simulate', ...kind.edited });
+
+            // Disable, then enable again.
+            await form.getByRole('switch', { name: 'Enabled' }).click();
+            await page.getByTestId('trigger-save').click();
+            await expect(page.getByTestId(`trigger-item-${id}`)).toContainText('Off');
+            expect(savedTrigger(id).enabled).toBe(false);
+            await form.getByRole('switch', { name: 'Enabled' }).click();
+            await page.getByTestId('trigger-save').click();
+            await expect(page.getByTestId(`trigger-item-${id}`)).toContainText('On');
+            expect(savedTrigger(id).enabled).toBe(true);
+
+            // Test: a Test run with a sample event of the kind; Run now is for schedules only.
+            await expect(page.getByTestId('trigger-run-now')).toHaveCount(kind.kind === 'schedule' ? 1 : 0);
+            await page.getByTestId('trigger-test').click();
+            await expect(notice).toContainText('Started the test run');
+            const runId = /test run (\S+) with/.exec(await notice.innerText())?.[1];
+            expect(runId, kind.kind).toBeTruthy();
+            runs.set(kind.kind, runId!);
+        }
+
+        // The editor's inspector links a trigger of an event kind to its form here.
+        await page.goto(flowServer.studioUrl(`/editor?path=${encodeURIComponent(KINDS_FILE)}`));
+        await page.getByTestId('trigger-webhook-1').click();
+        const inspector = page.getByTestId('trigger-inspector');
+        await expect(inspector).toHaveAttribute('data-kind', 'webhook');
+        await inspector.getByTestId('trigger-open-tab').click();
+        await expect(page.getByTestId('screen-triggers')).toBeVisible();
+        await expect(page.getByTestId('trigger-flow')).toHaveValue(KINDS_FILE);
+        await expect(page.getByTestId('trigger-id')).toHaveValue('webhook-1');
+
+        // Each Test run is in Runs with its kind and trigger, under its origin filter.
+        for (const kind of KIND_CASES) {
+            const runId = runs.get(kind.kind)!;
+            await page.goto(flowServer.studioUrl(`/runs?origin=${kind.kind}&q=${encodeURIComponent(runId)}`));
+            const row = page.getByTestId(`run-row-${runId}`);
+            await expect(row).toBeVisible({ timeout: 15_000 });
+            const origin = row.locator(`[data-origin="${kind.kind}"]`);
+            await expect(origin).toContainText(`${kind.label} ${kind.kind}-1`);
+            await expect(origin).toHaveAttribute('data-test', 'true');
+        }
+
+        // Delete every trigger.
+        await page.goto(flowServer.studioUrl(`/schedules?graph=${encodeURIComponent(KINDS_FILE)}`));
+        for (const kind of KIND_CASES) {
+            const id = `${kind.kind}-1`;
+            await page.getByTestId(`trigger-item-${id}`).click();
+            await expect(page.getByTestId('trigger-id')).toHaveValue(id);
+            await page.getByTestId('trigger-remove').click();
+            await expect(notice).toHaveText(`Removed the trigger "${id}".`);
+            await expect(page.getByTestId(`trigger-item-${id}`)).toHaveCount(0);
+            expect(savedTrigger(id)).toBeUndefined();
+        }
+        await expect(page.getByTestId('no-triggers')).toBeVisible();
     });
 });

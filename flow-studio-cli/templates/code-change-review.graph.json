@@ -25,6 +25,7 @@
       "id": "read-diff", "type": "command", "label": "$t{codeChangeReview.readDiff}",
       "command": { "command": "git", "args": ["diff", "--no-color", "--no-ext-diff"], "cwd": ".", "effect": "read", "timeoutMs": 60000, "requiredPermissions": ["tool:read"] },
       "outputs": { "result": "review.diff" },
+      "onError": { "retry": { "times": 2, "delayMs": 2000, "backoff": "exponential" } },
       "next": "split-files", "position": { "x": 260, "y": 120 }
     },
     {

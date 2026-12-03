@@ -1,19 +1,14 @@
 import { api } from '../../app/session';
+import type { RunWaitingItem } from '../runs/runs-api';
 
 /** How often the list and the menu counter refresh (the counter drops within five seconds of an answer). */
 export const INBOX_REFRESH_MS = 3_000;
 
 /** One dialog or gate waiting for a person; mirrors `FlowInboxItem` of the CLI's `inbox` feature. */
-export interface InboxItem {
+export interface InboxItem extends RunWaitingItem {
     runId: string;
-    stepId: string;
-    kind: 'form' | 'review' | 'gate';
-    title: string;
     flowId: string;
     flowName: string;
-    stepLabel: string;
-    since: string;
-    dueAt?: string;
 }
 
 export interface InboxPage {

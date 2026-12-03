@@ -1,4 +1,4 @@
-/* Schedules screen (W5): trigger list and canvas, schedule editor with the server preview, daemon card and history. */
+/* Triggers screen (W5): trigger list and canvas, kind picker, one form per kind with the server preview, daemon card and history. */
 
 .fs-trg { max-width: 1240px; }
 .fs-trg-notice:empty { display: none; }
@@ -47,6 +47,21 @@
 .fs-trg-facts dd { margin: 0; }
 .fs-trg-log summary { cursor: pointer; font-size: 12.5px; color: var(--tx2); }
 .fs-trg-log .fs-codebox { margin-top: 6px; max-height: 220px; overflow: auto; }
+
+.fs-trg-notice__link { color: inherit; font-weight: 600; }
+.fs-trg-flags { display: flex; gap: 8px 18px; flex-wrap: wrap; }
+
+.fs-trg-kinds { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.fs-trg-kind { width: 100%; height: 100%; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: center; text-align: left; padding: 10px 12px; border: 1px solid var(--line2); border-radius: var(--radius); background: transparent; color: var(--tx); cursor: pointer; }
+.fs-trg-kind:hover { background: var(--bg2); }
+.fs-trg-kind:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.fs-trg-kind__icon { display: inline-flex; color: var(--c-trigger, var(--tx2)); }
+.fs-trg-kind__name { font-weight: 600; font-size: 13px; }
+.fs-trg-kind__help { grid-column: 2; font-size: 12px; color: var(--tx2); }
+
+.fs-trg-modules { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.fs-trg-modules li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fs-trg-modules__name { min-width: 110px; }
 
 .fs-trg-table-wrap { overflow-x: auto; }
 .fs-trg-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }

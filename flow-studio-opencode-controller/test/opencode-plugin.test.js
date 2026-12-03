@@ -49,6 +49,17 @@ test('controller starts the real authenticated CLI and preserves GraphSpec v2 ex
     assert.equal(executed.run.status, 'completed');
 });
 
+test('controller hands the real CLI a token that starts with a dash and contains an equals sign', async t => {
+    // A random base64url token starts with `-` once in 64 starts; the CLI must not read it as a flag.
+    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'flow-studio-controller-token-'));
+    const file = path.join(workspace, 'flow.json');
+    const controller = new FlowStudioController();
+    t.after(async () => { await controller.stop(); await fs.rm(workspace, { recursive: true, force: true }); });
+    const session = await controller.start(file, { workspace, token: '-dash=token' });
+    assert.equal(session.token, '-dash=token');
+    assert.equal((await controller.health()).format, 'flow');
+});
+
 test('controller forwards the independent host allowlist for graph-defined command runners', async t => {
     const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'flow-studio-controller-runner-'));
     const file = path.join(workspace, 'flow.json');

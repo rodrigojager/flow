@@ -146,7 +146,7 @@ export default function TemplatesScreen() {
     const preview = templates?.find(template => template.id === previewId);
 
     const grid = (items: TemplateSummary[], testId: string) => (
-        <ul className="tp-grid" data-testid={testId}>
+        <ul className="fs-tpl-grid" data-testid={testId}>
             {items.map(template => (
                 <TemplateCard
                     key={template.id}
@@ -164,7 +164,7 @@ export default function TemplatesScreen() {
 
     return (
         <section
-            className="fs-screen tp-screen"
+            className="fs-screen fs-tpl-screen"
             data-testid="screen-templates"
             data-dragging={dragging || undefined}
             aria-labelledby="screen-templates-title"
@@ -172,12 +172,12 @@ export default function TemplatesScreen() {
             onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
             onDrop={onDrop}
         >
-            <div className="tp-head">
-                <div className="tp-head__text">
+            <div className="fs-tpl-head">
+                <div className="fs-tpl-head__text">
                     <h1 id="screen-templates-title" className="fs-screen__title">{t('templates.title')}</h1>
                     <p className="fs-screen__summary">{t('templates.summary')}</p>
                 </div>
-                <label className="tp-search">
+                <label className="fs-tpl-search">
                     <span className="sr-only">{t('templates.search')}</span>
                     <Icon name="search" size={14} />
                     <input className="fs-input" type="search" data-testid="templates-search" placeholder={t('templates.search')} value={query} onChange={event => setQuery(event.target.value)} />
@@ -186,13 +186,13 @@ export default function TemplatesScreen() {
             </div>
 
             {importOpen ? (
-                <section className="tp-import" data-testid="templates-import-panel" aria-labelledby="tp-import-title">
-                    <h2 id="tp-import-title" className="tp-import__title">{t('templates.import.title')}</h2>
-                    <p className="tp-hint">{t('templates.import.lead')}</p>
-                    <div className="tp-import__row">
+                <section className="fs-tpl-import" data-testid="templates-import-panel" aria-labelledby="fs-tpl-import-title">
+                    <h2 id="fs-tpl-import-title" className="fs-tpl-import__title">{t('templates.import.title')}</h2>
+                    <p className="fs-hint">{t('templates.import.lead')}</p>
+                    <div className="fs-tpl-import__row">
                         <Button icon="folder" disabled={busy} data-testid="templates-import-file" onClick={() => filePicker.current?.click()}>{t('templates.import.file')}</Button>
                         <form
-                            className="tp-import__link"
+                            className="fs-tpl-import__link"
                             onSubmit={event => {
                                 event.preventDefault();
                                 if (link.trim()) void imported(templatesApi.importLink(link.trim()));
@@ -217,25 +217,25 @@ export default function TemplatesScreen() {
                 }}
             />
 
-            <div className="tp-notice" role={notice?.tone === 'error' ? 'alert' : 'status'} aria-live="polite" data-testid="templates-notice" data-tone={notice?.tone}>{notice?.text}</div>
-            {dragging ? <div className="tp-drop" aria-hidden="true"><Icon name="upload" size={20} />{t('templates.import.drop')}</div> : null}
+            <div className="fs-notice" role={notice?.tone === 'error' ? 'alert' : 'status'} aria-live="polite" data-testid="templates-notice" data-tone={notice?.tone}>{notice?.text}</div>
+            {dragging ? <div className="fs-tpl-drop" aria-hidden="true"><Icon name="upload" size={20} />{t('templates.import.drop')}</div> : null}
 
             {templates === undefined ? (
-                <p className="tp-hint" role="status">{t('templates.loading')}</p>
+                <p className="fs-hint" role="status">{t('templates.loading')}</p>
             ) : (
                 <>
-                    <section className="fs-section" aria-labelledby="tp-shipped-title">
-                        <h2 id="tp-shipped-title" className="fs-section__title">{t('templates.shipped')}</h2>
+                    <section className="fs-section" aria-labelledby="fs-tpl-shipped-title">
+                        <h2 id="fs-tpl-shipped-title" className="fs-section__title">{t('templates.shipped')}</h2>
                         {shipped.length ? grid(shipped, 'templates-shipped') : null}
                     </section>
-                    <section className="fs-section" aria-labelledby="tp-mine-title">
-                        <h2 id="tp-mine-title" className="fs-section__title">{t('templates.mine')}</h2>
+                    <section className="fs-section" aria-labelledby="fs-tpl-mine-title">
+                        <h2 id="fs-tpl-mine-title" className="fs-section__title">{t('templates.mine')}</h2>
                         {mine.length ? grid(mine, 'templates-mine') : hasMine ? null : (
-                            <div className="tp-empty" data-testid="templates-mine-empty"><p>{t('templates.mineEmpty')}</p></div>
+                            <div className="fs-tpl-empty" data-testid="templates-mine-empty"><p>{t('templates.mineEmpty')}</p></div>
                         )}
-                        <p className="tp-hint tp-hint--save"><Icon name="sparkles" size={14} /><span>{t('templates.saveHint')}</span></p>
+                        <p className="fs-hint fs-tpl-save-hint"><Icon name="sparkles" size={14} /><span>{t('templates.saveHint')}</span></p>
                     </section>
-                    {query.trim() && !shown.length ? <p className="tp-hint" data-testid="templates-no-result">{t('templates.noResult')}</p> : null}
+                    {query.trim() && !shown.length ? <p className="fs-hint" data-testid="templates-no-result">{t('templates.noResult')}</p> : null}
                 </>
             )}
 

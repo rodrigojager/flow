@@ -1,6 +1,6 @@
 {
   "name": "flow-studio-cli",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Flow CLI and local visual server for Flow graphs",
   "license": "EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0",
   "bin": {
@@ -35,8 +35,9 @@
     "echarts": "5.6.0",
     "fast-xml-parser": "5.12.1",
     "fflate": "0.8.3",
-    "flow-studio-shared": "2.0.0",
+    "flow-studio-shared": "2.1.0",
     "grammy": "1.48.0",
+    "imapflow": "2.12.2",
     "jsonpath-plus": "11.3.0",
     "nodemailer": "10.6.3",
     "postject": "1.0.0-alpha.6",
@@ -48,6 +49,7 @@
     "@types/node": "^24.0.0",
     "@types/nodemailer": "8.0.2",
     "esbuild": "0.28.2",
+    "hoodiecrow-imap": "3.3.1",
     "typescript": "^5.9.3"
   },
   "files": [
@@ -56,5 +58,8 @@
     "templates",
     "src/provider-catalog.snapshot.json.gz",
     "README.md"
-  ]
+  ],
+  "optionalDependencies": {
+    "@ngrok/ngrok": "1.8.1"
+  }
 }

@@ -2,6 +2,7 @@ import { spawn, type ChildProcess, type StdioOptions } from 'node:child_process'
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import path from 'node:path';
+import { isRecord } from 'flow-studio-shared';
 import { FlowStandaloneProviderService, type FlowStandaloneProviderOptions } from './standalone-provider';
 
 export type FlowProviderHostKind = 'opencode';
@@ -514,10 +515,6 @@ function assertProviderId(value: string): void {
 
 function parseJsonValue(value: string): unknown {
     try { return JSON.parse(value) as unknown; } catch { return value; }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function isLoopback(hostname: string): boolean {

@@ -7,9 +7,13 @@ import { Tabs } from 'radix-ui';
 import type { FlowStudioEdge, FlowStudioGraph, FlowStudioNode, FlowStudioTrigger, FlowStudioValidationIssue } from 'flow-studio-shared';
 import { Button, Field, Icon, Segmented, Toggle } from '../../design';
 import { t } from '../../i18n';
+import { href, navigate } from '../../app/router';
 import { edgeKeys, nodeTypeMeta, type NodeFamily } from '../../graph';
+import { TRIGGER_KIND_ICON } from '../../graph/GraphNodes';
 import { FieldEnvironmentProvider, FieldList, NodeFieldList, type FieldEnvironment } from './FieldControls';
 import { COMMON_BOTTOM, COMMON_TOP, NODE_FIELDS, RUN_FIELDS, type FieldSpec } from './fields';
+import { OnErrorSection } from './OnErrorSection';
+import { OnFailureSection } from './OnFailureSection';
 import { updateEdge, updateNode, updateTrigger } from './graphOps';
 import { useEditor } from './store';
 
@@ -90,10 +94,17 @@ export function NodeInspector({ node, graph, environment, actions }: { node: Flo
                     </Tabs.List>
                     <div className="fs-insp__body">
                         <Tabs.Content value="configure" className="fs-tabs__panel" data-testid="panel-configure">
+                            {node.needs?.length ? (
+                                <div className="fs-note" data-testid="node-needs">
+                                    <b>{t('editor.needs.title')}</b>
+                                    <ul>{node.needs.map(need => <li key={need} data-testid={`node-need-${need}`}>{t(`editor.needs.items.${need}`)}</li>)}</ul>
+                                </div>
+                            ) : null}
                             <NodeFieldList specs={[...COMMON_TOP, ...specs, ...COMMON_BOTTOM]} node={node as unknown as Bag} />
                         </Tabs.Content>
                         <Tabs.Content value="run" className="fs-tabs__panel" data-testid="panel-run">
                             <NodeFieldList specs={RUN_FIELDS} node={node as unknown as Bag} />
+                            <OnErrorSection node={node} environment={environment} />
                         </Tabs.Content>
                         <Tabs.Content value="json" className="fs-tabs__panel" data-testid="panel-json">
                             <NodeJson node={node} onApply={next => commit(graph => updateNode(graph, node.id, next))} />
@@ -162,7 +173,7 @@ export function EdgeInspector({ edge, edgeKey, graph }: { edge: FlowStudioEdge; 
     );
 }
 
-const TRIGGER_FIELDS: FieldSpec[] = [
+const SCHEDULE_TRIGGER_FIELDS: FieldSpec[] = [
     { kind: 'toggle', path: 'enabled' },
     { kind: 'text', path: 'schedule.every' },
     { kind: 'text', path: 'schedule.cron' },
@@ -173,16 +184,34 @@ const TRIGGER_FIELDS: FieldSpec[] = [
     { kind: 'text', path: 'inputPreset' }
 ];
 
+/** The fields every kind shares; the kind's own fields are edited in the Triggers tab. */
+const SHARED_TRIGGER_FIELDS: FieldSpec[] = [
+    { kind: 'toggle', path: 'enabled' },
+    { kind: 'segmented', path: 'overlap', options: ['skip', 'queue', 'cancel'] },
+    { kind: 'segmented', path: 'mode', options: ['real', 'simulate'] },
+    { kind: 'text', path: 'inputPreset' }
+];
+
+/** The Triggers tab's deep link to this trigger of the graph file being edited. */
+function triggersTabPath(file: string | undefined, triggerId: string): string {
+    const query = new URLSearchParams({ ...(file ? { graph: file } : {}), trigger: triggerId });
+    return `/schedules?${query.toString()}`;
+}
+
 export function TriggerInspector({ trigger, environment }: { trigger: FlowStudioTrigger; environment: FieldEnvironment }) {
     const commit = useEditor(state => state.commit);
     const select = useEditor(state => state.select);
+    const file = useEditor(state => state.file);
+    const kind = t(`graph.trigger.kind.${trigger.kind}`);
+    const isSchedule = trigger.kind === 'schedule';
+    const link = triggersTabPath(file, trigger.id);
     return (
         <FieldEnvironmentProvider value={environment}>
-            <section className="fs-insp" data-testid="trigger-inspector" aria-label={t('graph.trigger.title')}>
+            <section className="fs-insp" data-testid="trigger-inspector" data-kind={trigger.kind} aria-label={kind}>
                 <header className="fs-insp__head fs-fam-trigger">
-                    <span className="fs-insp__tile" aria-hidden="true"><Icon name="clock" size={16} /></span>
+                    <span className="fs-insp__tile" aria-hidden="true"><Icon name={TRIGGER_KIND_ICON[trigger.kind] ?? 'zap'} size={16} /></span>
                     <div className="fs-insp__title">
-                        <h2 className="fs-insp__name">{t('graph.trigger.title')}</h2>
+                        <h2 className="fs-insp__name">{kind}</h2>
                         <div className="fs-insp__sub mono">{trigger.id}</div>
                     </div>
                     <div className="fs-insp__acts">
@@ -193,8 +222,13 @@ export function TriggerInspector({ trigger, environment }: { trigger: FlowStudio
                     </div>
                 </header>
                 <div className="fs-insp__body">
-                    <p className="fs-note">{t('editor.trigger.note')}</p>
-                    <FieldList specs={TRIGGER_FIELDS} item="trigger" target={trigger as unknown as Bag} onChange={(next, path) => commit(graph => updateTrigger(graph, trigger.id, next as unknown as FlowStudioTrigger), { coalesce: `trigger:${trigger.id}:${path}` })} />
+                    <p className="fs-note">{t(isSchedule ? 'editor.trigger.note' : 'editor.trigger.eventNote', { kind })}</p>
+                    {!isSchedule ? (
+                        <a data-testid="trigger-open-tab" href={href(link)} onClick={event => { event.preventDefault(); navigate(link); }}>
+                            {t('editor.trigger.openTab', { kind })}
+                        </a>
+                    ) : null}
+                    <FieldList specs={isSchedule ? SCHEDULE_TRIGGER_FIELDS : SHARED_TRIGGER_FIELDS} item="trigger" target={trigger as unknown as Bag} onChange={(next, path) => commit(graph => updateTrigger(graph, trigger.id, next as unknown as FlowStudioTrigger), { coalesce: `trigger:${trigger.id}:${path}` })} />
                 </div>
             </section>
         </FieldEnvironmentProvider>
@@ -239,6 +273,7 @@ export function GraphInspector({ graph, onEditSpec }: { graph: FlowStudioGraph; 
                 <ul className="fs-familylist">
                     {[...counts.entries()].map(([family, count]) => <li key={family} className={`fs-fam-${family}`}><span className="fs-dot" />{t(`editor.palette.groups.${family}`)} <b>{count}</b></li>)}
                 </ul>
+                <OnFailureSection graph={graph} onChange={(onFailure, field) => set({ onFailure }, `onFailure:${field}`)} />
                 <Button icon="braces" data-testid="open-graphspec" onClick={onEditSpec}>{t('editor.spec.open')}</Button>
             </div>
         </section>

@@ -51,7 +51,7 @@ export function loadFlowTemplate(id: string, timeZone = systemTimeZone()): FlowS
     if (!isFlowTemplateId(id)) throw new Error(t('templates.unknown', { id, ids: FLOW_TEMPLATE_IDS.join(', ') }));
     const raw = JSON.parse(readFileSync(path.join(FLOW_TEMPLATES_DIR, `${id}.graph.json`), 'utf-8')) as FlowStudioGraph;
     const graph = applyGraphRules(localize(raw) as FlowStudioGraph);
-    return graph.triggers ? { ...graph, triggers: graph.triggers.map(trigger => ({ ...trigger, schedule: { ...trigger.schedule, tz: timeZone } })) } : graph;
+    return graph.triggers ? { ...graph, triggers: graph.triggers.map(trigger => trigger.kind === 'schedule' ? { ...trigger, schedule: { ...trigger.schedule, tz: timeZone } } : trigger) } : graph;
 }
 
 /** The summary of a graph as template listings show it. */

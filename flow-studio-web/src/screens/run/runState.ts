@@ -4,7 +4,8 @@
  */
 import type { FlowStudioGraph, FlowStudioRunEvent } from 'flow-studio-shared';
 import type { RunRecord } from '../../api/client';
-import { edgeKeys, type GraphRunState, type NodeRunStatus } from '../../graph/model';
+import { edgeKeys, type GraphRunState, type NodeHandledMark, type NodeRunStatus } from '../../graph/model';
+import { isRecord } from '../../api/guards';
 
 const WAITING_KINDS = new Set(['gate.required', 'wait.started', 'dialog.opened']);
 const RESOLVED_KINDS = new Set(['gate.resolved', 'wait.resolved', 'dialog.answered', 'dialog.timeout', 'run.resumed']);
@@ -45,6 +46,29 @@ function enteredFrom(events: readonly FlowStudioRunEvent[]): Record<string, stri
     return from;
 }
 
+/**
+ * The failures `onError` handled, from `node.retry` and `node.handled` events: the latest mark per node, and one
+ * error edge per goto taken.
+ */
+export function handledErrors(graph: FlowStudioGraph, events: readonly FlowStudioRunEvent[]): Pick<GraphRunState, 'handled' | 'errorEdges'> {
+    const ids = new Set(graph.nodes.map(node => node.id));
+    const handled: Record<string, NodeHandledMark> = {};
+    const errorEdges: Array<{ from: string; to: string }> = [];
+    for (const event of events) {
+        const id = event.nodeId;
+        if (!id || !ids.has(id)) continue;
+        if (event.kind === 'node.retry') handled[id] = 'retried';
+        else if (event.kind === 'node.handled') {
+            const goto = event.detail?.goto;
+            if (event.detail?.then === 'goto' && typeof goto === 'string') {
+                handled[id] = 'routed';
+                if (ids.has(goto) && !errorEdges.some(edge => edge.from === id && edge.to === goto)) errorEdges.push({ from: id, to: goto });
+            } else handled[id] = 'continued';
+        }
+    }
+    return { handled, errorEdges };
+}
+
 export function runGraphState(graph: FlowStudioGraph, record: RunRecord): GraphRunState {
     const nodes = nodeStatuses(graph, record.events, record.status, record.result?.waiting?.nodeId);
     const keys = edgeKeys(graph.edges);
@@ -54,7 +78,7 @@ export function runGraphState(graph: FlowStudioGraph, record: RunRecord): GraphR
         .map((edge, index) => ({ edge, key: keys[index] }))
         .filter(({ edge }) => active.has(edge.to) && (from[edge.to] ? from[edge.to] === edge.from : nodes[edge.from] === 'completed'))
         .map(({ key }) => key);
-    return { nodes, activeEdges };
+    return { nodes, activeEdges, ...handledErrors(graph, record.events) };
 }
 
 /** The node to keep in view while following the run: the last one entered that is still active, else the last entered. */
@@ -136,7 +160,6 @@ export type Interaction =
     | { kind: 'gate'; nodeId: string; checkpointId: string; label: string; prompt?: string; decisions: Array<{ id: string; label: string; decision?: string }>; requireEvidence: boolean; detail: Record<string, unknown> }
     | { kind: 'wait'; nodeId: string; checkpointId: string; label: string; waitKind?: string; eventName?: string; correlationKey?: string; dueAt?: string; onTimeout?: string };
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /** What the waiting run asks for, from `result.waiting` and its interaction envelope. */
 export function openInteraction(record: RunRecord): Interaction | undefined {

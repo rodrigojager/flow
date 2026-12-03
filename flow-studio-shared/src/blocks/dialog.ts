@@ -11,6 +11,7 @@ import type {
 } from '../types';
 import { validateBlockConfig } from './common';
 import { readStatePath, writeStatePath } from './store';
+import { isRecord } from '../guards';
 
 registerMessages('blocks', {
     en: {
@@ -89,7 +90,6 @@ const TEXT_VIEWERS = new Set<FlowStudioDialogShowKind>(['text', 'markdown', 'dif
 const DATA_VIEWERS = new Set<FlowStudioDialogShowKind>(['table', 'chart']);
 const RESOLVED_KEYS = new Set(['label', 'text', 'placeholder', 'description']);
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /** URL of a dialog viewer file on the local server (served with range requests). */
 export function dialogFileUrl(runId: string, index: number): string {

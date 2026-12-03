@@ -4,7 +4,7 @@
  * (a local `/api/runs/{id}/dialog/files/{i}` path, served with range requests, or an http(s) address).
  */
 import { useEffect, useState } from 'react';
-import { t } from '../i18n';
+import { currentLocale, t } from '../i18n';
 import { ChartViewer } from './ChartViewer';
 import { Markdown } from './markdown';
 
@@ -72,7 +72,7 @@ function HtmlViewer({ url, text, title, viewerUrl }: { url?: string; text?: stri
     useEffect(() => {
         if (text !== undefined || !url || !local) return undefined;
         let alive = true;
-        fetch(viewerUrl(url))
+        fetch(viewerUrl(url), { headers: { 'Accept-Language': currentLocale() } })
             .then(response => (response.ok ? response.text() : Promise.reject(new Error(String(response.status)))))
             .then(body => alive && setHtml(body))
             .catch(() => alive && setFailed(true));

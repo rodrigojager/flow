@@ -1,13 +1,13 @@
 import type { GraphListing } from '../../api/client';
 import { Chips, Icon } from '../../design';
 import { t } from '../../i18n';
-import type { RunOriginKind, RunStatus } from './runs-api';
+import { RUN_ORIGINS, type RunOriginKind, type RunStatus } from './runs-api';
 
+export { RUN_ORIGINS };
 export type RunPeriod = 'today' | '7d' | '30d' | 'all';
 export type StatusFilter = RunStatus | 'all';
 
 export const RUN_STATUSES: readonly RunStatus[] = ['running', 'waiting', 'completed', 'failed', 'cancelled'];
-export const RUN_ORIGINS: readonly RunOriginKind[] = ['manual', 'schedule', 'api'];
 export const RUN_PERIODS: readonly RunPeriod[] = ['today', '7d', '30d', 'all'];
 
 /** The filters of the screen, as kept in the address (`?status=&flow=&origin=&period=&q=`). */
@@ -37,18 +37,18 @@ export function RunsFilters({ filters, search, onSearch, onChange, flows, counts
     const chip = (label: string, count: number | undefined) => (
         <>
             {label}
-            <span className="rn-chip__count">{count ?? ''}</span>
+            <span className="fs-runs-chip__count">{count ?? ''}</span>
         </>
     );
     return (
-        <div className="rn-filters" data-testid="runs-filters">
-            <div className="rn-filters__row">
-                <label className="rn-search">
+        <div className="fs-runs-filters" data-testid="runs-filters">
+            <div className="fs-runs-filters__row">
+                <label className="fs-runs-search">
                     <span className="sr-only">{t('runs.filters.search')}</span>
                     <Icon name="search" size={14} />
                     <input className="fs-input" type="search" data-testid="runs-search" value={search} placeholder={t('runs.filters.searchPlaceholder')} onChange={event => onSearch(event.target.value)} />
                 </label>
-                <label className="rn-select">
+                <label className="fs-runs-select">
                     {t('runs.filters.flow')}
                     <select className="fs-input" data-testid="runs-flow" value={filters.flow} onChange={event => onChange({ flow: event.target.value })}>
                         <option value="">{t('runs.filters.allFlows')}</option>
@@ -56,14 +56,14 @@ export function RunsFilters({ filters, search, onSearch, onChange, flows, counts
                         {filters.flow && !flows.some(flow => flow.id === filters.flow) ? <option value={filters.flow}>{filters.flow}</option> : null}
                     </select>
                 </label>
-                <label className="rn-select">
+                <label className="fs-runs-select">
                     {t('runs.filters.origin')}
                     <select className="fs-input" data-testid="runs-origin" value={filters.origin} onChange={event => onChange({ origin: event.target.value as RunOriginKind | '' })}>
                         <option value="">{t('runs.filters.anyOrigin')}</option>
                         {RUN_ORIGINS.map(origin => <option key={origin} value={origin}>{t(`runs.origin.${origin}`)}</option>)}
                     </select>
                 </label>
-                <label className="rn-select">
+                <label className="fs-runs-select">
                     {t('runs.filters.period')}
                     <select className="fs-input" data-testid="runs-period" value={filters.period} onChange={event => onChange({ period: event.target.value as RunPeriod })}>
                         {RUN_PERIODS.map(period => <option key={period} value={period}>{t(`runs.period.${period}`)}</option>)}

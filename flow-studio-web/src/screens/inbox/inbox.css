@@ -32,19 +32,6 @@
 .fs-inbox-item__title { font-size: 13px; font-weight: 600; }
 .fs-inbox-item__where { font-size: 12px; color: var(--tx2); }
 
-.fs-inbox-kind {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 1px 8px;
-    border-radius: 999px;
-    border: 1px solid var(--line2);
-    font-size: 11.5px;
-}
-.fs-inbox-kind--form { color: var(--blue); border-color: color-mix(in srgb, var(--blue) 40%, transparent); }
-.fs-inbox-kind--review { color: var(--violet); border-color: color-mix(in srgb, var(--violet) 40%, transparent); }
-.fs-inbox-kind--gate { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, transparent); }
-
 .fs-inbox-due { display: inline-flex; align-items: center; gap: 4px; color: var(--tx2); font-size: 12px; white-space: nowrap; }
 .fs-inbox-due--urgent { color: var(--amber); font-weight: 600; }
 
@@ -79,9 +66,6 @@
     border-radius: var(--radius);
 }
 .fs-inbox-open:hover { text-decoration: underline; }
-
-.fs-inbox-note { margin: 0; color: var(--tx2); font-size: 13px; }
-.fs-inbox-note--error { color: var(--rose); }
 
 .fs-inbox-empty {
     display: flex;

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { promises as fs } from 'node:fs';
+import { promises as fs, type Dirent } from 'node:fs';
 import * as path from 'node:path';
 import {
     t,
@@ -11,6 +11,7 @@ import {
     type FlowStudioRunEvent,
     type FlowStudioRunResult,
     type FlowStudioRunStatus,
+    type FlowStudioTriggerKind,
     type FlowLocale,
     FLOW_RUN_FORMAT,
     FLOW_RUN_SUMMARY_FORMAT,
@@ -38,11 +39,17 @@ export interface FlowStudioRunStoreLimits {
 }
 
 export interface FlowStudioRunTrigger {
-    /** `api` is a run started over HTTP by a client other than the Studio. */
-    kind: 'manual' | 'schedule' | 'api';
+    /** `api` is a run started over HTTP by a client other than the Studio; `failure` a run started by a failed one. */
+    kind: 'manual' | 'api' | 'failure' | FlowStudioTriggerKind;
     triggerId?: string;
     /** ISO time the trigger was due. */
     scheduledFor?: string;
+    /** One line describing the event; never a secret. */
+    summary?: string;
+    /** A Test run (Triggers tab, `flow triggers test`). */
+    test?: boolean;
+    /** Kind `failure`: the failed run. */
+    sourceRunId?: string;
 }
 
 export interface FlowStudioRunRecord {
@@ -138,7 +145,7 @@ export class FlowStudioFileRunStore {
         const folder = this.summariesFolder();
         const [records, summaries] = await Promise.all([
             fs.readdir(this.root, { withFileTypes: true }),
-            fs.readdir(folder, { withFileTypes: true }).catch(error => {
+            fs.readdir(folder, { withFileTypes: true }).catch((error: unknown): Dirent[] => {
                 if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
                 throw error;
             })

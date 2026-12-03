@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { t } from 'flow-studio-shared';
+import { isRecord, t } from 'flow-studio-shared';
 
 /** Telegram channel: `botSecret` names the vault secret with the bot token; only `chatId` is answered. */
 export interface FlowTelegramSettings {
@@ -27,7 +27,6 @@ export interface FlowChannelSettings {
 
 const SECRET_NAME = /^[A-Za-z0-9._-]{1,128}$/;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /** `<workspace>/.flow-studio/settings.json`, shared with other workspace settings; channels live under its keys. */
 export function workspaceSettingsFile(workspaceRoot: string): string {

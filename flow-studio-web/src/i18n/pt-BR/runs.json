@@ -30,8 +30,17 @@
     },
     "origin": {
         "manual": "Manual",
+        "api": "Chamada de API",
+        "failure": "Falha de outro fluxo",
         "schedule": "Agendamento",
-        "api": "Chamada de API"
+        "webhook": "Webhook",
+        "folder": "Pasta",
+        "run": "Fim de execução",
+        "email": "E-mail",
+        "git": "Git",
+        "logon": "Logon",
+        "telegram": "Telegram",
+        "test": "Teste"
     },
     "column": {
         "status": "Status",

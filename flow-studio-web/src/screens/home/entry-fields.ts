@@ -4,6 +4,7 @@
  * this small read-only copy; the server stays the authority and validates every run request.
  */
 import type { FlowStudioGraph } from '../../api/client';
+import { isRecord } from '../../api/guards';
 
 export type EntryWidget = 'text' | 'textarea' | 'file' | 'date' | 'date-time' | 'uri' | 'number' | 'integer' | 'boolean' | 'select' | 'multiselect';
 
@@ -18,7 +19,6 @@ export interface EntryField {
     schema: Record<string, unknown>;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 function entrySchema(graph: FlowStudioGraph): Record<string, unknown> | undefined {
     const nodes = Array.isArray(graph.nodes) ? graph.nodes : [];

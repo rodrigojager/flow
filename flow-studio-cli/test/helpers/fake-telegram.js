@@ -38,9 +38,10 @@ function decodeFields(params) {
  * getUpdates (long polling: it holds the request until an update arrives or `timeout` expires), sendMessage,
  * sendPhoto, sendDocument, answerCallbackQuery and editMessageReplyMarkup, and records every call in `calls`
  * as `{ method, params }` (file parts in `params.__files`). `pushUpdate(update)` queues an update.
+ * `maxConcurrentPolls` is the largest number of `getUpdates` requests held at once.
  */
 async function startFakeTelegram({ token }) {
-    const state = { calls: [], updates: [], nextUpdateId: 1, nextMessageId: 1, waiters: [] };
+    const state = { calls: [], updates: [], nextUpdateId: 1, nextMessageId: 1, waiters: [], activePolls: 0, maxConcurrentPolls: 0 };
     const reply = (res, result, ok = true) => {
         res.writeHead(ok ? 200 : 401, { 'content-type': 'application/json' });
         res.end(JSON.stringify(ok ? { ok, result } : { ok, error_code: 401, description: 'Unauthorized' }));
@@ -67,6 +68,9 @@ async function startFakeTelegram({ token }) {
             case 'getMe': return reply(res, { id: 42, is_bot: true, first_name: 'Flow', username: 'flow_test_bot' });
             case 'deleteWebhook': return reply(res, true);
             case 'getUpdates': {
+                state.activePolls++;
+                state.maxConcurrentPolls = Math.max(state.maxConcurrentPolls, state.activePolls);
+                res.once('close', () => { state.activePolls--; });
                 const offset = params.offset || 0;
                 const deadline = Date.now() + (params.timeout || 0) * 1000;
                 state.updates = state.updates.filter(update => update.update_id >= offset);
@@ -88,6 +92,8 @@ async function startFakeTelegram({ token }) {
         state,
         apiRoot: `http://127.0.0.1:${server.address().port}`,
         calls: method => state.calls.filter(call => call.method === method),
+        /** The largest number of `getUpdates` requests held at once. */
+        get maxConcurrentPolls() { return state.maxConcurrentPolls; },
         pushUpdate(update) {
             state.updates.push({ update_id: state.nextUpdateId++, ...update });
             for (const wake of state.waiters.splice(0)) wake();

@@ -2,7 +2,9 @@ import { forwardRef, useMemo, useState } from 'react';
 import { BLOCK_DRAG_TYPE } from '../../graph';
 import { Button, Icon } from '../../design';
 import { t } from '../../i18n';
-import { itemLabel, matchesSearch, PALETTE_GROUPS, PALETTE_ITEMS } from './blocks';
+import { isPresetItem, itemLabel, matchesSearch, PALETTE_GROUPS, PALETTE_ITEMS, PRESET_ITEMS } from './blocks';
+
+const ALL_ITEMS = [...PALETTE_ITEMS, ...PRESET_ITEMS];
 
 export interface PaletteProps {
     /** Adds the item at a free spot in the visible area. */
@@ -13,7 +15,7 @@ export interface PaletteProps {
 export const Palette = forwardRef<HTMLInputElement, PaletteProps>(function Palette({ onAdd }, searchRef) {
     const [query, setQuery] = useState('');
     const groups = useMemo(
-        () => PALETTE_GROUPS.map(group => ({ group, items: PALETTE_ITEMS.filter(entry => entry.group === group && matchesSearch(entry, query)) })).filter(entry => entry.items.length),
+        () => PALETTE_GROUPS.map(group => ({ group, items: ALL_ITEMS.filter(entry => entry.group === group && matchesSearch(entry, query)) })).filter(entry => entry.items.length),
         [query]
     );
     return (
@@ -47,8 +49,8 @@ export const Palette = forwardRef<HTMLInputElement, PaletteProps>(function Palet
                                 <li key={entry.id}>
                                     <button
                                         type="button"
-                                        className={`fs-pitem fs-fam-${entry.group}`}
-                                        data-testid={`palette-item-${entry.id}`}
+                                        className={`fs-pitem fs-fam-${isPresetItem(entry) ? 'ai' : entry.group}`}
+                                        data-testid={isPresetItem(entry) ? `palette-preset-${entry.id}` : `palette-item-${entry.id}`}
                                         draggable={entry.type !== 'trigger'}
                                         onDragStart={event => {
                                             event.dataTransfer.setData(BLOCK_DRAG_TYPE, entry.id);

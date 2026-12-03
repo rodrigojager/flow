@@ -1,4 +1,5 @@
-import { registerMessages, t, type FlowStudioBlockServices, type FlowStudioGraph } from 'flow-studio-shared';
+import { registerMessages, t, type FlowStudioBlockServices, type FlowStudioGraph, type FlowStudioRunEvent } from 'flow-studio-shared';
+import type { FlowStudioRunManager } from '../run-manager';
 import type { FlowStudioCliOptions } from '../cli';
 import type { FlowStudioRunRecord } from '../run-store';
 import { secretsFeature, vaultSecrets } from '../secrets';
@@ -9,17 +10,20 @@ import { chartFeature } from './chart/index';
 import { notifyFeature } from './notify/index';
 import { mcpFeature } from './mcp/index';
 import { scheduleFeature } from './schedule/index';
+import { triggersFeature } from './triggers/index';
 import { dialogFeature } from './dialog/index';
 import { templatesFeature } from './templates/index';
 import { packFeature } from './pack/index';
 import { runsFeature } from './runs/index';
 import { inboxFeature } from './inbox/index';
+import { onFailureFeature } from './on-failure/index';
 import type { FlowFeature, FlowFeatureCommand, FlowFeatureContext, FlowRouteContext, FlowRunWaitingMode } from './types';
 
 /** The plan's features, one folder each; listed once here and consulted by the CLI and the server. */
 export const FEATURES: readonly FlowFeature[] = [
     inputFeature, httpRssFeature, dataFeature, chartFeature, notifyFeature,
-    mcpFeature, scheduleFeature, dialogFeature, templatesFeature, packFeature, runsFeature, inboxFeature
+    mcpFeature, scheduleFeature, triggersFeature, dialogFeature, templatesFeature, packFeature, runsFeature, inboxFeature,
+    onFailureFeature
 ];
 
 /** Everything the command switch and the HTTP handler consult: host features first, then FEATURES. */
@@ -80,6 +84,20 @@ export async function notifyRunWaiting(record: FlowStudioRunRecord, mode: FlowRu
 
 export async function startFeatures(server: Parameters<NonNullable<FlowFeature['onServerStart']>>[0], ctx: FlowFeatureContext): Promise<void> {
     for (const feature of HOST_FEATURES) await feature.onServerStart?.(server, ctx);
+}
+
+/** Runs every feature's `onRunFinished` on a terminal record; one failing feature never stops the others. */
+export async function runFinishedHooks(record: FlowStudioRunRecord, manager: FlowStudioRunManager, ctx: FlowFeatureContext): Promise<FlowStudioRunEvent[]> {
+    const events: FlowStudioRunEvent[] = [];
+    for (const feature of HOST_FEATURES) {
+        if (!feature.onRunFinished) continue;
+        try {
+            events.push(...await feature.onRunFinished(record, { manager }, ctx));
+        } catch {
+            // A hook's own failure is not the run's.
+        }
+    }
+    return events;
 }
 
 export type { FlowFeature, FlowFeatureContext, FlowRouteContext, FlowRouteHandler, FlowRunWaitingMode } from './types';

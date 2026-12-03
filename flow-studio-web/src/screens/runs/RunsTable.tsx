@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import { Button, Icon, Pill, type IconName } from '../../design';
 import { currentLocale, t } from '../../i18n';
+import { TRIGGER_KIND_ICON } from '../../graph/GraphNodes';
 import { STATUS_TONE } from '../run/RunHeader';
-import type { RunOriginKind, RunSummary } from './runs-api';
+import type { RunOrigin, RunOriginKind, RunSummary } from './runs-api';
 
-const ORIGIN_ICON: Record<RunOriginKind, IconName> = { manual: 'pointer', schedule: 'clock', api: 'code' };
+const ORIGIN_ICON: Record<RunOriginKind, IconName> = { manual: 'pointer', api: 'code', failure: 'alert', ...TRIGGER_KIND_ICON };
 
 function exactTime(iso: string): string {
     const date = new Date(iso);
@@ -34,8 +35,23 @@ function cost(value: number): string {
     return t('runs.cell.cost', { cost: value.toFixed(value > 0 && value < 0.01 ? 4 : 3) });
 }
 
-function originText(run: RunSummary): string {
-    return run.origin.kind === 'schedule' && run.origin.name ? run.origin.name : t(`runs.origin.${run.origin.kind}`);
+/** The origin cell: the kind, the trigger's name, the event summary and a Test mark. */
+function OriginCell({ origin }: { origin: RunOrigin }) {
+    const label = t(`runs.origin.${origin.kind}`);
+    const trigger = 'name' in origin ? origin : undefined;
+    return (
+        <div className="fs-runs-origin" data-origin={origin.kind} data-test={trigger?.test ? 'true' : undefined} title={label}>
+            <Icon name={ORIGIN_ICON[origin.kind] ?? 'pointer'} size={13} />
+            <div>
+                <div>
+                    {label}
+                    {trigger?.name ? <> <span className="mono">{trigger.name}</span></> : null}
+                    {trigger?.test ? <> <Pill tone="violet">{t('runs.origin.test')}</Pill></> : null}
+                </div>
+                {trigger?.event ? <small data-testid="run-origin-event">{trigger.event}</small> : null}
+            </div>
+        </div>
+    );
 }
 
 export interface RunsTableProps {
@@ -65,7 +81,7 @@ export function RunsTable({ runs, now, confirming, busy, onOpen, onReplay, onAsk
         if (run.status === 'running') {
             if (confirming === run.runId) {
                 return (
-                    <div className="rn-confirm" role="group" aria-label={t('runs.action.confirmCancel')} data-testid="runs-confirm-cancel">
+                    <div className="fs-runs-confirm" role="group" aria-label={t('runs.action.confirmCancel')} data-testid="runs-confirm-cancel">
                         <span>{t('runs.action.confirmCancel')}</span>
                         <Button size="sm" variant="danger" disabled={disabled} onClick={() => onCancel(run)}>{t('runs.action.confirmYes')}</Button>
                         <Button size="sm" variant="ghost" onClick={() => onAskCancel(undefined)}>{t('runs.action.confirmNo')}</Button>
@@ -82,7 +98,7 @@ export function RunsTable({ runs, now, confirming, busy, onOpen, onReplay, onAsk
         if (run.status === 'waiting') {
             return (
                 <>
-                    <button type="button" className="rn-link rn-need" onClick={() => onNeedsYou(run)} aria-label={t('runs.action.needsYouNamed', { runId: run.runId })}>
+                    <button type="button" className="fs-runs-link fs-runs-need" onClick={() => onNeedsYou(run)} aria-label={t('runs.action.needsYouNamed', { runId: run.runId })}>
                         <Icon name="bell" size={13} />{t('runs.action.needsYou')}
                     </button>
                     {open}
@@ -120,34 +136,30 @@ export function RunsTable({ runs, now, confirming, busy, onOpen, onReplay, onAsk
                             <tr key={run.runId} data-testid={`run-row-${run.runId}`} data-status={run.status}>
                                 <td>
                                     <Pill tone={tone}>
-                                        {run.status === 'running' ? <span className="rn-spin" aria-hidden="true" /> : null}
+                                        {run.status === 'running' ? <span className="fs-runs-spin" aria-hidden="true" /> : null}
                                         {t(`runs.status.${run.status}`)}
                                     </Pill>
                                 </td>
-                                <th scope="row" className="rn-flow">
-                                    <div className="rn-flow__name">{run.flowName}</div>
-                                    <div className="rn-flow__id mono">{run.runId}</div>
-                                    {run.status === 'failed' && run.error ? <div className="rn-flow__err" data-testid="run-error">{run.error}</div> : null}
+                                <th scope="row" className="fs-runs-flow">
+                                    <div className="fs-runs-flow__name">{run.flowName}</div>
+                                    <div className="fs-runs-flow__id mono">{run.runId}</div>
+                                    {run.status === 'failed' && run.error ? <div className="fs-runs-flow__err" data-testid="run-error">{run.error}</div> : null}
                                 </th>
-                                <td className="rn-started"><time dateTime={run.startedAt} title={exactTime(run.startedAt)}>{relativeTime(run.startedAt, now)}</time></td>
-                                <td className="rn-num">{duration(run.durationMs)}</td>
+                                <td className="fs-runs-started"><time dateTime={run.startedAt} title={exactTime(run.startedAt)}>{relativeTime(run.startedAt, now)}</time></td>
+                                <td className="fs-runs-num">{duration(run.durationMs)}</td>
                                 <td>
-                                    <span className="rn-steps" aria-label={t('runs.cell.stepsLabel', { done: run.stepsDone, total: run.stepsTotal })}>
-                                        <span className="rn-steps__bar" aria-hidden="true"><i data-tone={tone} style={{ width: `${percent}%` }} /></span>
+                                    <span className="fs-runs-steps" aria-label={t('runs.cell.stepsLabel', { done: run.stepsDone, total: run.stepsTotal })}>
+                                        <span className="fs-runs-steps__bar" aria-hidden="true"><i data-tone={tone} style={{ width: `${percent}%` }} /></span>
                                         <span aria-hidden="true">{t('runs.cell.steps', { done: run.stepsDone, total: run.stepsTotal })}</span>
                                     </span>
                                 </td>
-                                <td className="rn-num">{cost(run.costUsd)}</td>
-                                <td>
-                                    <span className="rn-origin" data-origin={run.origin.kind} title={t(`runs.origin.${run.origin.kind}`)}>
-                                        <Icon name={ORIGIN_ICON[run.origin.kind] ?? 'pointer'} size={13} />{originText(run)}
-                                    </span>
-                                </td>
-                                <td><div className="rn-actions">{actions(run)}</div></td>
+                                <td className="fs-runs-num">{cost(run.costUsd)}</td>
+                                <td><OriginCell origin={run.origin} /></td>
+                                <td><div className="fs-runs-actions">{actions(run)}</div></td>
                             </tr>
                         );
                     }) : (
-                        <tr className="rn-noresult"><td colSpan={8}>{noResult}</td></tr>
+                        <tr className="fs-runs-noresult"><td colSpan={8}>{noResult}</td></tr>
                     )}
                 </tbody>
             </table>

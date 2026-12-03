@@ -13,11 +13,14 @@ export interface PaletteItem {
     id: string;
     /** The node type it adds; `trigger` adds a graph-level schedule trigger instead of a node. */
     type: FlowStudioNodeType | 'trigger';
-    group: NodeFamily;
+    group: PaletteGroup;
     icon: IconName;
 }
 
-export const PALETTE_GROUPS: NodeFamily[] = ['trigger', 'flow', 'ai', 'data', 'interaction', 'logic', 'control', 'orchestration', 'context', 'actions', 'connectors'];
+/** A node family, or `aiTasks`: the AI presets, which insert configured nodes (see `presets.ts`). */
+export type PaletteGroup = NodeFamily | 'aiTasks';
+
+export const PALETTE_GROUPS: PaletteGroup[] = ['trigger', 'flow', 'ai', 'aiTasks', 'data', 'interaction', 'logic', 'control', 'orchestration', 'context', 'actions', 'connectors'];
 
 const item = (type: FlowStudioNodeType, id: string = type, icon: IconName = NODE_TYPE_META[type].icon): PaletteItem => ({ id, type, group: NODE_TYPE_META[type].family, icon });
 
@@ -52,11 +55,28 @@ export const PALETTE_ITEMS: PaletteItem[] = [
     item('mcp')
 ];
 
+const preset = (id: string, icon: IconName): PaletteItem => ({ id, type: 'agent', group: 'aiTasks', icon });
+
+/** The AI tasks group: one item per preset of `AI_PRESETS`, inserted by `createPreset`. */
+export const PRESET_ITEMS: PaletteItem[] = [
+    preset('summarize', 'book'),
+    preset('translate', 'message'),
+    preset('classify', 'layers'),
+    preset('writeAndRunCode', 'code'),
+    preset('browseWeb', 'globe'),
+    preset('processMedia', 'film')
+];
+
+export function isPresetItem(entry: PaletteItem): boolean {
+    return entry.group === 'aiTasks';
+}
+
 /** Quick types of the canvas context menu; the rest are under "More blocks". */
 export const QUICK_ITEMS = ['agent', 'router', 'transform', 'gate', 'http', 'dialogForm', 'end'];
 
+/** A block or an AI preset of the palette. */
 export function paletteItem(id: string): PaletteItem | undefined {
-    return PALETTE_ITEMS.find(entry => entry.id === id);
+    return PALETTE_ITEMS.find(entry => entry.id === id) ?? PRESET_ITEMS.find(entry => entry.id === id);
 }
 
 /** Lower case without accents, for accent-insensitive search. */
@@ -102,7 +122,7 @@ function defaults(entry: PaletteItem, id: string): Partial<FlowStudioNode> {
         case 'command': return { command: { command: 'node', args: ['--version'], timeoutMs: 30000, effect: 'read', requiredPermissions: ['tool:read'] } };
         case 'router': return { rules: { combine: 'all', items: [{ path: 'flow.result', op: 'exists' }] }, condition: 'context?.["flow"]?.["result"] != null' };
         case 'transform': return { condition: '({ result: context.flow?.result })' };
-        case 'fork': return { fork: { branches: [], join: '', maxConcurrency: 2, continueOnError: false } };
+        case 'fork': return { fork: { branches: [], join: '', maxConcurrency: 2 } };
         case 'join': return { join: { strategy: 'all', cancelRemaining: false } };
         case 'gate': return { gate: { kind: 'human', prompt: t('editor.defaults.gatePrompt'), requireEvidence: false } };
         case 'wait': return { wait: { kind: 'event', eventName: 'continue' } };

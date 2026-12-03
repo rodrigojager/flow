@@ -56,7 +56,9 @@ function hostOf(link: string): string {
     }
 }
 
+/** One line per trigger: a schedule's times, or the kind of any other trigger. */
 function scheduleText(trigger: FlowStudioTrigger): string {
+    if (trigger.kind !== 'schedule') return [trigger.kind, trigger.enabled ? '' : '(disabled)'].filter(Boolean).join(' ');
     const { every, cron, window, days, tz } = trigger.schedule;
     return [
         every ? `every ${every}` : `cron ${cron || ''}`.trim(),

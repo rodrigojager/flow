@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { t, type FlowStudioRunStatus } from 'flow-studio-shared';
+import { print, printJson } from '../../print';
 import { FlowStudioFileRunStore } from '../../run-store';
 import {
     FLOW_RUN_ORIGINS, FLOW_RUN_STATUSES, queryRunSummaries,
@@ -77,7 +78,7 @@ const runsCommand = async (remaining: string[], ctx: FlowFeatureContext): Promis
         options: {
             status: { type: 'string', multiple: true }, flow: { type: 'string' }, origin: { type: 'string' },
             from: { type: 'string' }, to: { type: 'string' }, search: { type: 'string' },
-            limit: { type: 'string' }, cursor: { type: 'string' }, json: { type: 'boolean' }, workspace: { type: 'string' }
+            limit: { type: 'string' }, cursor: { type: 'string' }, json: { type: 'boolean' }
         },
         strict: false,
         allowPositionals: true
@@ -91,8 +92,8 @@ const runsCommand = async (remaining: string[], ctx: FlowFeatureContext): Promis
     const workspaceRoot = path.resolve(ctx.workspaceRoot);
     const store = new FlowStudioFileRunStore(path.join(workspaceRoot, '.flow-studio', 'runs'));
     const page = queryRunSummaries(await store.listSummaries(), query);
-    if (values.json === true || ctx.options.json) process.stdout.write(`${JSON.stringify({ ok: true, ...page }, null, 2)}\n`);
-    else process.stdout.write(`${formatRunsTable(page).join('\n')}\n`);
+    if (values.json === true || ctx.options.json) printJson({ ok: true, ...page });
+    else print(formatRunsTable(page).join('\n'));
 };
 
 function formatRunsTable(page: FlowRunSummaryPage): string[] {
@@ -120,9 +121,13 @@ function formatRunsTable(page: FlowRunSummaryPage): string[] {
     return lines;
 }
 
+/** `<kind> <name>`, then the event summary and the test mark when the run has them. */
 function originText(run: FlowRunSummary): string {
-    if (run.origin.kind === 'schedule') return t('runs.origin.schedule', { name: run.origin.name });
-    return t(`runs.origin.${run.origin.kind}`);
+    const origin = run.origin;
+    if (origin.kind === 'manual' || origin.kind === 'api') return t(`runs.origin.${origin.kind}`);
+    let text = t(`runs.origin.${origin.kind}`, { name: origin.name });
+    if (origin.test) text = t('runs.origin.test', { origin: text });
+    return origin.event ? t('runs.origin.event', { origin: text, event: origin.event }) : text;
 }
 
 function formatDuration(ms: number): string {
@@ -141,7 +146,7 @@ export const runsFeature: FlowFeature = {
     id: 'runs',
     messages: {
         en: {
-            usage: '  flow runs [--status running,waiting,completed,failed,cancelled] [--flow <id>] [--origin manual|schedule|api] [--from <iso>] [--to <iso>] [--search <text>] [--limit 50] [--cursor <c>] [--json] [--workspace <folder>]',
+            usage: '  flow runs [--status running,waiting,completed,failed,cancelled] [--flow <id>] [--origin manual|api|failure|schedule|webhook|folder|run|email|git|logon|telegram] [--from <iso>] [--to <iso>] [--search <text>] [--limit 50] [--cursor <c>] [--json] [--workspace <folder>]',
             'list.invalidStatus': 'Unknown run status "{value}"; use one of: {allowed}.',
             'list.invalidOrigin': 'Unknown run origin "{value}"; use one of: {allowed}.',
             'list.invalidTime': 'The time "{value}" of --{option} is not a valid ISO time.',
@@ -166,10 +171,20 @@ export const runsFeature: FlowFeature = {
             'status.cancelled': 'Cancelled',
             'origin.manual': 'Manual',
             'origin.schedule': 'Schedule {name}',
-            'origin.api': 'API'
+            'origin.api': 'API',
+            'origin.failure': 'On failure {name}',
+            'origin.webhook': 'Webhook {name}',
+            'origin.folder': 'Folder {name}',
+            'origin.run': 'Run finished {name}',
+            'origin.email': 'E-mail {name}',
+            'origin.git': 'Git {name}',
+            'origin.logon': 'Logon {name}',
+            'origin.telegram': 'Telegram {name}',
+            'origin.event': '{origin}: {event}',
+            'origin.test': '{origin} (test)'
         },
         'pt-BR': {
-            usage: '  flow runs [--status running,waiting,completed,failed,cancelled] [--flow <id>] [--origin manual|schedule|api] [--from <iso>] [--to <iso>] [--search <texto>] [--limit 50] [--cursor <c>] [--json] [--workspace <pasta>]',
+            usage: '  flow runs [--status running,waiting,completed,failed,cancelled] [--flow <id>] [--origin manual|api|failure|schedule|webhook|folder|run|email|git|logon|telegram] [--from <iso>] [--to <iso>] [--search <texto>] [--limit 50] [--cursor <c>] [--json] [--workspace <pasta>]',
             'list.invalidStatus': 'Status de execução desconhecido "{value}"; use um destes: {allowed}.',
             'list.invalidOrigin': 'Origem de execução desconhecida "{value}"; use uma destas: {allowed}.',
             'list.invalidTime': 'O horário "{value}" de --{option} não é um horário ISO válido.',
@@ -194,7 +209,17 @@ export const runsFeature: FlowFeature = {
             'status.cancelled': 'Cancelada',
             'origin.manual': 'Manual',
             'origin.schedule': 'Agendamento {name}',
-            'origin.api': 'API'
+            'origin.api': 'API',
+            'origin.failure': 'Em caso de falha {name}',
+            'origin.webhook': 'Webhook {name}',
+            'origin.folder': 'Pasta {name}',
+            'origin.run': 'Execução terminada {name}',
+            'origin.email': 'E-mail {name}',
+            'origin.git': 'Git {name}',
+            'origin.logon': 'Logon {name}',
+            'origin.telegram': 'Telegram {name}',
+            'origin.event': '{origin}: {event}',
+            'origin.test': '{origin} (teste)'
         }
     },
     commands: { runs: runsCommand },

@@ -1,6 +1,7 @@
 import Ajv2020, { type ErrorObject, type ValidateFunction } from 'ajv/dist/2020';
 import { registerMessages, t } from './i18n';
 import type { FlowStudioBlockIssueWriter, FlowStudioGraph, FlowStudioNode } from './types';
+import { isRecord } from './guards';
 
 /** How a run asks for its input: no question, one long text, or a form. */
 export type FlowStudioInputKind = 'one-click' | 'prompt' | 'form';
@@ -92,7 +93,6 @@ ajv.addFormat('date-time', { type: 'string', validate: value => /^\d{4}-\d{2}-\d
 ajv.addFormat('uri', { type: 'string', validate: value => { try { return Boolean(new URL(value).protocol); } catch { return false; } } });
 const compiled = new WeakMap<Record<string, unknown>, ValidateFunction>();
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /** The Entry node of a graph: the start node when it is an Entry, else the first Entry node. */
 export function entryNode(graph: FlowStudioGraph): FlowStudioNode | undefined {

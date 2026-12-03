@@ -1,4 +1,5 @@
 import type { A2uiSurface } from '../types';
+import { isRecord } from '../guards';
 
 /**
  * Answer checks of a dialog surface: the pinned A2UI v1.0 subset (spike S5) plus Flow's `FileInput`.
@@ -58,7 +59,6 @@ export interface FlowDialogFieldError {
 
 export class FlowDialogSurfaceError extends Error {}
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 export function pointerOf(binding: unknown): string | undefined {
     if (!isRecord(binding)) return undefined;

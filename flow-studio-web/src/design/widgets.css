@@ -184,3 +184,10 @@ textarea.fs-input { height: auto; min-height: 72px; padding: 7px 9px; resize: ve
 .fs-table thead th { font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--tx3); font-weight: 600; }
 .fs-table tbody tr:last-child > * { border-bottom: none; }
 .fs-table tbody th { font-weight: 500; white-space: normal; }
+
+/* Notice and hint: a screen's one-line feedback (`data-tone` ok or error) and its quiet helper text. */
+.fs-notice { min-height: 0; font-size: 12.5px; }
+.fs-notice:empty { display: none; }
+.fs-notice[data-tone='ok'] { color: var(--green); }
+.fs-notice[data-tone='error'] { color: var(--rose); }
+.fs-hint { margin: 0; font-size: 12px; color: var(--tx3); }

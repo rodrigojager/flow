@@ -7,7 +7,7 @@ import { DialogView, type DialogData } from '../../dialog';
 import { t } from '../../i18n';
 import { InteractionCard } from '../run/Interaction';
 import { openInteraction, type Interaction } from '../run/runState';
-import { InboxKindBadge, dueText } from './InboxList';
+import { dueText, inboxKindPill } from './InboxList';
 import type { InboxItem } from './inbox-api';
 
 type Notice = { tone: 'error' | 'answered'; text: string };
@@ -66,15 +66,15 @@ function GateItem({ item, onDone }: { item: InboxItem; onDone(): void }) {
 
     if (!loaded) {
         return notice
-            ? <p className="fs-inbox-note fs-inbox-note--error" role="alert">{notice.text}</p>
-            : <p className="fs-inbox-note">{t('inbox.panel.loading')}</p>;
+            ? <p className="fs-notice" data-tone="error" role="alert">{notice.text}</p>
+            : <p className="fs-hint">{t('inbox.panel.loading')}</p>;
     }
-    if (!loaded.interaction) return <p className="fs-inbox-note" role="status">{t('inbox.panel.gone')}</p>;
+    if (!loaded.interaction) return <p className="fs-hint" role="status">{t('inbox.panel.gone')}</p>;
     return (
         <>
             <InteractionCard record={loaded.record} interaction={loaded.interaction} resume={resume} busy={busy || notice?.tone === 'answered'} onChanged={onDone} />
             {notice ? (
-                <p className={`fs-inbox-note${notice.tone === 'error' ? ' fs-inbox-note--error' : ''}`} role="alert" data-testid="inbox-notice">
+                <p className="fs-notice" data-tone={notice.tone === 'error' ? 'error' : undefined} role="alert" data-testid="inbox-notice">
                     {notice.text}
                 </p>
             ) : null}
@@ -90,7 +90,7 @@ export function InboxItemPanel({ item, now, onDone }: { item: InboxItem; now: nu
     return (
         <section className="fs-inbox-panel" aria-label={t('inbox.panel.label', { title: item.title })} data-testid="inbox-panel">
             <header className="fs-inbox-panel__head">
-                <InboxKindBadge kind={item.kind} />
+                {inboxKindPill(item.kind)}
                 <span className="fs-inbox-panel__where">{t('inbox.list.where', { flow: item.flowName, step: item.stepLabel })}</span>
                 <code className="fs-inbox-panel__run">{item.runId.slice(0, 8)}</code>
                 {due ? <span className={`fs-inbox-due${due.urgent ? ' fs-inbox-due--urgent' : ''}`}>{due.text}</span> : null}

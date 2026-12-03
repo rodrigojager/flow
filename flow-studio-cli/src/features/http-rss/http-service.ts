@@ -130,7 +130,7 @@ export class FlowStudioFetchHttpService implements FlowStudioHttpService {
     async request(req: FlowStudioHttpRequest, signal: AbortSignal): Promise<FlowStudioHttpResponse> {
         const headers = new Headers(req.headers);
         if (req.auth) await this.applyAuth(headers, req.auth);
-        const response = await fetchWithRetries(req.url, { method: req.method, headers, ...(req.body !== undefined ? { body: req.body } : {}) }, req, signal);
+        const response = await fetchWithRetries(req.url, { method: req.method, headers, ...(req.body !== undefined ? { body: req.body } : {}) }, {}, signal);
         const bytes = Buffer.from(await response.arrayBuffer());
         const result: FlowStudioHttpResponse = { status: response.status, headers: headersOf(response) };
         const mimeType = response.headers.get('content-type')?.split(';')[0].trim() || undefined;

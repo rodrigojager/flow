@@ -15,11 +15,18 @@ export const EMPTY_SELECTION: GraphSelection = { nodes: [], edges: [], triggers:
 
 export type NodeRunStatus = 'pending' | 'running' | 'completed' | 'failed' | 'waiting' | 'skipped' | 'cancelled';
 
+/** How a node's `onError` handled a failure: retried and then succeeded, continued with its default output, routed. */
+export type NodeHandledMark = 'retried' | 'continued' | 'routed';
+
 /** Live run state drawn over the graph by the run view (W4). */
 export interface GraphRunState {
     nodes: Record<string, NodeRunStatus>;
     /** Edge keys drawn as active (animated). */
     activeEdges?: string[];
+    /** Nodes whose failure `onError` handled. */
+    handled?: Record<string, NodeHandledMark>;
+    /** The route an `onError` goto took: from the failed node to the goto node (not an edge of the graph). */
+    errorEdges?: Array<{ from: string; to: string }>;
 }
 
 export interface XY {

@@ -12,6 +12,7 @@ import {
     type FlowStudioGateResult,
     type FlowStudioGraph,
     type FlowStudioInteractionEnvelope,
+    type FlowStudioRunEvent,
     type FlowStudioRunRequest,
     type FlowStudioRunResult,
     type FlowStudioToolDecision,
@@ -32,6 +33,11 @@ export interface FlowStudioRunLaunchOptions extends Omit<FlowStudioRunRequest, '
     input?: FlowStudioContext;
     /** What started the run; stored on the record (manual when absent). */
     trigger?: FlowStudioRunTrigger;
+    /**
+     * Called once the terminal record is saved and before its lease is released; the events it returns are
+     * appended to the record and saved. It never changes the run's status.
+     */
+    onFinished?(record: FlowStudioRunRecord, manager: FlowStudioRunManager): Promise<FlowStudioRunEvent[]>;
 }
 
 export class FlowStudioRunConflictError extends Error {}
@@ -245,7 +251,7 @@ export class FlowStudioRunManager {
             };
             const onLeaseLost = (): void => controller.abort(lease.signal.reason);
             lease.signal.addEventListener('abort', onLeaseLost, { once: true });
-            const { trigger: _trigger, ...runOptions } = options;
+            const { trigger: _trigger, onFinished, ...runOptions } = options;
             try {
                 const result = await runFlowStudioGraph({
                     ...runOptions,
@@ -291,6 +297,7 @@ export class FlowStudioRunManager {
                 }
                 try {
                     await persist();
+                    if (onFinished) await this.appendFinishedEvents(current, onFinished, persist);
                 } catch (error) {
                     const message = error instanceof Error ? error.message : String(error);
                     current.status = 'failed';
@@ -317,6 +324,20 @@ export class FlowStudioRunManager {
             return clone(current);
         })());
         this.completions.set(record.id, completion);
+    }
+
+    /** Runs the launch's `onFinished` on a saved terminal record; its failures are never the run's. */
+    private async appendFinishedEvents(current: FlowStudioRunRecord, onFinished: NonNullable<FlowStudioRunLaunchOptions['onFinished']>, persist: () => Promise<void>): Promise<void> {
+        let events: FlowStudioRunEvent[];
+        try {
+            events = await onFinished(clone(current), this);
+        } catch {
+            return;
+        }
+        if (!events.length) return;
+        current.events.push(...events);
+        current.updatedAt = new Date().toISOString();
+        await persist().catch(() => undefined);
     }
 
     private async require(runId: string): Promise<FlowStudioRunRecord> {

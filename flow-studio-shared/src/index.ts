@@ -7,5 +7,7 @@ export * from './i18n';
 export * from './blocks/index';
 export * from './input-schema';
 export * from './schedule';
+export * from './triggers';
+export * from './guards';
 export * from './rules';
 export * from './dialog/index';

@@ -72,8 +72,6 @@ export const NODE_FIELDS: Record<FlowStudioNodeType, FieldSpec[]> = {
         { kind: 'select', path: 'command.effect', options: EFFECTS, optional: true },
         { kind: 'text', path: 'command.idempotencyKey' },
         { kind: 'number', path: 'command.timeoutMs' },
-        { kind: 'number', path: 'command.retries' },
-        { kind: 'number', path: 'command.retryDelayMs' },
         { kind: 'list', path: 'command.requiredPermissions' }
     ],
     context: [
@@ -138,8 +136,7 @@ export const NODE_FIELDS: Record<FlowStudioNodeType, FieldSpec[]> = {
     fork: [
         { kind: 'nodes', path: 'fork.branches' },
         { kind: 'node', path: 'fork.join' },
-        { kind: 'number', path: 'fork.maxConcurrency' },
-        { kind: 'toggle', path: 'fork.continueOnError' }
+        { kind: 'number', path: 'fork.maxConcurrency' }
     ],
     join: [
         { kind: 'segmented', path: 'join.strategy', options: ['all', 'any', 'quorum', 'majority'] },
@@ -325,10 +322,7 @@ export const COMMON_BOTTOM: FieldSpec[] = [
 /** The Run tab: how the block runs. */
 export const RUN_FIELDS: FieldSpec[] = [
     { kind: 'node', path: 'next' },
-    { kind: 'number', path: 'retries' },
-    { kind: 'number', path: 'retryDelayMs' },
     { kind: 'number', path: 'timeoutMs' },
-    { kind: 'toggle', path: 'continueOnError' },
     { kind: 'section', label: 'permissions' },
     { kind: 'list', path: 'permissions.allow' },
     { kind: 'list', path: 'permissions.requireApproval' },
@@ -339,6 +333,17 @@ export const RUN_FIELDS: FieldSpec[] = [
     { kind: 'number', path: 'budget.maxOutputTokens' },
     { kind: 'number', path: 'budget.maxSteps' },
     { kind: 'number', path: 'budget.maxDurationMs' }
+];
+
+/** The On error section of every node (Run tab): retries, then what happens, where to go, the default output. */
+export const ON_ERROR_FIELDS: FieldSpec[] = [
+    { kind: 'section', label: 'onError' },
+    { kind: 'number', path: 'onError.retry.times' },
+    { kind: 'number', path: 'onError.retry.delayMs' },
+    { kind: 'segmented', path: 'onError.retry.backoff', options: ['fixed', 'exponential'], optional: true },
+    { kind: 'segmented', path: 'onError.then', options: ['stop', 'continue', 'goto'], optional: true },
+    { kind: 'node', path: 'onError.goto' },
+    { kind: 'json', path: 'onError.output' }
 ];
 
 /** Label key of a field inside `editor.fields`. */
@@ -357,12 +362,12 @@ export function allFieldLabelKeys(): string[] {
             if (spec.kind === 'objects') visit(spec.fields, spec.item);
         }
     };
-    for (const specs of [...Object.values(NODE_FIELDS), COMMON_TOP, COMMON_BOTTOM, RUN_FIELDS]) visit(specs);
+    for (const specs of [...Object.values(NODE_FIELDS), COMMON_TOP, COMMON_BOTTOM, RUN_FIELDS, ON_ERROR_FIELDS]) visit(specs);
     return [...keys].sort();
 }
 
 export function allSectionKeys(): string[] {
     const keys = new Set<string>();
-    for (const specs of [...Object.values(NODE_FIELDS), COMMON_TOP, COMMON_BOTTOM, RUN_FIELDS]) for (const spec of specs) if (spec.kind === 'section') keys.add(spec.label);
+    for (const specs of [...Object.values(NODE_FIELDS), COMMON_TOP, COMMON_BOTTOM, RUN_FIELDS, ON_ERROR_FIELDS]) for (const spec of specs) if (spec.kind === 'section') keys.add(spec.label);
     return [...keys].sort();
 }

@@ -22,7 +22,7 @@ export function originLine(template: TemplateSummary): string {
 export function NeedBadges({ needs }: { needs: TemplateNeeds }) {
     const empty = !needs.schedule && !needs.inputs.length && !needs.secrets.length && !needs.connectors.length;
     return (
-        <div className="tp-needs" role="list" aria-label={t('templates.needs.aria')} data-testid="template-needs">
+        <div className="fs-tpl-needs" role="list" aria-label={t('templates.needs.aria')} data-testid="template-needs">
             {empty ? <span role="listitem"><Pill>{t('templates.needs.nothing')}</Pill></span> : null}
             {needs.schedule ? <span role="listitem"><Pill tone="blue" icon="clock">{t('templates.needs.schedule')}</Pill></span> : null}
             {needs.inputs.map(input => <span role="listitem" key={`input-${input.name}`}><Pill tone="green" icon="upload">{input.name}</Pill></span>)}
@@ -68,12 +68,12 @@ export function TemplateCard({ template, busy, onPreview, onUse, onExport, onRen
     };
 
     return (
-        <li className="tp-card" data-testid={`template-card-${template.id}`} data-origin={template.origin}>
-            <div className="tp-card__head">
-                <span className="tp-card__icon"><Icon name={templateIcon(template)} size={16} /></span>
-                <div className="tp-card__titles">
-                    <h3 className="tp-card__name">{template.name}</h3>
-                    <div className="tp-card__by">{originLine(template)}</div>
+        <li className="fs-tpl-card" data-testid={`template-card-${template.id}`} data-origin={template.origin}>
+            <div className="fs-tpl-card__head">
+                <span className="fs-tpl-card__icon"><Icon name={templateIcon(template)} size={16} /></span>
+                <div className="fs-tpl-card__titles">
+                    <h3 className="fs-tpl-card__name">{template.name}</h3>
+                    <div className="fs-tpl-card__by">{originLine(template)}</div>
                 </div>
                 <button
                     ref={menuButton}
@@ -90,7 +90,7 @@ export function TemplateCard({ template, busy, onPreview, onUse, onExport, onRen
                 {menuOpen ? (
                     <div
                         ref={menuRef}
-                        className="tp-menu"
+                        className="fs-tpl-menu"
                         role="menu"
                         aria-label={t('templates.card.menu', { name: template.name })}
                         onKeyDown={event => {
@@ -102,14 +102,14 @@ export function TemplateCard({ template, busy, onPreview, onUse, onExport, onRen
                         ) : null}
                         <button type="button" role="menuitem" onClick={() => pick(onExport)}><Icon name="upload" size={13} />{t('templates.card.export')}</button>
                         {personal ? (
-                            <button type="button" role="menuitem" className="tp-danger" onClick={() => pick(() => setConfirming(true))}><Icon name="trash" size={13} />{t('templates.card.delete')}</button>
+                            <button type="button" role="menuitem" className="fs-tpl-danger" onClick={() => pick(() => setConfirming(true))}><Icon name="trash" size={13} />{t('templates.card.delete')}</button>
                         ) : null}
                     </div>
                 ) : null}
             </div>
             {renaming !== undefined ? (
                 <form
-                    className="tp-inline"
+                    className="fs-tpl-inline"
                     data-testid="template-rename"
                     onSubmit={event => {
                         event.preventDefault();
@@ -124,16 +124,16 @@ export function TemplateCard({ template, busy, onPreview, onUse, onExport, onRen
                 </form>
             ) : null}
             {confirming ? (
-                <div className="tp-inline tp-inline--danger" role="group" aria-label={t('templates.card.confirmDelete', { name: template.name })} data-testid="template-delete-confirm">
+                <div className="fs-tpl-inline fs-tpl-inline--danger" role="group" aria-label={t('templates.card.confirmDelete', { name: template.name })} data-testid="template-delete-confirm">
                     <span>{t('templates.card.confirmDelete', { name: template.name })}</span>
                     <Button size="sm" variant="danger" icon="trash" disabled={busy} onClick={() => { setConfirming(false); onDelete(); }}>{t('templates.card.deleteYes')}</Button>
                     <Button size="sm" onClick={() => setConfirming(false)}>{t('templates.cancel')}</Button>
                 </div>
             ) : null}
-            <p className="tp-card__desc">{template.description}</p>
+            <p className="fs-tpl-card__desc">{template.description}</p>
             <NeedBadges needs={template.needs} />
-            <div className="tp-schema"><GraphPreview graph={template.graph} /></div>
-            <div className="tp-card__foot">
+            <div className="fs-tpl-schema"><GraphPreview graph={template.graph} /></div>
+            <div className="fs-tpl-card__foot">
                 {!template.inspected ? <Pill tone="amber" icon="shield">{t('templates.card.notInspected')}</Pill> : null}
                 <span className="fs-grow" />
                 <Button size="sm" icon="eye" aria-label={t('templates.card.previewNamed', { name: template.name })} onClick={onPreview}>{t('templates.card.preview')}</Button>

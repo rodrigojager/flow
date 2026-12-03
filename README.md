@@ -32,6 +32,20 @@ OpenCode nor Codex is needed to configure providers and models.
 - **Runs by hand or on a schedule**: one click, a prompt box or a form generated from the Entry fields, with saved
   presets; schedules (every N minutes, hourly, daily, weekdays, weekly, monthly or cron, with a time window and time
   zone) run by `flow daemon`, a per-user background service that starts with Windows.
+- **Triggers**: besides schedules, a flow starts from a webhook, a file dropped in a folder, the end of another flow's
+  run, a new e-mail, a new commit on a git branch, the user's logon or a Telegram command (`/run <command>`). The
+  daemon handles every kind; the event reaches the run as `input.event`, and the Runs screen shows its origin. Webhooks
+  arrive at `http://127.0.0.1:4785/hooks/<workspace id>/<graph id>/<trigger id>` on the daemon's loopback listener and
+  are checked with a token or an HMAC-SHA256 signature whose key is a vault secret named by the trigger. The workspace
+  id is derived from the folder's path, so **moving a workspace folder changes its webhook addresses**. The Triggers
+  tab's **Receive from the internet** card (or `flow tunnel`) exposes only that listener through ngrok, with the
+  installed ngrok agent or the ngrok SDK and an `NGROK_AUTHTOKEN` saved in the vault.
+- **Error handling**: every node may have one `onError` (retry a number of times with a fixed or exponential delay,
+  then stop, continue with a default output, or go to another node with the error in the state), and every flow one
+  `onFailure` (notify, e-mail, or start another flow with the failed run as `input.event`). The run view marks retried,
+  continued and routed steps.
+- **AI tasks**: a palette group of ready agent steps (Summarize, Translate, Classify, Write and run code, Browse the
+  web, Process media); the last three need a Codex or OpenCode runner.
 - **Blocks**: the 19 original blocks (agents, routers, gates, parallel work, memory and more) plus HTTP request, RSS,
   Data (collections kept between runs), Chart (SVG, PNG and HTML), Notify (Windows, Telegram, e-mail) and MCP tool
   connectors from a curated catalog.
@@ -78,7 +92,10 @@ flow tui news-monitor.graph.json
 Schedules, dialogs, secrets and packaging:
 
 ```powershell
-flow schedule list                          # triggers, next runs and history; schedule next|enable|disable
+flow schedule list                          # schedules, next runs and history; schedule next|enable|disable
+flow triggers list --json                   # every trigger kind; triggers add|enable|disable|remove|test|url
+flow triggers url orders order-hook         # the local webhook address and the header that carries the token
+flow tunnel start                           # expose the webhook listener through ngrok; tunnel status|stop
 flow daemon install --autostart             # the background service, started with Windows
 flow daemon status                          # also: daemon pause|resume|log|uninstall
 flow runs --status waiting --json           # the runs list; flow inbox --json lists what waits for a person
@@ -119,7 +136,10 @@ the daemon with a fake clock, against a fake RSS server and a fake Telegram Bot 
 one through the API, the chart and notifications are checked, seen items are filtered, and the packed portable app
 passes its self-test. `flow-studio-cli/test/template-to-inbox.e2e.test.js` proves template sharing end to end: a flow
 with a dialog is saved as a template and exported in one workspace and user library, imported and used in another, run
-through `flow serve`, found waiting in the inbox, answered with a typed value and found finished in the runs list. The
+through `flow serve`, found waiting in the inbox, answered with a typed value and found finished in the runs list.
+`flow-studio-cli/test/webhook-chain.e2e.test.js` proves triggers and error handling together: a signed webhook starts a
+flow whose flaky HTTP step is retried and whose failing step is routed to a recovery step, the run is listed with its
+webhook origin, and its end starts a second flow through a run trigger. The
 Studio is tested with Vitest (`npm test --workspace flow-studio-web`) and Playwright (`npx playwright test` inside
 `flow-studio-web`).
 
@@ -159,6 +179,21 @@ Nem o OpenCode nem o Codex são necessários para configurar providers e modelos
 - **Execução manual ou agendada**: um clique, caixa de prompt ou formulário gerado dos campos da Entrada, com presets
   salvos; agendamentos (a cada N minutos, de hora em hora, diário, dias úteis, semanal, mensal ou cron, com janela de
   horário e fuso) executados pelo `flow daemon`, um serviço em segundo plano por usuário que inicia com o Windows.
+- **Gatilhos**: além de agendamentos, um fluxo começa por um webhook, um arquivo colocado numa pasta, o fim de uma
+  execução de outro fluxo, um e-mail novo, um commit novo num branch git, o logon do usuário ou um comando do Telegram
+  (`/run <comando>`). O daemon cuida de todos os tipos; o evento chega à execução como `input.event`, e a tela
+  Execuções mostra a origem. Webhooks chegam em `http://127.0.0.1:4785/hooks/<id do workspace>/<id do grafo>/<id do
+  gatilho>`, no receptor do daemon em loopback, e são conferidos com um token ou uma assinatura HMAC-SHA256 cuja chave é
+  um segredo do cofre nomeado pelo gatilho. O id do workspace vem do caminho da pasta, então **mover a pasta de um
+  workspace muda os endereços dos seus webhooks**. O cartão **Receber da internet** da aba Gatilhos (ou `flow tunnel`)
+  expõe só esse receptor pelo ngrok, com o agente do ngrok instalado ou o SDK do ngrok e um `NGROK_AUTHTOKEN` salvo no
+  cofre.
+- **Tratamento de erros**: cada nó pode ter um `onError` (repetir algumas vezes com espera fixa ou exponencial, depois
+  parar, continuar com uma saída padrão ou ir para outro nó com o erro no estado), e cada fluxo um `onFailure`
+  (notificar, mandar e-mail ou iniciar outro fluxo com a execução que falhou em `input.event`). A tela da execução marca
+  as etapas repetidas, continuadas e desviadas.
+- **Tarefas de IA**: um grupo da paleta com etapas de agente prontas (Resumir, Traduzir, Classificar, Escrever e
+  executar código, Navegar na web, Processar mídia); as três últimas precisam de um runner Codex ou OpenCode.
 - **Blocos novos**: requisição HTTP, RSS, Dados (coleções mantidas entre execuções), Gráfico (SVG, PNG e HTML),
   Notificar (Windows, Telegram, e-mail) e conectores MCP de um catálogo selecionado.
 - **Diálogos declarados no fluxo**: etapas de Formulário e Revisão, respondidas no Studio, na janela do app empacotado,
@@ -202,8 +237,10 @@ flow secrets set TELEGRAM_BOT
 flow pack news-monitor.graph.json --name "Monitor de Notícias" --icon newspaper --portable
 ```
 
-Agendamentos, diálogos, segredos e presets: `flow schedule list|next|enable|disable` mostra e liga os gatilhos de um
-grafo; `flow runs [--json]` lista as execuções e `flow inbox [--json]` o que espera uma pessoa;
+Agendamentos, diálogos, segredos e presets: `flow schedule list|next|enable|disable` mostra e liga os agendamentos de
+um grafo; `flow triggers list|add|enable|disable|remove|test|url` cuida de todos os tipos de gatilho (`url` mostra o
+endereço local de um webhook e o cabeçalho do token); `flow tunnel status|start|stop [--way agent|sdk]` expõe o
+receptor de webhooks pelo ngrok; `flow runs [--json]` lista as execuções e `flow inbox [--json]` o que espera uma pessoa;
 `flow answer <runId> --action <id> [--data <json|@arquivo>] [--json]` responde a um diálogo pendente por script;
 `flow template save <grafo> --name <nome>`, `flow template export <id> [arquivo]`,
 `flow template import <arquivo|link https>`, `flow template inspect <id|arquivo>` e `flow template delete <id>` salvam,
@@ -215,4 +252,7 @@ depois que você confirma o comando que eles executam. Referência completa: [CL
 
 Os comandos são os mesmos em qualquer idioma; mensagens do CLI seguem o idioma do sistema (ou `FLOW_LOCALE=pt-BR`) e o
 Studio usa o idioma escolhido em Configurações (na primeira vez, o do sistema). Testes: `npm test`; `flow-studio-cli/test/template-to-inbox.e2e.test.js` prova o
-compartilhamento de templates de ponta a ponta, até a resposta digitada e a lista de execuções.
+compartilhamento de templates de ponta a ponta, até a resposta digitada e a lista de execuções;
+`flow-studio-cli/test/webhook-chain.e2e.test.js` prova gatilhos e tratamento de erros juntos: um webhook assinado
+inicia um fluxo cuja etapa HTTP instável é repetida e cuja etapa com falha é desviada para uma etapa de recuperação, e o
+fim dele inicia um segundo fluxo por um gatilho de execução.
