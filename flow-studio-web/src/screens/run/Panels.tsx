@@ -4,7 +4,7 @@
  * History (the last 30 runs).
  */
 import { useEffect, useState } from 'react';
-import type { FlowStudioArtifact } from '@cybervinci/flow-shared';
+import type { FlowStudioArtifact } from 'flow-studio-shared';
 import type { RunComparison, RunRecord } from '../../api/client';
 import { href, navigate } from '../../app/router';
 import { api } from '../../app/session';

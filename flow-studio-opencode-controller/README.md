@@ -1,8 +1,8 @@
-# Flow Controller para CyberVinci e OpenCode
+# Flow Controller para o OpenCode
 
-Plugin fino e compatível com CyberVinci/OpenCode para controlar o CyberVinci Flow CLI sem duplicar o runtime.
-Quando o CyberVinci CLI está no `PATH`, ele também pode ser usado diretamente por nós com
-`runnerId: "cybervinci"`; login, modelo padrão e sessões são reaproveitados pelo runtime.
+Plugin fino do OpenCode para controlar o Flow CLI sem duplicar o runtime.
+Quando o OpenCode CLI está no `PATH`, ele também pode ser usado diretamente por nós com
+`runnerId: "opencode"`; login, modelo padrão e sessões são reaproveitados pelo runtime.
 
 Ele registra sete ferramentas: abrir o Studio, criar fluxos por IA, executar, consultar status,
 retomar gates/waits, reproduzir checkpoints e cancelar runs. O CLI continua responsável por
@@ -23,16 +23,15 @@ GraphSpec v2, providers/modelos por nó, permissões, checkpoints, efeitos e per
 }
 ```
 
-Essa mesma entrada funciona em `~/.config/cybervinci/cybervinci.jsonc` e em
-`~/.config/opencode/opencode.json`. Depois de iniciar `cybervinci` ou `opencode`
+Essa entrada vai em `~/.config/opencode/opencode.json`. Depois de iniciar `opencode`
 no projeto desejado, peça por exemplo: `Use flow_author para propor um grafo em
 flow.graph.json sem aplicar; depois abra-o com flow_open.`
 
 O Studio aberto por `flow_open` usa primeiro o catálogo e o cofre standalone do
-próprio Flow. CyberVinci/OpenCode são fontes opcionais mescladas em paralelo para
+próprio Flow. O OpenCode é uma fonte opcional mesclada em paralelo para
 OAuth, sessões e providers especiais. O seletor visual permite conectar via API
-key mesmo quando nenhum dos dois CLIs está instalado. A opção `providerHost:
-"flow" | "cybervinci" | "opencode"` força uma origem; quando omitida, o catálogo
+key mesmo quando o OpenCode CLI não está instalado. A opção `providerHost:
+"flow" | "opencode"` força uma origem; quando omitida, o catálogo
 é unificado. Credenciais continuam fora dos argumentos das ferramentas do agente.
 
 O servidor é sempre iniciado em loopback, com porta dinâmica e token aleatório. Comandos de
@@ -42,13 +41,12 @@ As opções `playbookExec`, `memoryExec`, `allowGraphRunners`, `allowCommands` e
 dispensam a allowlist independente do host. A consulta de status aceita `detail: "effects"` sem
 exigir o payload completo do run.
 
-O arquivo padrão para novos projetos é `flow.graph.json`. Se um projeto já tiver
-`flow-studio.graph.json`, o plugin o reconhece automaticamente para preservar compatibilidade.
+O arquivo de grafo padrão é `flow.graph.json`; o plugin não procura outro nome.
 
 ## Runtime do CLI
 
 O controller preserva `process.execPath` quando ele é um Node/Bun normal e passa
-uma probe de JavaScript. Um host compilado, como `cybervinci.exe`, não é usado como
+uma probe de JavaScript. Um host compilado (um `.exe` que não é Node nem Bun) não é usado como
 interpretador: nesse caso, o controller procura Node nas entradas absolutas do
 `PATH` do host (`node.exe` no Windows), sem a busca implícita no diretório atual do Windows.
 
@@ -68,7 +66,7 @@ não a procedência do binário. O processo do Flow continua recebendo o ambient
 permissões configurados pelo host.
 
 Depois de recompilar/atualizar o plugin ou alterar o runtime do host, encerre e reinicie
-CyberVinci/OpenCode para recarregar o plugin; sessões já abertas não são migradas.
+o OpenCode para recarregar o plugin; sessões já abertas não são migradas.
 
 ## Inicialização e Navegador
 

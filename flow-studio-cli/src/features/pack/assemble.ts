@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
-import { t } from '@cybervinci/flow-shared';
+import { t } from 'flow-studio-shared';
 import { isSea } from '../../sea';
 import type { FlowPackFile, FlowPackManifest, FlowPackManifestFile } from './manifest';
 

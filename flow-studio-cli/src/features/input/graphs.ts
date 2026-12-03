@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { flowStudioInputKind, nextRuns, type FlowStudioGraph, type FlowStudioInputKind, type FlowStudioTrigger } from '@cybervinci/flow-shared';
+import { flowStudioInputKind, nextRuns, type FlowStudioGraph, type FlowStudioInputKind, type FlowStudioTrigger } from 'flow-studio-shared';
 import type { FlowStudioRunRecord } from '../../run-store';
 
 /** One graph of the workspace, as the Flows home lists it. */

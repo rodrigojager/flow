@@ -3,7 +3,7 @@
  * Display names come from the `graph` bundle (`graph.types.<type>`). The editor's palette groups build on the same
  * families (see `screens/editor/blocks.ts`).
  */
-import type { FlowStudioNode, FlowStudioNodeType } from '@cybervinci/flow-shared';
+import type { FlowStudioNode, FlowStudioNodeType } from 'flow-studio-shared';
 import type { IconName } from '../design/icons';
 
 /** Color families of the v3 mock; each maps to a `--c-*` custom property in graph.css. */

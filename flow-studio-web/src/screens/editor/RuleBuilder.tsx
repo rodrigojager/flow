@@ -4,7 +4,7 @@
  * and keeps the condition as hand-written code. On the Data block it writes the `where` filter.
  */
 import { useState } from 'react';
-import type { FlowStudioGraph, FlowStudioNode, FlowStudioRuleOperator, FlowStudioRuleSet } from '@cybervinci/flow-shared';
+import type { FlowStudioGraph, FlowStudioNode, FlowStudioRuleOperator, FlowStudioRuleSet } from 'flow-studio-shared';
 import { errorText } from '../../api/client';
 import { api } from '../../app/session';
 import { Button, CodeBox, Field, Segmented } from '../../design';

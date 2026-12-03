@@ -2,7 +2,7 @@
  * The Schedules screen's form model: the editable fields of one `FlowStudioTrigger` and the conversion both ways.
  * The form never computes times: the generated cron and the next runs come from `GET /api/schedule` after a save.
  */
-import type { FlowStudioBudgetSpec, FlowStudioTrigger } from '@cybervinci/flow-shared';
+import type { FlowStudioBudgetSpec, FlowStudioTrigger } from 'flow-studio-shared';
 
 /** One trigger as `GET /api/schedule` lists it (the CLI's `FlowTriggerListing`). */
 export interface TriggerListing {

@@ -6,16 +6,19 @@ import { createHash, randomBytes } from 'node:crypto';
 import http from 'node:http';
 import url from 'node:url';
 import process from 'node:process';
-import os from 'node:os';
 import {
     applyGraphRules,
     createFlowStudioTemplate,
     validateFlowStudioGraph,
     runFlowStudioGraph,
     flowStudioMemoryCandidateDigest,
-    FLOW_STUDIO_SCHEMA_VERSION,
+    FLOW_GRAPH_FORMAT,
+    FLOW_MEMORY_FORMAT,
+    FLOW_MODEL_PROFILES_FORMAT,
+    FLOW_RUN_FORMAT,
+    hasFlowFormat,
     FlowStudioGraph,
-    FLOW_STUDIO_DEFAULT_MODEL_PROFILES,
+    createFlowStudioDefaultModelProfiles,
     FlowStudioValidationResult,
     FlowStudioProviderBinding,
     FlowStudioRunResult,
@@ -46,13 +49,16 @@ import {
     type FlowStudioToolBinding,
     FLOW_STUDIO_GRAPH_SCHEMA,
     locale,
-    t
-} from '@cybervinci/flow-shared';
+    localeFromAcceptLanguage,
+    processLocale,
+    t,
+    withLocale
+} from 'flow-studio-shared';
 import './messages/cli';
 import './messages/server';
-import type { FlowStudioDialogAnswer, FlowStudioProviderAdapter, FlowStudioRunEvent, FlowStudioToolAdapter } from '@cybervinci/flow-shared';
+import type { FlowStudioDialogAnswer, FlowStudioProviderAdapter, FlowStudioRunEvent, FlowStudioToolAdapter } from 'flow-studio-shared';
 import chalk from 'chalk';
-import { FlowStudioFileRunStore, flowStudioProcessIdentityMatches, FLOW_STUDIO_RUN_RECORD_VERSION, type FlowStudioRunRecord } from './run-store';
+import { FlowStudioFileRunStore, flowStudioProcessIdentityMatches, type FlowStudioRunRecord } from './run-store';
 import { FlowStudioRunConflictError, FlowStudioRunManager, FlowStudioRunRequestError, type FlowStudioRunLaunchOptions } from './run-manager';
 import { runFlowStudioTui } from './tui';
 import {
@@ -63,10 +69,10 @@ import {
     runProviderHostCommand
 } from './provider-broker';
 import { createStandaloneProviderAdapter, runStandaloneProviderText } from './native-provider';
-import { FlowStandaloneProviderService } from './standalone-provider';
+import { defaultFlowConfigRoot, FlowStandaloneProviderService } from './standalone-provider';
 import { createLaunchBuilder } from './launch';
-import { createFeatureContext, findFeatureCommand, handleFeatureRoute, notifyRunWaiting, resolveFeatureRunInput, startFeatures } from './features/index';
-import { isFlowTemplateId } from './features/templates/index';
+import { createFeatureContext, featureUsageLines, findFeatureCommand, handleFeatureRoute, notifyRunWaiting, resolveFeatureRunInput, startFeatures } from './features/index';
+import { loadedHeavyModules } from './heavy-modules';
 
 type CliArgValue = string | string[] | boolean | undefined;
 
@@ -123,6 +129,8 @@ export interface FlowStudioCliOptions {
 
 const DEFAULT_WEB_PORT = 4200;
 const DEFAULT_SERVE_HOST = '127.0.0.1';
+/** The CLI's own version, from its package.json (bundled in place by the runtime build). */
+export const FLOW_CLI_VERSION: string = (require('../package.json') as { version: string }).version;
 const MODEL_PROFILE_CATALOG_FILENAME = '.flow-studio.model-profiles.json';
 const EXEC_MAX_BUFFER_BYTES = 1024 * 1024 * 4;
 const MAX_HTTP_BODY_BYTES = 2 * 1024 * 1024;
@@ -244,7 +252,7 @@ const splitCommandLine = (source: string): string[] => {
 };
 
 interface NativeCliLaunch { executable: string; prefix: string[] }
-type NativeCliKind = 'codex' | 'cybervinci' | 'opencode';
+type NativeCliKind = 'codex' | 'opencode';
 
 const findNativeCli = (kind: NativeCliKind): NativeCliLaunch | undefined => {
     const pathEntries = (process.env.PATH || process.env.Path || '').split(path.delimiter).filter(Boolean);
@@ -294,7 +302,7 @@ const createNativeCliProviderAdapter = (kind: NativeCliKind, workspaceRoot: stri
             else commandArgs.push('-');
             stdin = prompt;
         } else {
-            if (serviceTier && serviceTier !== 'default') throw new Error(t('cli.runner.serviceTierUnsupported', { cli: kind === 'cybervinci' ? 'CyberVinci' : 'OpenCode', tier: serviceTier }));
+            if (serviceTier && serviceTier !== 'default') throw new Error(t('cli.runner.serviceTierUnsupported', { cli: 'OpenCode', tier: serviceTier }));
             commandArgs = [...launch.prefix, 'run', '--format', 'json', '--pure', '--dir', workspaceRoot];
             if (modelId) commandArgs.push('--model', modelId);
             if (reasoning && reasoning !== 'none') commandArgs.push('--variant', reasoning);
@@ -378,7 +386,6 @@ const createHttpProviderAdapter = (runner: FlowStudioRunnerDefinition, permissio
 const nativeAuthorKindForProfile = (profile: FlowStudioModelProfile | undefined): NativeCliKind | undefined => {
     const values = [profile?.runnerId, profile?.providerId].filter((value): value is string => Boolean(value)).map(value => value.toLowerCase());
     if (values.some(value => value === 'codex' || value.startsWith('codex-') || value.includes('@openai/codex'))) return 'codex';
-    if (values.some(value => value === 'cybervinci' || value.startsWith('cybervinci-') || value.includes('@cybervinci/'))) return 'cybervinci';
     if (values.some(value => value === 'opencode' || value.startsWith('opencode-') || value.includes('opencode'))) return 'opencode';
     return undefined;
 };
@@ -397,7 +404,6 @@ export const resolveAuthorAdapter = (
         if (adapter) return adapter;
     }
     return createNativeCliAuthorAdapter('codex', workspaceRoot)
-        || createNativeCliAuthorAdapter('cybervinci', workspaceRoot)
         || createNativeCliAuthorAdapter('opencode', workspaceRoot);
 };
 
@@ -509,7 +515,7 @@ interface WorkspaceMemoryEntry {
 }
 
 interface WorkspaceMemoryStore {
-    version: string;
+    format: typeof FLOW_MEMORY_FORMAT;
     updatedAt: string;
     entries: WorkspaceMemoryEntry[];
 }
@@ -527,14 +533,16 @@ const readWorkspaceMemoryStore = async (file: string): Promise<WorkspaceMemorySt
             throw new Error(t('cli.memory.storeTooLarge', { limit: String(MEMORY_STORE_MAX_BYTES), file }));
         }
         const parsed = JSON.parse(await fs.readFile(file, 'utf-8')) as Partial<WorkspaceMemoryStore>;
+        // A store written in another format is left untouched: the memory operation stops instead of rewriting it.
+        if (!hasFlowFormat(parsed, FLOW_MEMORY_FORMAT)) throw new Error(t('cli.memory.format', { format: FLOW_MEMORY_FORMAT, file }));
         return {
-            version: typeof parsed.version === 'string' ? parsed.version : FLOW_STUDIO_SCHEMA_VERSION,
+            format: FLOW_MEMORY_FORMAT,
             updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date(0).toISOString(),
             entries: Array.isArray(parsed.entries) ? parsed.entries.filter(isWorkspaceMemoryEntry) : []
         };
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-            return { version: FLOW_STUDIO_SCHEMA_VERSION, updatedAt: new Date(0).toISOString(), entries: [] };
+            return { format: FLOW_MEMORY_FORMAT, updatedAt: new Date(0).toISOString(), entries: [] };
         }
         throw error;
     }
@@ -652,12 +660,6 @@ const withCrossProcessFileLock = async <T>(file: string, operation: () => Promis
     }
 };
 
-const ideMemoryDataRoot = (): string => {
-    if (process.platform === 'win32') return process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
-    if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support');
-    return process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
-};
-
 const readContextValue = (context: FlowStudioContext, source: string): unknown => {
     const clean = source.replace(/^\$\.?/, '');
     if (!clean) return context;
@@ -714,7 +716,7 @@ const memoryOwnerId = (scope: FlowStudioMemoryScope, args: { workspaceRoot: stri
 
 const createWorkspaceMemoryAdapter = (workspaceRoot: string): FlowStudioMemoryAdapter => {
     const workspaceStoreFile = path.join(workspaceRoot, '.flow-studio', MEMORY_STORE_FILENAME);
-    const ideStoreFile = path.join(ideMemoryDataRoot(), 'CyberVinci', 'Flow Studio', MEMORY_STORE_FILENAME);
+    const ideStoreFile = path.join(defaultFlowConfigRoot(), MEMORY_STORE_FILENAME);
     return {
         loadContext: async args => {
             if (args.signal?.aborted) throw new Error(t('cli.memory.loadCancelled'));
@@ -838,7 +840,6 @@ const createWorkspaceMemoryAdapter = (workspaceRoot: string): FlowStudioMemoryAd
                     store.entries = store.entries.slice(store.entries.length - MEMORY_STORE_MAX_ENTRIES);
                 }
                 store.updatedAt = entry.writtenAt;
-                store.version = FLOW_STUDIO_SCHEMA_VERSION;
                 while (store.entries.length > 1 && Buffer.byteLength(`${JSON.stringify(store, null, 2)}\n`, 'utf-8') > MEMORY_STORE_MAX_BYTES) {
                     store.entries.shift();
                 }
@@ -854,7 +855,7 @@ const createWorkspaceMemoryAdapter = (workspaceRoot: string): FlowStudioMemoryAd
 };
 
 /**
- * Host bridge for CyberVinci Memory (or another trusted memory service).
+ * Host bridge for a trusted memory service.
  * The executable is configured by the host, never by the GraphSpec, and every
  * operation is a single JSON request/response over stdio.
  */
@@ -876,7 +877,7 @@ const createCommandMemoryAdapter = (command: string, workspaceRoot: string): Flo
             const result = await invoke('loadContext', {
                 nodeId: args.node.id,
                 runId: args.runId,
-                graph: { id: args.graph.id, version: args.graph.version, name: args.graph.name },
+                graph: { id: args.graph.id, format: args.graph.format, name: args.graph.name },
                 config: args.config,
                 context: args.context
             }, args.signal);
@@ -890,7 +891,7 @@ const createCommandMemoryAdapter = (command: string, workspaceRoot: string): Flo
             const result = await invoke('writeCandidate', {
                 nodeId: args.node.id,
                 runId: args.runId,
-                graph: { id: args.graph.id, version: args.graph.version, name: args.graph.name },
+                graph: { id: args.graph.id, format: args.graph.format, name: args.graph.name },
                 config: args.config,
                 context: args.context,
                 candidate: args.candidate,
@@ -934,9 +935,7 @@ const parseFlowInput = async (raw: string | undefined): Promise<Record<string, u
 
 const defaultGraphPath = (value?: string): string => {
     if (value?.trim()) return path.resolve(value.trim());
-    const preferred = path.join(process.cwd(), 'flow.graph.json');
-    const legacy = path.join(process.cwd(), 'flow-studio.graph.json');
-    return !existsSync(preferred) && existsSync(legacy) ? legacy : preferred;
+    return path.join(process.cwd(), 'flow.graph.json');
 };
 
 const parseProviderModel = (rawProvider: string | undefined, rawModel: string | undefined): FlowStudioProviderBinding => {
@@ -944,12 +943,12 @@ const parseProviderModel = (rawProvider: string | undefined, rawModel: string | 
     const model = (rawModel ?? '').trim();
 
     const nativeRunner = (providerId: string): NativeCliKind | 'flow' => {
-        if (providerId === 'codex' || providerId === 'cybervinci' || providerId === 'opencode') return providerId;
+        if (providerId === 'codex' || providerId === 'opencode') return providerId;
         return 'flow';
     };
 
     if (!rawProvider && !rawModel) {
-        const runnerId = findNativeCli('cybervinci') ? 'cybervinci' : findNativeCli('opencode') ? 'opencode' : 'flow';
+        const runnerId = findNativeCli('opencode') ? 'opencode' : 'flow';
         return { runnerId, providerId: runnerId };
     }
 
@@ -961,7 +960,7 @@ const parseProviderModel = (rawProvider: string | undefined, rawModel: string | 
         return {
             runnerId,
             providerId: normalizedProvider,
-            modelId: runnerId === 'cybervinci' || runnerId === 'opencode'
+            modelId: runnerId === 'opencode'
                 ? normalizedProvider === runnerId && tail === 'default' ? 'default' : rawModel
                 : tail || rawModel
         };
@@ -974,7 +973,7 @@ const parseProviderModel = (rawProvider: string | undefined, rawModel: string | 
         return {
             runnerId,
             providerId: normalizedProvider,
-            modelId: runnerId === 'cybervinci' || runnerId === 'opencode' ? rawProvider : modelId || rawModel
+            modelId: runnerId === 'opencode' ? rawProvider : modelId || rawModel
         };
     }
 
@@ -1235,13 +1234,13 @@ const registerGraphRunnerAdapters = (
 ): Record<string, FlowStudioProviderAdapter> => {
     if (nativeEnabled) {
         registry.flow = registry.flow || createStandaloneProviderAdapter();
-        for (const kind of ['codex', 'cybervinci', 'opencode'] as const) {
+        for (const kind of ['codex', 'opencode'] as const) {
             const native = createNativeCliProviderAdapter(kind, workspaceRoot);
             if (native && !registry[kind]) registry[kind] = native;
         }
     }
     for (const runner of graph.runners || []) {
-        const adapter = nativeEnabled && (runner.kind === 'codex' || runner.kind === 'cybervinci' || runner.kind === 'opencode')
+        const adapter = nativeEnabled && (runner.kind === 'codex' || runner.kind === 'opencode')
                 ? createNativeCliProviderAdapter(runner.kind, workspaceRoot)
             : !graphCommandsEnabled
                 ? undefined
@@ -1293,7 +1292,7 @@ const createCommandPlaybookAdapter = (command: string, workspaceRoot: string): F
             playbookId: args.config.playbookId,
             runId: args.runId,
             node: args.node,
-            graph: { id: args.graph.id, version: args.graph.version, name: args.graph.name },
+            graph: { id: args.graph.id, format: args.graph.format, name: args.graph.name },
             parameters: args.config.parameters || {},
             context: args.context
         }), { cwd: workspaceRoot, timeoutMs: args.node.timeoutMs || 10 * 60_000, signal: args.signal });
@@ -1448,10 +1447,9 @@ const readModelProfilesFromCatalog = async (graphPath: string): Promise<Record<s
     try {
         const raw = await fs.readFile(catalogPath, 'utf-8');
         const parsed = JSON.parse(raw) as unknown;
-        if (parsed && typeof parsed === 'object' && 'profiles' in parsed) {
-            return normalizeProfilePayload((parsed as { profiles?: unknown }).profiles);
-        }
-        return normalizeProfilePayload(parsed);
+        // A catalog in another format is ignored, as if the workspace had none.
+        if (!hasFlowFormat(parsed, FLOW_MODEL_PROFILES_FORMAT)) return {};
+        return normalizeProfilePayload((parsed as { profiles?: unknown }).profiles);
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
             return {};
@@ -1466,7 +1464,7 @@ const writeModelProfilesToCatalog = async (
 ): Promise<string> => {
     const catalogPath = resolveModelProfileCatalogPath(graphPath);
     const payload = {
-        version: FLOW_STUDIO_SCHEMA_VERSION,
+        format: FLOW_MODEL_PROFILES_FORMAT,
         updatedAt: new Date().toISOString(),
         profiles: Object.values(profiles)
     };
@@ -1755,7 +1753,7 @@ const summarizeValidation = (result: FlowStudioValidationResult): string => {
 
 const buildModelProfileMap = (...sources: (FlowStudioModelProfile[] | Record<string, FlowStudioModelProfile> | undefined)[]): Record<string, FlowStudioModelProfile> => {
     const result: Record<string, FlowStudioModelProfile> = {
-        ...FLOW_STUDIO_DEFAULT_MODEL_PROFILES
+        ...createFlowStudioDefaultModelProfiles()
     };
     for (const source of sources) {
         if (!source) {
@@ -1820,7 +1818,7 @@ const isInteractiveTerminal = (): boolean => Boolean(process.stdin.isTTY && proc
 
 /** A run record built from a direct `flow run` result, for the features' onRunWaiting hooks. */
 const transientRunRecord = (graph: FlowStudioGraph, input: FlowStudioContext, result: FlowStudioRunResult): FlowStudioRunRecord => ({
-    version: FLOW_STUDIO_RUN_RECORD_VERSION,
+    format: FLOW_RUN_FORMAT,
     id: result.runId,
     graph,
     input,
@@ -1869,16 +1867,6 @@ const handleRunCommand = async (graphPath: string, options: FlowStudioCliOptions
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 };
 
-const runTemplateCommand = async (args: ParsedArgs, options: FlowStudioCliOptions): Promise<void> => {
-    const graph = createFlowStudioTemplate(options.name ?? 'Novo fluxo');
-    if (options.file) {
-        await writeGraphFile(options.file, graph);
-        process.stdout.write(chalk.green(`${t('cli.template.saved', { file: options.file })}\n`));
-        return;
-    }
-    process.stdout.write(`${JSON.stringify(graph, null, 2)}\n`);
-};
-
 const runValidateCommand = async (graphPath: string): Promise<void> => {
     const graph = await readGraphFile(graphPath);
     const result = validateFlowStudioGraph(graph);
@@ -1909,7 +1897,7 @@ const runAuthorCommand = async (instruction: string, targetPath: string, options
 
 const providerHostOption = (value: string | undefined): FlowProviderSource | undefined => {
     if (!value) return undefined;
-    if (value === 'flow' || value === 'cybervinci' || value === 'opencode') return value;
+    if (value === 'flow' || value === 'opencode') return value;
     throw new Error(t('cli.providers.invalidSource', { value }));
 };
 
@@ -1965,7 +1953,7 @@ const runProvidersCommand = async (remaining: string[], options: FlowStudioCliOp
     if (action === 'login') {
         const provider = remaining[1] || options.provider;
         if (!provider) throw new Error(t('cli.providers.loginRequiresProvider'));
-        const externalSource = options['provider-host'] === 'cybervinci' || options['provider-host'] === 'opencode';
+        const externalSource = options['provider-host'] === 'opencode';
         if (externalSource || options.method) {
             const host = options['provider-host'] === 'flow' ? undefined : options['provider-host'];
             if (!findProviderHost(host)) throw new Error(t('cli.providers.loginRequiresHost'));
@@ -1987,7 +1975,7 @@ const runProvidersCommand = async (remaining: string[], options: FlowStudioCliOp
     if (action === 'logout') {
         const provider = remaining[1] || options.provider;
         if (!provider) throw new Error(t('cli.providers.logoutRequiresProvider'));
-        if (options['provider-host'] === 'cybervinci' || options['provider-host'] === 'opencode') {
+        if (options['provider-host'] === 'opencode') {
             process.exitCode = await runProviderHostCommand(['providers', 'logout', provider], options['provider-host']);
             return;
         }
@@ -2106,7 +2094,7 @@ const startStudioServerV2 = async (graphPathArg: string | undefined, options: Fl
     if (!studioDir) throw new Error(t('server.assetsNotFound', { paths: studioDirCandidates.join(', ') }));
     assertInsideWorkspace(workspaceRoot, graphPath);
     await assertCanonicalInsideWorkspace(workspaceRoot, graphPath);
-    if (!existsSync(graphPath)) await writeGraphFile(graphPath, createFlowStudioTemplate('Novo fluxo'));
+    if (!existsSync(graphPath)) await writeGraphFile(graphPath, createFlowStudioTemplate());
 
     const staticAssets = await loadStudioAssets(studioDir);
     const studioIndex = staticAssets.get('/') as { body: Buffer | string; type: string };
@@ -2126,7 +2114,8 @@ const startStudioServerV2 = async (graphPathArg: string | undefined, options: Fl
     const launch = createLaunchBuilder({ workspaceRoot, graphPath, options });
     const buildLaunchOptions = (graph: FlowStudioGraph, body: Record<string, unknown> | undefined): Promise<FlowStudioRunLaunchOptions> => launch.build(graph, body);
 
-    const server = http.createServer(async (request, response) => {
+    // Every message produced while a request is handled is in the request's language (ADR-0004).
+    const server = http.createServer((request, response) => withLocale(localeFromAcceptLanguage(headerText(request.headers['accept-language'])) ?? processLocale(), async () => {
         const parsed = new url.URL(request.url || '/', `http://${request.headers.host || `${host}:${port}`}`);
         const pathname = parsed.pathname;
         const method = request.method?.toUpperCase() || 'GET';
@@ -2152,9 +2141,9 @@ const startStudioServerV2 = async (graphPathArg: string | undefined, options: Fl
             }
             if (!authorized(request, parsed, token)) return sendJson(response, 401, { ok: false, error: t('server.invalidToken') });
 
-            if (method === 'GET' && pathname === '/api/health') return sendJson(response, 200, { status: 'ok', product: 'flow-studio-cli', version: FLOW_STUDIO_SCHEMA_VERSION, graphPath, workspaceRoot });
+            if (method === 'GET' && pathname === '/api/health') return sendJson(response, 200, { status: 'ok', product: 'flow-studio-cli', version: FLOW_CLI_VERSION, format: FLOW_GRAPH_FORMAT, graphPath, workspaceRoot, ...(process.env.FLOW_TEST_HOOKS === '1' ? { loadedModules: loadedHeavyModules() } : {}) });
             if (method === 'GET' && pathname === '/api/schema') return sendJson(response, 200, FLOW_STUDIO_GRAPH_SCHEMA);
-            if (method === 'GET' && pathname === '/api/template') return sendJson(response, 200, createFlowStudioTemplate(parsed.searchParams.get('name') || 'Novo fluxo'));
+            if (method === 'GET' && pathname === '/api/template') return sendJson(response, 200, createFlowStudioTemplate(parsed.searchParams.get('name') || undefined));
             if (method === 'POST' && pathname === '/api/memory/candidate-digest') {
                 const body = await collectBody(request);
                 const digestRequest = parseMemoryCandidateDigestRequest(body?.candidate, body?.scope);
@@ -2174,7 +2163,7 @@ const startStudioServerV2 = async (graphPathArg: string | undefined, options: Fl
                 if (!provider || !model) return sendJson(response, 404, { ok: false, error: t('server.providerModelNotFound') });
                 const profileSource = provider.connectedSources?.includes('flow')
                     ? 'flow'
-                    : provider.connectedSources?.find(source => source === 'cybervinci' || source === 'opencode') || 'flow';
+                    : provider.connectedSources?.find(source => source === 'opencode') || 'flow';
                 return sendJson(response, 200, { ok: true, profile: catalogModelProfile(profileSource, provider, model) });
             }
             const providerRoute = pathname.match(/^\/api\/providers\/([a-zA-Z0-9._-]+)\/(api-key|auth|oauth\/authorize|oauth\/callback)$/);
@@ -2264,7 +2253,7 @@ const startStudioServerV2 = async (graphPathArg: string | undefined, options: Fl
                 const body = await collectBody(request);
                 const graph = body?.graph as FlowStudioGraph | undefined;
                 if (!graph) return sendJson(response, 400, { ok: false, error: t('server.graphRequired') });
-                const record = await manager.runAndWait(await buildLaunchOptions(graph, body));
+                const record = await manager.runAndWait(withRunOrigin(request, await buildLaunchOptions(graph, body)));
                 return sendJson(response, record.status === 'failed' ? 500 : 200, { ok: record.status === 'completed' || record.status === 'waiting', run: record, result: record.result, events: record.events });
             }
             if (method === 'POST' && pathname === '/api/runs') {
@@ -2272,7 +2261,7 @@ const startStudioServerV2 = async (graphPathArg: string | undefined, options: Fl
                 const graph = body?.graph as FlowStudioGraph | undefined;
                 if (!graph) return sendJson(response, 400, { ok: false, error: t('server.graphRequired') });
                 const input = await resolveFeatureRunInput(graph, isRecord(body?.input) ? body.input : undefined, { interactive: false }, launch.feature);
-                const record = await manager.start(await buildLaunchOptions(graph, { ...body, input }));
+                const record = await manager.start(withRunOrigin(request, await buildLaunchOptions(graph, { ...body, input })));
                 return sendJson(response, 202, { ok: true, run: record });
             }
             if (method === 'GET' && pathname === '/api/runs') return sendJson(response, 200, { runs: await manager.list(Number(parsed.searchParams.get('limit') || 50)) });
@@ -2326,7 +2315,7 @@ const startStudioServerV2 = async (graphPathArg: string | undefined, options: Fl
                     : error instanceof FlowStudioRunConflictError ? 409 : 500;
             return sendJson(response, status, { ok: false, error: error instanceof Error ? error.message : String(error), ...(error instanceof FlowStudioRunRequestError && 'errors' in error ? { errors: error.errors } : {}) });
         }
-    });
+    }));
 
     await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
@@ -2339,7 +2328,7 @@ const startStudioServerV2 = async (graphPathArg: string | undefined, options: Fl
 };
 
 /**
- * Where the new Studio build (`@cybervinci/flow-studio-web`) is looked up, relative to `lib/`: the workspace build
+ * Where the new Studio build (`flow-studio-web`) is looked up, relative to `lib/`: the workspace build
  * output when running from the repository (always the freshest), then the copy the CLI build puts in `lib/web`.
  */
 const STUDIO_WEB_DIR_CANDIDATES = ['../../flow-studio-web/dist', 'web'];
@@ -2475,8 +2464,19 @@ const streamRunEvents = async (request: http.IncomingMessage, response: http.Ser
 
 const startStudioServer = startStudioServerV2;
 const printUsage = (): void => {
-    process.stdout.write(`\n${t('cli.usage')}\n`);
+    process.stdout.write(`\n${[t('cli.usage'), ...featureUsageLines()].join('\n')}\n`);
 };
+
+/** A header's single value (Node joins repeated headers into an array only for a few names). */
+const headerText = (value: string | string[] | undefined): string | undefined => (Array.isArray(value) ? value.join(',') : value);
+
+/** The header the Studio's API client sends on every call, and its value. */
+const STUDIO_CLIENT_HEADER = 'x-flow-client';
+const STUDIO_CLIENT = 'studio';
+
+/** A run started over HTTP by a client other than the Studio is an API run; the Studio's runs stay manual. */
+const withRunOrigin = (request: http.IncomingMessage, launchOptions: FlowStudioRunLaunchOptions): FlowStudioRunLaunchOptions =>
+    headerText(request.headers[STUDIO_CLIENT_HEADER])?.trim().toLowerCase() === STUDIO_CLIENT ? launchOptions : { ...launchOptions, trigger: { kind: 'api' } };
 
 const extractOptions = (args: ParsedArgs): FlowStudioCliOptions => {
     const providerExec = toStringArrayOption(args, 'provider-exec');
@@ -2487,7 +2487,7 @@ const extractOptions = (args: ParsedArgs): FlowStudioCliOptions => {
     const allowRunnerHosts = toStringArrayOption(args, 'allow-runner-host');
     const result: FlowStudioCliOptions = {
         name: toStringOption(args, 'name'),
-        file: args._[0],
+        file: toStringOption(args, 'file'),
         input: toStringOption(args, 'input'),
         provider: toStringOption(args, 'provider') || toStringOption(args, 'p'),
         model: toStringOption(args, 'model') || toStringOption(args, 'm'),
@@ -2536,7 +2536,7 @@ export async function createFlowStudioCli(argv: string[]): Promise<void> {
         return;
     }
     if (args.version === true) {
-        process.stdout.write('flow 1.75.0\n');
+        process.stdout.write(`flow ${FLOW_CLI_VERSION}\n`);
         return;
     }
 
@@ -2546,13 +2546,6 @@ export async function createFlowStudioCli(argv: string[]): Promise<void> {
     const fallbackPath = options.file;
 
     switch (command) {
-        case 'template': {
-            // `flow template <id>` creates from a shipped template (E10); any other name keeps the blank template.
-            if (isFlowTemplateId(remaining[0])) { await findFeatureCommand('template')?.(remaining, createFeatureContext(path.resolve(options.workspace || process.cwd()), options)); break; }
-            const [name, file] = [remaining[0], remaining[1]];
-            await runTemplateCommand(args, { name, file });
-            break;
-        }
         case 'validate': {
             const file = remaining[0] ?? fallbackPath;
             if (!file) {

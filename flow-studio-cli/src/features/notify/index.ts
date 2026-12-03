@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { t, type FlowStudioNotifyMessage, type FlowStudioNotifyService } from '@cybervinci/flow-shared';
+import { t, type FlowStudioNotifyMessage, type FlowStudioNotifyService } from 'flow-studio-shared';
 import type { FlowFeature, FlowFeatureContext, FlowRouteHandler } from '../types';
 import { readChannelSettings, writeChannelSettings, type FlowChannelSettings } from './settings';
 import { createSmtpSender } from './smtp';

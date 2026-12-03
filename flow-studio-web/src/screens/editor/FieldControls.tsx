@@ -152,6 +152,39 @@ function ObjectsControl({ spec, value, onChange, label, testId, scope }: { spec:
     );
 }
 
+/**
+ * The choice inputs of a dialog surface with their "Accept a typed value" switch: on by default (no property),
+ * switching it off writes `acceptTypedValue: false` on that component, switching it on removes the property.
+ */
+function ChoiceInputsControl({ value, onChange, label, testId }: { value: unknown; onChange(value: unknown): void; label: string; testId: string }) {
+    const surface = value && typeof value === 'object' && !Array.isArray(value) ? (value as Bag) : {};
+    const components = Array.isArray(surface.components) ? (surface.components as unknown[]) : [];
+    const pickers = components.filter((component): component is Bag => Boolean(component) && typeof component === 'object' && (component as Bag).component === 'ChoicePicker');
+    const setAccept = (target: Bag, accept: boolean) => {
+        const next = components.map(component => {
+            if (component !== target) return component;
+            const { acceptTypedValue: _previous, ...rest } = component as Bag;
+            return accept ? rest : { ...rest, acceptTypedValue: false };
+        });
+        onChange({ ...surface, components: next });
+    };
+    return (
+        <div className="fs-ifield" data-testid={testId} role="group" aria-label={label}>
+            <span className="fs-field__label">{label}</span>
+            {pickers.length ? pickers.map((picker, index) => {
+                const id = typeof picker.id === 'string' ? picker.id : String(index);
+                const name = typeof picker.label === 'string' && picker.label ? picker.label : id;
+                return (
+                    <div key={`${id}-${index}`} className="fs-ifield" data-testid={`choice-input-${id}`}>
+                        <span className="fs-field__label">{name}</span>
+                        <Toggle checked={picker.acceptTypedValue !== false} onChange={checked => setAccept(picker, checked)}>{t('editor.inspector.acceptTypedValue')}</Toggle>
+                    </div>
+                );
+            }) : <span className="fs-field__help">{t('editor.inspector.noChoiceInputs')}</span>}
+        </div>
+    );
+}
+
 function Control({ spec, target, item, scope, onChange }: { spec: Exclude<FieldSpec, { kind: 'section' }>; target: Bag; item?: string; scope: string; onChange(next: Bag, path: string): void }) {
     const env = useEnvironment();
     const key = fieldLabelKey(spec, item);
@@ -247,6 +280,8 @@ function Control({ spec, target, item, scope, onChange }: { spec: Exclude<FieldS
         }
         case 'objects':
             return <ObjectsControl spec={spec} label={label} testId={testId} scope={scope} value={value} onChange={(next, path) => set(next, path ?? scope)} />;
+        case 'choiceInputs':
+            return <ChoiceInputsControl label={label} testId={testId} value={value} onChange={set} />;
         case 'rules':
             return <RuleBuilder mode={spec.mode} target={target} path={spec.path} label={label} onChange={next => onChange(next, scope)} />;
     }

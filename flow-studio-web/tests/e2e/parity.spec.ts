@@ -4,7 +4,7 @@
  * `/`, the Studio switches between English and Portuguese).
  *
  * Two items lean on stand-ins, noted for the user's review: PAR-16's OAuth answers come from a routed fake host
- * (no CyberVinci/OpenCode host runs in tests) and PAR-19's IDE theme comes from a simulated `postMessage`.
+ * (no OpenCode host runs in tests) and PAR-19's IDE theme comes from a simulated `postMessage`.
  */
 import type { APIRequestContext, Page } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -145,7 +145,7 @@ async function waitForStatus(server: FlowServer, runId: string, statuses: string
 /** A short flow: Start → Shape (transform) → End; `id` keeps each check's history apart. */
 function shortFlow(id: string) {
     return {
-        version: 'flow-studio/v2', id, name: `Short ${id}`, start: 'start',
+        format: 'flow', id, name: `Short ${id}`, start: 'start',
         nodes: [
             { id: 'start', type: 'input', label: 'Start' },
             { id: 'shape', type: 'transform', label: 'Shape', condition: '({ shaped: { topic: context.topic ?? "none" } })' },
@@ -157,7 +157,7 @@ function shortFlow(id: string) {
 
 function waitFlow(id: string) {
     return {
-        version: 'flow-studio/v2', id, name: `Wait ${id}`, start: 'start',
+        format: 'flow', id, name: `Wait ${id}`, start: 'start',
         nodes: [
             { id: 'start', type: 'input', label: 'Start' },
             { id: 'hold', type: 'wait', label: 'Wait for go', wait: { kind: 'event', eventName: 'go', timeoutMs: 600_000, onTimeout: 'fail' } },
@@ -169,7 +169,7 @@ function waitFlow(id: string) {
 
 function gateFlow(id: string, withMemory = false) {
     return {
-        version: 'flow-studio/v2', id, name: `Gate ${id}`, start: 'start',
+        format: 'flow', id, name: `Gate ${id}`, start: 'start',
         ...(withMemory ? {
             permissions: { allow: ['memory:write'] },
             state: { initial: { memory: { proposed: [{ id: 'tone', key: 'house-tone', revision: 1, scope: 'workflow', status: 'candidate', value: 'Short sentences.' }] } } }
@@ -255,10 +255,10 @@ test.describe('Parity: editor', () => {
         await page.getByTestId('edit-spec').click();
         const dialog = page.getByTestId('spec-dialog');
         const spec = JSON.parse(await page.getByTestId('spec-json').inputValue());
-        // Version check.
-        await page.getByTestId('spec-json').fill(JSON.stringify({ ...spec, version: 'flow-studio/v1' }));
+        // Format check.
+        await page.getByTestId('spec-json').fill(JSON.stringify({ ...spec, format: 'other' }));
         await page.getByTestId('spec-apply').click();
-        await expect(dialog).toContainText('flow-studio/v2');
+        await expect(dialog).toContainText('The format must be "flow".');
         // Structure check.
         await page.getByTestId('spec-json').fill(JSON.stringify({ ...spec, nodes: 'not a list' }));
         await page.getByTestId('spec-apply').click();
@@ -537,7 +537,7 @@ test.describe('Parity: editor', () => {
         await openEditor(page, flowServer);
         await page.getByTestId('rf__edge-risco-ok').focus();
         await page.keyboard.press('Enter');
-        await expect(page.getByTestId('edge-label')).toHaveValue('sim');
+        await expect(page.getByTestId('edge-label')).toHaveValue('yes');
         await page.getByTestId('edge-label').fill('low risk');
         await page.getByTestId('edge-guard').fill('context.flow?.risk === "low"');
         await page.getByTestId('edge-priority').fill('3');
@@ -625,7 +625,7 @@ test.describe('Parity: runs', () => {
         const port = (slow.address() as import('node:net').AddressInfo).port;
         try {
             const cancelled = await startRun(flowServer, {
-                version: 'flow-studio/v2', id: 'parity-cancel', name: 'Slow flow', start: 'start',
+                format: 'flow', id: 'parity-cancel', name: 'Slow flow', start: 'start',
                 permissions: { allow: ['tool:network'], networkHosts: [`127.0.0.1:${port}`] },
                 nodes: [
                     { id: 'start', type: 'input', label: 'Start' },
@@ -704,7 +704,7 @@ test.describe('Parity: models, profiles and authoring', () => {
     test.describe.configure({ mode: 'serial' });
 
     test('PAR-16: provider catalog: list, refresh, search, API key, OAuth with a code, use in Flow, disconnect with confirmation', async ({ page, modelsServer }) => {
-        // OAuth methods come from a CyberVinci/OpenCode host, which tests do not run: a routed fake host answers.
+        // OAuth methods come from a OpenCode host, which tests do not run: a routed fake host answers.
         let callbackBody: Record<string, unknown> | undefined;
         await page.route(/\/api\/providers(\?.*)?$/, async route => {
             if (route.request().method() !== 'GET') return route.continue();
@@ -757,11 +757,11 @@ test.describe('Parity: models, profiles and authoring', () => {
         expect((await modelsServer.api<{ connected: string[] }>('GET', '/api/providers')).connected).not.toContain('fakeai');
     });
 
-    test('PAR-17: profiles: list, presets for Codex, CyberVinci and OpenCode, every field, edit and delete', async ({ page, modelsServer }) => {
+    test('PAR-17: profiles: list, presets for Codex and OpenCode, every field, edit and delete', async ({ page, modelsServer }) => {
         await page.goto(modelsServer.studioUrl('/models?tab=profiles'));
         const panel = page.getByTestId('profiles-panel');
         await expect(panel.getByTestId('profiles-table')).toBeVisible();
-        for (const [preset, id] of [['codex', 'codex-default'], ['cybervinci', 'cybervinci-default'], ['opencode', 'opencode-default']]) {
+        for (const [preset, id] of [['codex', 'codex-default'], ['opencode', 'opencode-default']]) {
             await panel.getByTestId(`preset-${preset}`).click();
             await expect(panel.getByTestId('profile-id')).toHaveValue(id);
             await expect(panel.getByTestId('profile-runner')).toHaveValue(preset);

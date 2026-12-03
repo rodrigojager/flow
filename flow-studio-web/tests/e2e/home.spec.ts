@@ -7,7 +7,7 @@ import { expect, test, type FlowServer } from './fixtures';
 /** A minimal Entry → End graph; `schema` becomes the Entry `input.schema`. */
 function graph(id: string, name: string, schema?: Record<string, unknown>, extra: Record<string, unknown> = {}) {
     return {
-        version: 'flow-studio/v2',
+        format: 'flow',
         id,
         name,
         start: 'start',

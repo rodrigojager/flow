@@ -22,7 +22,7 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import type { FlowStudioGraph } from '@cybervinci/flow-shared';
+import type { FlowStudioGraph } from 'flow-studio-shared';
 import { t } from '../i18n';
 import { nodeTypeMeta } from './catalog';
 import { NODE_COMPONENTS, type FlowCanvasNode, type TriggerCanvasNode } from './GraphNodes';

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { t } from '@cybervinci/flow-shared';
+import { t } from 'flow-studio-shared';
 import type { FlowRouteHandler } from '../types';
 import { PACK_TRAILER_MAGIC, PACK_TRAILER_SIZE } from './assemble';
 

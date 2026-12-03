@@ -1,4 +1,4 @@
-import { registerMessages, type FlowStudioBlockServices, type FlowStudioGraph } from '@cybervinci/flow-shared';
+import { registerMessages, t, type FlowStudioBlockServices, type FlowStudioGraph } from 'flow-studio-shared';
 import type { FlowStudioCliOptions } from '../cli';
 import type { FlowStudioRunRecord } from '../run-store';
 import { secretsFeature, vaultSecrets } from '../secrets';
@@ -12,12 +12,14 @@ import { scheduleFeature } from './schedule/index';
 import { dialogFeature } from './dialog/index';
 import { templatesFeature } from './templates/index';
 import { packFeature } from './pack/index';
+import { runsFeature } from './runs/index';
+import { inboxFeature } from './inbox/index';
 import type { FlowFeature, FlowFeatureCommand, FlowFeatureContext, FlowRouteContext, FlowRunWaitingMode } from './types';
 
 /** The plan's features, one folder each; listed once here and consulted by the CLI and the server. */
 export const FEATURES: readonly FlowFeature[] = [
     inputFeature, httpRssFeature, dataFeature, chartFeature, notifyFeature,
-    mcpFeature, scheduleFeature, dialogFeature, templatesFeature, packFeature
+    mcpFeature, scheduleFeature, dialogFeature, templatesFeature, packFeature, runsFeature, inboxFeature
 ];
 
 /** Everything the command switch and the HTTP handler consult: host features first, then FEATURES. */
@@ -39,6 +41,11 @@ export function createBlockServices(ctx: FlowFeatureContext): FlowStudioBlockSer
         }
     }
     return services;
+}
+
+/** The help lines of every feature whose bundle has a `usage` message, in `HOST_FEATURES` order. */
+export function featureUsageLines(): string[] {
+    return HOST_FEATURES.filter(feature => feature.messages?.en.usage !== undefined).map(feature => t(`${feature.id}.usage`));
 }
 
 export function findFeatureCommand(command: string): FlowFeatureCommand | undefined {

@@ -140,33 +140,107 @@ const CheckBox = createComponentImplementation(CheckBoxApi, ({ props, accessibil
     );
 });
 
-const ChoicePicker = createComponentImplementation(ChoicePickerApi, ({ props, accessibilityRef, validationErrorsRef }) => {
+/** Longest typed value the server accepts (`DIALOG_TYPED_VALUE_MAX_LENGTH` of the shared dialog checks). */
+export const TYPED_VALUE_MAX_LENGTH = 200;
+/** A multiple-choice input with at least this many options shows the select-all control. */
+export const SELECT_ALL_MIN_OPTIONS = 3;
+
+/**
+ * Flow's ChoicePicker API: the pinned A2UI `ChoicePicker` plus one Flow property, `acceptTypedValue` (absent means
+ * true), which offers "Other" and a text box. Values stay plain strings; the server marks the typed ones.
+ */
+export const FlowChoicePickerApi = {
+    name: 'ChoicePicker',
+    schema: spec(ChoicePickerApi.schema.extend({ acceptTypedValue: z.boolean().optional() }), { mixins: ['Checkable'] })
+};
+
+/** True while every listed option is marked. */
+export function allSelected(options: readonly string[], value: readonly string[]): boolean {
+    return options.length > 0 && options.every(option => value.includes(option));
+}
+
+/** Select-all: marks every option when not all are marked, otherwise clears them (typed values stay). */
+export function toggleAllOptions(options: readonly string[], value: readonly string[]): string[] {
+    if (allSelected(options, value)) return value.filter(item => !options.includes(item));
+    return [...options, ...value.filter(item => !options.includes(item))];
+}
+
+/** The slider value nearest to `raw` inside the limits and on a step; undefined when `raw` is not a number. */
+export function clampSliderValue(raw: number, min: number, max: number, steps?: number): number | undefined {
+    if (!Number.isFinite(raw)) return undefined;
+    const bounded = Math.min(max, Math.max(min, raw));
+    if (!steps || steps <= 0 || max <= min) return bounded;
+    const size = (max - min) / steps;
+    // The small offset rounds halves up despite binary fractions (0.35 / 0.1 is 3.4999…).
+    return Number(Math.min(max, min + Math.round((bounded - min) / size + 1e-9) * size).toFixed(10));
+}
+
+const ChoicePicker = createComponentImplementation(FlowChoicePickerApi, ({ props, accessibilityRef, validationErrorsRef }) => {
     const checks = useFieldChecks(props);
+    const otherId = useId();
     const multiple = props.variant !== 'mutuallyExclusive';
     const value: string[] = Array.isArray(props.value) ? props.value.map(String) : [];
+    const options = (props.options ?? []).map(option => option.value);
+    const typed = value.filter(item => !options.includes(item));
+    const acceptsTyped = props.acceptTypedValue !== false;
+    const [otherOpen, setOtherOpen] = useState(typed.length > 0);
+    const [otherText, setOtherText] = useState(typed[0] ?? '');
+    const showOther = acceptsTyped && otherOpen;
+    const listed = value.filter(item => options.includes(item));
+    const update = (next: string[]) => { checks.touch(); props.setValue(next); };
     const pick = (option: string) => {
-        checks.touch();
-        props.setValue(multiple ? (value.includes(option) ? value.filter(item => item !== option) : [...value, option]) : [option]);
+        if (multiple) update(value.includes(option) ? value.filter(item => item !== option) : [...value, option]);
+        else {
+            setOtherOpen(false);
+            update([option]);
+        }
     };
+    const toggleOther = () => {
+        if (otherOpen && multiple) {
+            setOtherOpen(false);
+            update(listed);
+            return;
+        }
+        setOtherOpen(true);
+        const text = otherText.trim() ? [otherText] : [];
+        update(multiple ? [...listed, ...text] : text);
+    };
+    const typeOther = (text: string) => {
+        setOtherText(text);
+        const entry = text ? [text] : [];
+        update(multiple ? [...listed, ...entry] : entry);
+    };
+    const chip = (key: string, on: boolean, label: string, onClick: () => void, extra: Record<string, unknown> = {}) => (
+        <button type="button" key={key} role={multiple ? 'checkbox' : 'radio'} aria-checked={on} className={`fs-dlg-chip${on ? ' is-on' : ''}`} onClick={onClick} {...extra}>
+            {label}
+        </button>
+    );
+    const everything = allSelected(options, value);
     return (
         <FieldFrame label={props.label} errors={checks.errors} errorsRef={validationErrorsRef} group>
+            {multiple && options.length >= SELECT_ALL_MIN_OPTIONS ? (
+                <label className="fs-dlg-check fs-dlg-selectall">
+                    <input type="checkbox" checked={everything} onChange={() => update(toggleAllOptions(options, value))} />
+                    <span>{t('dialog.input.selectAll')}</span>
+                </label>
+            ) : null}
             <div className="fs-dlg-chips" role={multiple ? 'group' : 'radiogroup'} aria-label={props.label} ref={accessibilityRef}>
-                {(props.options ?? []).map(option => {
-                    const on = value.includes(option.value);
-                    return (
-                        <button
-                            type="button"
-                            key={option.value}
-                            role={multiple ? 'checkbox' : 'radio'}
-                            aria-checked={on}
-                            className={`fs-dlg-chip${on ? ' is-on' : ''}`}
-                            onClick={() => pick(option.value)}
-                        >
-                            {option.label}
-                        </button>
-                    );
-                })}
+                {(props.options ?? []).map(option => chip(option.value, value.includes(option.value), option.label, () => pick(option.value)))}
+                {acceptsTyped ? chip('\u0000other', showOther, t('dialog.input.other'), toggleOther, { ...(showOther ? { 'aria-controls': otherId } : {}), 'data-other': '' }) : null}
             </div>
+            {showOther ? (
+                <input
+                    id={otherId}
+                    className="fs-input fs-dlg-other"
+                    type="text"
+                    maxLength={TYPED_VALUE_MAX_LENGTH}
+                    aria-label={t('dialog.input.otherLabel', { label: props.label ?? '' })}
+                    placeholder={t('dialog.input.otherPlaceholder')}
+                    value={otherText}
+                    onBlur={checks.touch}
+                    onChange={event => typeOther(event.target.value)}
+                />
+            ) : null}
         </FieldFrame>
     );
 });
@@ -178,20 +252,47 @@ const Slider = createComponentImplementation(SliderApi, ({ props, accessibilityR
     const max = props.max;
     const step = props.steps ? (max - min) / props.steps : 'any';
     const current = typeof props.value === 'number' ? props.value : min;
+    // The number box keeps what is being typed and commits it once it is inside the limits and on a step; leaving
+    // the box (or Enter) commits the nearest valid value.
+    const [draft, setDraft] = useState<string>();
+    const commit = (text: string) => {
+        const next = text.trim() === '' ? undefined : clampSliderValue(Number(text), min, max, props.steps);
+        if (next !== undefined) { checks.touch(); props.setValue(next); }
+        setDraft(undefined);
+    };
     return (
         <FieldFrame errors={checks.errors} errorsRef={validationErrorsRef}>
             <label className="fs-dlg-field__label" htmlFor={id}>{props.label ?? ''} <output className="mono">{current}</output></label>
-            <input
-                id={id}
-                ref={accessibilityRef}
-                className="fs-dlg-slider"
-                type="range"
-                min={min}
-                max={max}
-                step={step}
-                value={current}
-                onChange={event => { checks.touch(); props.setValue(Number(event.target.value)); }}
-            />
+            <div className="fs-dlg-slider-row">
+                <input
+                    id={id}
+                    ref={accessibilityRef}
+                    className="fs-dlg-slider"
+                    type="range"
+                    min={min}
+                    max={max}
+                    step={step}
+                    value={current}
+                    onChange={event => { checks.touch(); setDraft(undefined); props.setValue(Number(event.target.value)); }}
+                />
+                <input
+                    className="fs-input mono fs-dlg-slider__number"
+                    type="number"
+                    min={min}
+                    max={max}
+                    step={step}
+                    aria-label={t('dialog.input.sliderNumber')}
+                    value={draft ?? String(current)}
+                    onChange={event => {
+                        const text = event.target.value;
+                        setDraft(text);
+                        const parsed = Number(text);
+                        if (text.trim() !== '' && clampSliderValue(parsed, min, max, props.steps) === parsed) { checks.touch(); props.setValue(parsed); }
+                    }}
+                    onBlur={event => commit(event.target.value)}
+                    onKeyDown={event => { if (event.key === 'Enter') commit((event.target as HTMLInputElement).value); }}
+                />
+            </div>
         </FieldFrame>
     );
 });

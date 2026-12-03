@@ -1,4 +1,39 @@
 {
     "title": "Needs you",
-    "summary": "Dialogs and gates waiting for your answer."
+    "summary": "Forms, reviews and gates waiting for your answer, across all flows. Answer here, or open the run to see its context.",
+    "waiting": "{count, plural, one {# waiting} other {# waiting}}",
+    "loading": "Loading what needs you…",
+    "loadFailed": "Could not load what needs you: {error}",
+    "counter": "{count, plural, one {# item needs you} other {# items need you}}",
+    "kind": {
+        "form": "Form",
+        "review": "Review",
+        "gate": "Gate"
+    },
+    "waited": {
+        "now": "just now",
+        "minutes": "{count} min",
+        "hours": "{count} h",
+        "days": "{count} d"
+    },
+    "due": {
+        "in": "Due in {time}",
+        "overdue": "Overdue"
+    },
+    "list": {
+        "label": "Items waiting for you",
+        "where": "{flow} › {step}"
+    },
+    "panel": {
+        "label": "Answer: {title}",
+        "loading": "Loading the item…",
+        "openRun": "Open run",
+        "gone": "This item is no longer waiting.",
+        "alreadyDecided": "Already answered elsewhere: {detail}",
+        "failed": "Could not send the decision: {detail}"
+    },
+    "empty": {
+        "title": "Nothing needs you right now",
+        "text": "Forms, reviews and gates of your flows appear here when they wait for you."
+    }
 }

@@ -1,4 +1,83 @@
 {
     "title": "Runs",
-    "summary": "Every run of this workspace with status, cost and duration."
+    "summary": "Every run of this workspace, newest first.",
+    "summaryCounts": "Every run of this workspace, newest first: {running} running, {waiting} waiting for you, {today} today.",
+    "loading": "Loading runs…",
+    "loadFailed": "Could not load the runs: {error}",
+    "filters": {
+        "search": "Search runs",
+        "searchPlaceholder": "Search by flow or run id",
+        "flow": "Flow",
+        "allFlows": "All flows",
+        "origin": "Origin",
+        "anyOrigin": "Any",
+        "period": "Period",
+        "statusGroup": "Status",
+        "all": "All"
+    },
+    "period": {
+        "today": "Today",
+        "7d": "7 days",
+        "30d": "30 days",
+        "all": "All time"
+    },
+    "status": {
+        "running": "Running",
+        "waiting": "Waiting",
+        "completed": "Completed",
+        "failed": "Failed",
+        "cancelled": "Cancelled"
+    },
+    "origin": {
+        "manual": "Manual",
+        "schedule": "Schedule",
+        "api": "API call"
+    },
+    "column": {
+        "status": "Status",
+        "flow": "Flow",
+        "started": "Started",
+        "duration": "Duration",
+        "steps": "Steps",
+        "cost": "Cost",
+        "origin": "Origin",
+        "actions": "Actions"
+    },
+    "cell": {
+        "cost": "US$ {cost}",
+        "steps": "{done}/{total}",
+        "stepsLabel": "{done} of {total} steps",
+        "seconds": "{seconds}s",
+        "minutes": "{minutes}m {seconds}s",
+        "hours": "{hours}h {minutes}m"
+    },
+    "action": {
+        "open": "Open",
+        "openNamed": "Open run {runId}",
+        "replay": "Replay",
+        "replayNamed": "Replay run {runId}",
+        "cancel": "Cancel",
+        "cancelNamed": "Cancel run {runId}",
+        "needsYou": "Needs you",
+        "needsYouNamed": "Answer what run {runId} waits for",
+        "confirmCancel": "Cancel this run?",
+        "confirmYes": "Cancel run",
+        "confirmNo": "Keep running"
+    },
+    "notice": {
+        "cancelled": "Run {runId} was asked to stop.",
+        "notRunning": "Run {runId} is not running in this server.",
+        "cancelFailed": "Could not cancel run {runId}: {error}",
+        "replayFailed": "Could not replay run {runId}: {error}"
+    },
+    "shown": "Showing {shown} of {total} runs",
+    "loadMore": "Load more",
+    "noResult": "No run matches these filters.",
+    "clearFilters": "Clear filters",
+    "empty": {
+        "title": "No runs yet",
+        "text": "A run appears here when you run a flow, when a schedule fires or when the API starts one. Start from a flow or a template.",
+        "flows": "Go to Flows",
+        "templates": "Browse templates"
+    }
 }

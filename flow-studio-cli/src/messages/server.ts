@@ -1,4 +1,4 @@
-import { registerMessages, type FlowMessageBundles } from '@cybervinci/flow-shared';
+import { registerMessages, type FlowMessageBundles } from 'flow-studio-shared';
 
 /** HTTP server error responses and server console lines (namespace `server`). */
 export const SERVER_MESSAGES: FlowMessageBundles = {

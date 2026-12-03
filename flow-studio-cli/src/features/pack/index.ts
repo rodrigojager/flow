@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { t, type FlowStudioGraph } from '@cybervinci/flow-shared';
+import { t, type FlowStudioGraph } from 'flow-studio-shared';
 import type { FlowFeature, FlowFeatureContext, FlowRouteHandler } from '../types';
 import { packAppActionsRoute } from './app-actions';
 import { buildRuntimeExecutable, locateHostTemplate, locateRuntimeBundle, setHostResources, writePackage } from './assemble';
@@ -149,7 +149,7 @@ const runPackCommand = async (remaining: string[], ctx: FlowFeatureContext): Pro
     const commandIndex = process.argv.findIndex((arg, index) => index >= 2 && arg.toLowerCase() === 'pack');
     const { positionals, values } = parsePackArguments(commandIndex >= 0 ? process.argv.slice(commandIndex + 1) : remaining);
     const graphArg = positionals[0] || remaining[0];
-    if (!graphArg) throw new Error(t('pack.usage'));
+    if (!graphArg) throw new Error(t('pack.commandUsage'));
     const graphPath = path.resolve(graphArg);
     const workspaceRoot = path.resolve(typeof values.workspace === 'string' ? values.workspace : path.dirname(graphPath));
     const out = path.resolve(typeof values.out === 'string' ? values.out : 'dist');
@@ -190,7 +190,7 @@ export const packFeature: FlowFeature = {
     messages: {
         en: {
             title: 'Windows app packaging',
-            usage: 'Usage: flow pack <graph.json> --name "<App name>" [--icon <library-id> --color <0-9> --shape rounded|circle|square | --icon <file.svg>] [--autostart] [--no-tray] [--no-notify] [--context-menu .pdf,.txt] [--panel edit|follow] [--data empty|copy] [--installer | --portable] [--runtime embedded|shared] [--app-version 1.0.0] [--publisher <text>] [--out ./dist] [--dry-run] [--json]',
+            commandUsage: 'Usage: flow pack <graph.json> --name "<App name>" [--icon <library-id> --color <0-9> --shape rounded|circle|square | --icon <file.svg>] [--autostart] [--no-tray] [--no-notify] [--context-menu .pdf,.txt] [--panel edit|follow] [--data empty|copy] [--installer | --portable] [--runtime embedded|shared] [--app-version 1.0.0] [--publisher <text>] [--out ./dist] [--dry-run] [--json]',
             nameRequired: 'The app needs a name (--name), up to {max} characters, usable as a file name.',
             versionInvalid: 'The app version "{version}" must look like 1.2.3.',
             outputConflict: 'Choose --installer or --portable, not both.',
@@ -208,7 +208,7 @@ export const packFeature: FlowFeature = {
             iconNotSvg: 'The icon file is not an SVG image.',
             iconTooLarge: 'The SVG icon is larger than {max} bytes.',
             iconNotSquare: 'The icon must be square; it renders at {width} x {height}.',
-            runtimeMissing: 'The Flow runtime bundle was not found (looked in: {paths}). Build it with: npm run build:runtime --workspace @cybervinci/flow',
+            runtimeMissing: 'The Flow runtime bundle was not found (looked in: {paths}). Build it with: npm run build:runtime --workspace flow-studio-cli',
             hostMissing: 'The Flow app host template was not found (looked in: {paths}). Build it with: npm run build:host',
             runtimeFromSea: 'flow pack must run from Node.js (the npm package), not from a packaged Flow runtime.',
             notAPackage: 'The file {file} is not a packaged Flow app.',
@@ -238,7 +238,7 @@ export const packFeature: FlowFeature = {
         },
         'pt-BR': {
             title: 'Empacotamento de apps para Windows',
-            usage: 'Uso: flow pack <grafo.json> --name "<Nome do app>" [--icon <id-da-biblioteca> --color <0-9> --shape rounded|circle|square | --icon <arquivo.svg>] [--autostart] [--no-tray] [--no-notify] [--context-menu .pdf,.txt] [--panel edit|follow] [--data empty|copy] [--installer | --portable] [--runtime embedded|shared] [--app-version 1.0.0] [--publisher <texto>] [--out ./dist] [--dry-run] [--json]',
+            commandUsage: 'Uso: flow pack <grafo.json> --name "<Nome do app>" [--icon <id-da-biblioteca> --color <0-9> --shape rounded|circle|square | --icon <arquivo.svg>] [--autostart] [--no-tray] [--no-notify] [--context-menu .pdf,.txt] [--panel edit|follow] [--data empty|copy] [--installer | --portable] [--runtime embedded|shared] [--app-version 1.0.0] [--publisher <texto>] [--out ./dist] [--dry-run] [--json]',
             nameRequired: 'O app precisa de um nome (--name), com até {max} caracteres, que sirva como nome de arquivo.',
             versionInvalid: 'A versão do app "{version}" deve ter o formato 1.2.3.',
             outputConflict: 'Escolha --installer ou --portable, não os dois.',
@@ -256,7 +256,7 @@ export const packFeature: FlowFeature = {
             iconNotSvg: 'O arquivo de ícone não é uma imagem SVG.',
             iconTooLarge: 'O ícone SVG passa de {max} bytes.',
             iconNotSquare: 'O ícone deve ser quadrado; ele é desenhado em {width} x {height}.',
-            runtimeMissing: 'O pacote do runtime do Flow não foi encontrado (procurado em: {paths}). Gere-o com: npm run build:runtime --workspace @cybervinci/flow',
+            runtimeMissing: 'O pacote do runtime do Flow não foi encontrado (procurado em: {paths}). Gere-o com: npm run build:runtime --workspace flow-studio-cli',
             hostMissing: 'O modelo de host de apps do Flow não foi encontrado (procurado em: {paths}). Gere-o com: npm run build:host',
             runtimeFromSea: 'O flow pack deve rodar pelo Node.js (o pacote npm), não por um runtime empacotado do Flow.',
             notAPackage: 'O arquivo {file} não é um app empacotado do Flow.',

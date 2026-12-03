@@ -1,4 +1,4 @@
-import type { FlowStudioGraph } from '@cybervinci/flow-shared';
+import type { FlowStudioGraph } from 'flow-studio-shared';
 import type { FlowStudioCliOptions } from './cli';
 import { createBlockServices, createFeatureContext } from './features/index';
 import type { FlowFeatureContext } from './features/types';

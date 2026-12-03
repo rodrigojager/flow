@@ -60,12 +60,12 @@ test('FlowProviderBroker works in flow-only mode and merges optional host metada
     assert.equal(catalog.source, 'flow');
     assert.equal(catalog.providers[0].id, 'standalone');
     const hosted = {
-        source: 'cybervinci', sources: ['cybervinci'], connected: ['standalone'],
-        providers: [{ ...catalog.providers[0], connected: true, connectedSources: ['cybervinci'], sources: ['cybervinci'], authMethods: [{ type: 'oauth', label: 'Browser', method: 2, source: 'cybervinci' }] }]
+        source: 'opencode', sources: ['opencode'], connected: ['standalone'],
+        providers: [{ ...catalog.providers[0], connected: true, connectedSources: ['opencode'], sources: ['opencode'], authMethods: [{ type: 'oauth', label: 'Browser', method: 2, source: 'opencode' }] }]
     };
     const merged = mergeProviderCatalogs(catalog, hosted);
-    assert.deepEqual(merged.sources, ['flow', 'cybervinci']);
-    assert.deepEqual(merged.providers[0].connectedSources, ['cybervinci']);
+    assert.deepEqual(merged.sources, ['flow', 'opencode']);
+    assert.deepEqual(merged.providers[0].connectedSources, ['opencode']);
     assert.ok(merged.providers[0].authMethods.some(method => method.type === 'api' && method.source === 'flow'));
     assert.ok(merged.providers[0].authMethods.some(method => method.type === 'oauth' && method.method === 2));
 });
@@ -93,7 +93,7 @@ test('executes an OpenAI-compatible model directly from the Flow credential stor
     const adapter = createStandaloneProviderAdapter(service);
     const result = await adapter({
         node: { id: 'agent', type: 'agent', label: 'Agent', prompt: 'smoke', outputs: { result: 'result' } },
-        graph: { version: 'flow-studio/v2', id: 'standalone-smoke', name: 'Standalone smoke', start: 'agent', nodes: [], edges: [] },
+        graph: { format: 'flow', id: 'standalone-smoke', name: 'Standalone smoke', start: 'agent', nodes: [], edges: [] },
         runId: 'run-1', context: {}, input: { request: 'smoke' }, prompt: 'Return the marker',
         runner: { runnerId: 'flow', providerId: 'standalone', modelId: 'standalone/test-model', reasoningEffort: 'medium' },
         model: { id: 'standalone/test-model', name: 'Test', providerId: 'standalone', runnerId: 'flow', modelId: 'standalone/test-model' }

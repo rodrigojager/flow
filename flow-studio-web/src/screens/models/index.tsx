@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Tabs } from 'radix-ui';
-import type { FlowStudioModelProfile } from '@cybervinci/flow-shared';
+import type { FlowStudioModelProfile } from 'flow-studio-shared';
 import type { ScreenProps } from '../../app/routes';
 import { api } from '../../app/session';
 import { t } from '../../i18n';

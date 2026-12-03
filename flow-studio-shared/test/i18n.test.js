@@ -7,7 +7,7 @@ const { spawnSync } = require('node:child_process');
 
 const cliRoot = path.resolve(__dirname, '../../flow-studio-cli');
 // The CLI resolves the shared package through the workspace link; use the same instance so every bundle lands in one registry.
-const shared = require(require.resolve('@cybervinci/flow-shared', { paths: [cliRoot] }));
+const shared = require(require.resolve('flow-studio-shared', { paths: [cliRoot] }));
 const { FEATURES, HOST_FEATURES } = require(path.join(cliRoot, 'lib/features/index.js'));
 for (const bundle of ['cli', 'server', 'tui', 'runs']) require(path.join(cliRoot, 'lib/messages', `${bundle}.js`));
 
@@ -63,10 +63,58 @@ test('every message renders in every language', () => {
     assert.deepEqual(failures, []);
 });
 
+test('withLocale sets the language of t and locale() for its callback only', () => {
+    const before = shared.processLocale();
+    const otherLanguage = before === 'en' ? 'pt-BR' : 'en';
+    const inside = shared.withLocale(otherLanguage, () => ({ current: shared.locale(), process: shared.processLocale(), text: t('engine.event.runCompleted') }));
+    assert.equal(inside.current, otherLanguage);
+    assert.equal(inside.process, before);
+    assert.equal(inside.text, otherLanguage === 'en' ? 'Flow completed.' : 'Fluxo concluído.');
+    assert.equal(shared.locale(), before);
+    assert.equal(shared.withLocale('pt_BR.UTF-8', () => shared.locale()), 'pt-BR');
+    assert.equal(shared.withLocale('fr', () => shared.locale()), 'en');
+});
+
+test('nested withLocale calls restore the outer language', () => {
+    shared.withLocale('en', () => {
+        assert.equal(shared.locale(), 'en');
+        shared.withLocale('pt-BR', () => assert.equal(t('engine.event.runCompleted'), 'Fluxo concluído.'));
+        assert.equal(t('engine.event.runCompleted'), 'Flow completed.');
+    });
+});
+
+test('two overlapping async calls keep their own language across awaits', async () => {
+    const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const run = (language, delays) => shared.withLocale(language, async () => {
+        const seen = [];
+        for (const ms of delays) {
+            await pause(ms);
+            seen.push(t('engine.event.runCompleted'));
+        }
+        return seen;
+    });
+    const [english, portuguese] = await Promise.all([run('en', [5, 1, 8, 2]), run('pt-BR', [1, 7, 2, 6])]);
+    assert.deepEqual(english, Array(4).fill('Flow completed.'));
+    assert.deepEqual(portuguese, Array(4).fill('Fluxo concluído.'));
+});
+
+test('localeFromAcceptLanguage picks the first supported tag by quality and order', () => {
+    const { localeFromAcceptLanguage } = shared;
+    assert.equal(localeFromAcceptLanguage('pt-BR,pt;q=0.9'), 'pt-BR');
+    assert.equal(localeFromAcceptLanguage('fr'), undefined);
+    assert.equal(localeFromAcceptLanguage(undefined), undefined);
+    assert.equal(localeFromAcceptLanguage(''), undefined);
+    assert.equal(localeFromAcceptLanguage('en-US,en;q=0.9'), 'en');
+    assert.equal(localeFromAcceptLanguage('fr-FR,pt;q=0.8,en;q=0.5'), 'pt-BR');
+    assert.equal(localeFromAcceptLanguage('en;q=0.4, pt-BR;q=0.7'), 'pt-BR');
+    assert.equal(localeFromAcceptLanguage('pt;q=0, en'), 'en');
+    assert.equal(localeFromAcceptLanguage('*'), undefined);
+});
+
 test('a validation error follows FLOW_LOCALE', () => {
     const script = [
-        `const { validateFlowStudioGraph, FLOW_STUDIO_SCHEMA_VERSION } = require(${JSON.stringify(path.resolve(__dirname, '../lib'))});`,
-        `const result = validateFlowStudioGraph({ version: FLOW_STUDIO_SCHEMA_VERSION, id: 'g', name: 'g', start: 'missing', nodes: [{ id: 'a', type: 'end', label: 'A' }], edges: [] });`,
+        `const { validateFlowStudioGraph, FLOW_GRAPH_FORMAT } = require(${JSON.stringify(path.resolve(__dirname, '../lib'))});`,
+        `const result = validateFlowStudioGraph({ format: FLOW_GRAPH_FORMAT, id: 'g', name: 'g', start: 'missing', nodes: [{ id: 'a', type: 'end', label: 'A' }], edges: [] });`,
         `process.stdout.write(result.errors.find(issue => issue.code === 'graph.start.unknown').message);`
     ].join('\n');
     const run = locale => spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', env: { ...process.env, FLOW_LOCALE: locale } });

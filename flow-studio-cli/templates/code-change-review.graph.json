@@ -1,5 +1,5 @@
 {
-  "version": "flow-studio/v2",
+  "format": "flow",
   "id": "code-change-review",
   "start": "start",
   "name": "$t{codeChangeReview.name}",

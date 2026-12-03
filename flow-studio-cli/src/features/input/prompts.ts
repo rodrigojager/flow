@@ -1,4 +1,4 @@
-import { t, type FlowStudioInputField } from '@cybervinci/flow-shared';
+import { t, type FlowStudioInputField } from 'flow-studio-shared';
 
 /** The subset of `@clack/prompts` the questions use (the package is ESM-only, loaded on first use). */
 interface ClackPrompts {

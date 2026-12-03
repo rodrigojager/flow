@@ -1,10 +1,11 @@
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { parseArgs } from 'node:util';
 import {
     initialDialogData, t, toQuestions, writePointer,
     type FlowStudioDialogAnswer, type FlowStudioDialogRequest, type FlowStudioDialogService
-} from '@cybervinci/flow-shared';
+} from 'flow-studio-shared';
 import type { FlowStudioRunRecord } from '../../run-store';
 import { readChannelSettings } from '../notify/settings';
 import { createTelegramGateway } from '../notify/telegram';
@@ -282,7 +283,27 @@ function parseSetValue(raw: string): unknown {
 
 const asList = (value: string | string[] | undefined): string[] => Array.isArray(value) ? value : value ? [value] : [];
 
-/** `flow answer <runId> --action <id> [--set path=value ...] [--json @answer.json]` answers a waiting dialog without prompts. */
+/** The command's own `--data <json|@file>`, read from the command line after the command word (the shared option list does not carry it). */
+function parseAnswerData(argv: string[]): string | undefined {
+    const commandIndex = argv.findIndex((arg, index) => index >= 2 && arg.toLowerCase() === 'answer');
+    const parsed = parseArgs({ args: argv.slice(commandIndex + 1), options: { data: { type: 'string' } }, strict: false, allowPositionals: true });
+    return typeof parsed.values.data === 'string' ? parsed.values.data : undefined;
+}
+
+/** `--data` as an object: inline JSON, or `@file` holding JSON. */
+async function readAnswerData(raw: string): Promise<Record<string, unknown>> {
+    const text = raw.startsWith('@') ? await fs.readFile(path.resolve(raw.slice(1)), 'utf8') : raw;
+    let parsed: unknown;
+    try { parsed = JSON.parse(text) as unknown; } catch (error) { throw new Error(t('dialog.command.dataInvalid', { detail: errorText(error) })); }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(t('dialog.check.answerObject'));
+    return parsed as Record<string, unknown>;
+}
+
+/**
+ * `flow answer <runId> --action <id> [--data <json|@file>] [--set path=value ...] [--json @answer.json | --json]`
+ * answers a waiting dialog without prompts. `--json` with a file reads the answer from it; `--json` alone prints only
+ * `{ runId, status, answer }` (or `{ runId, status: 'invalid', errors }` with a non-zero exit).
+ */
 const answerCommand = async (remaining: string[], ctx: FlowFeatureContext): Promise<void> => {
     const runId = remaining[0];
     if (!runId) throw new Error(t('dialog.command.usage'));
@@ -307,19 +328,32 @@ const answerCommand = async (remaining: string[], ctx: FlowFeatureContext): Prom
     const action = ctx.options.action || (typeof file.action === 'string' ? file.action : undefined);
     if (!action) throw new Error(t('dialog.command.usage'));
     const fileData = file.data && typeof file.data === 'object' && !Array.isArray(file.data) ? file.data as Record<string, unknown> : typeof file.action === 'string' ? {} : file;
-    let data: Record<string, unknown> = { ...(open ? initialDialogData(open.config) : {}), ...fileData };
+    const dataOption = parseAnswerData(process.argv);
+    const optionData = dataOption !== undefined ? await readAnswerData(dataOption) : {};
+    let data: Record<string, unknown> = { ...(open ? initialDialogData(open.config) : {}), ...fileData, ...optionData };
     for (const assignment of asList(ctx.options.set)) {
         const separator = assignment.indexOf('=');
         if (separator <= 0) throw new Error(t('dialog.command.setInvalid', { value: assignment }));
         const key = assignment.slice(0, separator).trim();
         data = writePointer(data, key.startsWith('/') ? key : `/${key.split('.').join('/')}`, parseSetValue(assignment.slice(separator + 1)));
     }
+    const jsonOutput = ctx.options.json === true;
     const result = await submitDialogAnswer(ctx, { manager, launch }, runId, { action, data, channel: 'cli', by: LOCAL_USER });
-    if (result.status === 'invalid') throw new Error([t('dialog.invalid'), ...result.errors.map(error => `- ${error.field ? `${error.field}: ` : ''}${error.message}`)].join('\n'));
+    if (result.status === 'invalid') {
+        const lines = [t('dialog.invalid'), ...result.errors.map(error => `- ${error.field ? `${error.field}: ` : ''}${error.message}`)].join('\n');
+        if (!jsonOutput) throw new Error(lines);
+        process.stdout.write(`${JSON.stringify({ runId, status: 'invalid', error: t('dialog.invalid'), errors: result.errors }, null, 2)}\n`);
+        process.stderr.write(`${lines}\n`);
+        process.exitCode = 1;
+        return;
+    }
     if (result.status === 'conflict') throw new Error(result.message);
-    process.stdout.write(`${t('dialog.command.answered', { runId, action })}\n`);
+    if (!jsonOutput) process.stdout.write(`${t('dialog.command.answered', { runId, action })}\n`);
     const finished = await manager.wait(runId);
-    process.stdout.write(`${JSON.stringify({ runId, status: finished.status, answer: result.answer, ...(finished.error ? { error: finished.error } : {}) }, null, 2)}\n`);
+    const payload = jsonOutput
+        ? { runId, status: finished.status, answer: result.answer }
+        : { runId, status: finished.status, answer: result.answer, ...(finished.error ? { error: finished.error } : {}) };
+    process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
     if (finished.status === 'failed') process.exitCode = 1;
 };
 
@@ -339,6 +373,7 @@ export const dialogFeature: FlowFeature = {
     id: 'dialog',
     messages: {
         en: {
+            usage: '  flow answer <runId> --action <id> [--data <json|@file>] [--set path=value ...] [--json @answer.json | --json] [--workspace <folder>]',
             title: 'Dialogs',
             invalid: 'The answer is not valid.',
             actionRequired: 'The body must contain "action", the id of one of the dialog actions.',
@@ -347,10 +382,13 @@ export const dialogFeature: FlowFeature = {
             noServer: 'Dialog answers need a running Flow server or daemon.',
             fileNotFound: 'The dialog file was not found in the workspace.',
             runNotFound: 'Run {id} was not found.',
-            'command.usage': 'Usage: flow answer <runId> --action <id> [--set path=value ...] [--json @answer.json] [--workspace <folder>]',
+            'command.usage': 'Usage: flow answer <runId> --action <id> [--data <json|@file>] [--set path=value ...] [--json @answer.json | --json] [--workspace <folder>]',
+            'command.dataInvalid': 'Invalid --data: {detail}',
             'command.setInvalid': 'Invalid --set "{value}": use path=value.',
             'command.answered': 'Answered the dialog of run {runId} with "{action}".',
             'terminal.action': 'Action',
+            'terminal.other': 'Other…',
+            'terminal.otherText': '{label}: type the value',
             'terminal.invalid': 'The answer is not valid:',
             'terminal.tooManyAttempts': 'The dialog was not answered after several attempts.',
             'telegram.notConfigured': 'Telegram is not configured for this workspace: save the bot secret name and chat id in the channel settings.',
@@ -361,6 +399,8 @@ export const dialogFeature: FlowFeature = {
             'telegram.yes': 'Yes',
             'telegram.no': 'No',
             'telegram.done': 'Done',
+            'telegram.other': 'Other…',
+            'telegram.otherReply': '{label}: reply to this message with your own value.',
             'telegram.saved': 'Saved: {label}.',
             'telegram.recorded': 'Answer recorded: {action}.',
             'telegram.invalid': 'The answer is not valid yet:',
@@ -368,6 +408,7 @@ export const dialogFeature: FlowFeature = {
             'telegram.closed': '"{title}" was answered by {by} through {channel} ({action}).'
         },
         'pt-BR': {
+            usage: '  flow answer <runId> --action <id> [--data <json|@arquivo>] [--set caminho=valor ...] [--json @resposta.json | --json] [--workspace <pasta>]',
             title: 'Diálogos',
             invalid: 'A resposta não é válida.',
             actionRequired: 'O body deve conter "action", o id de uma das ações do diálogo.',
@@ -376,10 +417,13 @@ export const dialogFeature: FlowFeature = {
             noServer: 'As respostas de diálogo precisam de um servidor ou daemon do Flow em execução.',
             fileNotFound: 'O arquivo do diálogo não foi encontrado no workspace.',
             runNotFound: 'A execução {id} não foi encontrada.',
-            'command.usage': 'Uso: flow answer <runId> --action <id> [--set caminho=valor ...] [--json @resposta.json] [--workspace <pasta>]',
+            'command.usage': 'Uso: flow answer <runId> --action <id> [--data <json|@arquivo>] [--set caminho=valor ...] [--json @resposta.json | --json] [--workspace <pasta>]',
+            'command.dataInvalid': '--data inválido: {detail}',
             'command.setInvalid': '--set inválido "{value}": use caminho=valor.',
             'command.answered': 'Diálogo da execução {runId} respondido com "{action}".',
             'terminal.action': 'Ação',
+            'terminal.other': 'Outro…',
+            'terminal.otherText': '{label}: digite o valor',
             'terminal.invalid': 'A resposta não é válida:',
             'terminal.tooManyAttempts': 'O diálogo não foi respondido após várias tentativas.',
             'telegram.notConfigured': 'O Telegram não está configurado neste workspace: salve o nome do segredo do bot e o id do chat nas configurações de canais.',
@@ -390,6 +434,8 @@ export const dialogFeature: FlowFeature = {
             'telegram.yes': 'Sim',
             'telegram.no': 'Não',
             'telegram.done': 'Pronto',
+            'telegram.other': 'Outro…',
+            'telegram.otherReply': '{label}: responda a esta mensagem com o seu próprio valor.',
             'telegram.saved': 'Salvo: {label}.',
             'telegram.recorded': 'Resposta registrada: {action}.',
             'telegram.invalid': 'A resposta ainda não é válida:',

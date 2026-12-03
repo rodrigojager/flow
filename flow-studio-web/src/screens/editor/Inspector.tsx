@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { Tabs } from 'radix-ui';
-import type { FlowStudioEdge, FlowStudioGraph, FlowStudioNode, FlowStudioTrigger, FlowStudioValidationIssue } from '@cybervinci/flow-shared';
+import type { FlowStudioEdge, FlowStudioGraph, FlowStudioNode, FlowStudioTrigger, FlowStudioValidationIssue } from 'flow-studio-shared';
 import { Button, Field, Icon, Segmented, Toggle } from '../../design';
 import { t } from '../../i18n';
 import { edgeKeys, nodeTypeMeta, type NodeFamily } from '../../graph';

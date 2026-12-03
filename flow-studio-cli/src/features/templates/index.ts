@@ -1,40 +1,78 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
-import path from 'node:path';
 import {
     applyGraphRules,
     compileRuleSet,
     explainFlow,
-    flowStudioInputKind,
     registerMessages,
     t,
     type FlowStudioAuthorAdapter,
     type FlowStudioGraph,
-    type FlowStudioInputKind,
     type FlowStudioRuleSet
-} from '@cybervinci/flow-shared';
+} from 'flow-studio-shared';
 import type { FlowFeature, FlowFeatureContext, FlowRouteHandler } from '../types';
+import { listCommand, templateCommand } from './commands';
+import { templateLibraryRoutes } from './routes';
 
-/** The shipped templates, in the order the Flows home lists them; each is `templates/<id>.graph.json` of the CLI package. */
-export const FLOW_TEMPLATE_IDS = ['news-monitor', 'pdf-study-notes', 'code-change-review'] as const;
-export type FlowTemplateId = typeof FLOW_TEMPLATE_IDS[number];
-
-/** `src/features/templates` and `lib/features/templates` both sit three levels below the package root. */
-export const FLOW_TEMPLATES_DIR = path.resolve(__dirname, '..', '..', '..', 'templates');
-
-export interface FlowTemplateSummary {
-    id: FlowTemplateId;
-    name: string;
-    description: string;
-    inputKind: FlowStudioInputKind;
-    scheduled: boolean;
-    tags: string[];
-    graph: FlowStudioGraph;
-}
+export { FLOW_TEMPLATE_IDS, FLOW_TEMPLATES_DIR, isFlowTemplateId, listFlowTemplates, loadFlowTemplate, type FlowTemplateId, type FlowTemplateSummary } from './shipped';
 
 const messages = {
     en: {
+        usage: [
+            '  flow templates [--json]',
+            '  flow template <template-id> [file] [--inspected] [--json] | [name] [file]   (a shipped or personal template; any other name builds the sample flow, printed as JSON without a file)',
+            '  flow template save <graph> --name <name> [--description <text>] [--icon <name>] [--tags <a,b>] [--files <a,b>] [--presets <a,b>] [--connectors <a,b>] [--json]',
+            '  flow template export <template-id> [file] [--json]',
+            '  flow template import <file|https link> [--json]',
+            '  flow template inspect <template-id|file> [--json]',
+            '  flow template delete <template-id> [--json]'
+        ].join('\n'),
         title: 'Flow templates',
+        saved: 'Saved the template "{name}" as {id} in {folder}.',
+        exported: 'Exported the template {id} to {file}.',
+        imported: 'Imported the template "{name}" as {id}. Nothing ran, no connector was registered and nothing was written into a workspace. What it contains:',
+        deleted: 'Deleted the template {id}.',
+        filesWritten: 'Wrote the template files: {files}.',
+        fileKept: 'Kept the existing file {file}; the template copy was not written.',
+        notInspected: '(imported, inspection not confirmed)',
+        'origin.shipped': 'shipped with Flow',
+        'origin.saved': 'mine',
+        'origin.imported': 'imported',
+        'inspection.commands': 'Commands it runs',
+        'inspection.hosts': 'Hosts it calls',
+        'inspection.connectors': 'Connectors and the command that starts each',
+        'inspection.secrets': 'Secrets it asks for (by name)',
+        'inspection.files': 'Files it brings',
+        'inspection.schedule': 'Schedule',
+        'inspection.none': '(none)',
+        'error.notFound': 'There is no template "{id}" in the library.',
+        'error.readOnly': 'The template "{id}" ships with Flow; it cannot be renamed or deleted.',
+        'error.nameRequired': 'Give the template a name of 1 to {max} characters.',
+        'error.graphRequired': 'Send a "graph", or a "graphPath" inside the workspace.',
+        'error.graphInvalid': 'The template graph is not valid: {detail}',
+        'error.iconInvalid': 'Unknown icon "{icon}": use a name of the icon set of the Pack wizard.',
+        'error.fileInvalid': '{file} is not a file inside the workspace.',
+        'error.fileMissing': 'The file {file} does not exist.',
+        'error.presetUnknown': 'The graph has no input preset named "{name}".',
+        'error.connectorUnknown': 'The workspace has no connector named "{name}".',
+        'error.connectorPlainEnv': 'The connector "{name}" sets {variable} as plain text; store it in the vault and reference the secret by name before saving the template.',
+        'error.fileProtected': '{file} cannot go along with a template: .env files, .git and .flow-studio hold secrets, hooks and connectors.',
+        'error.importRequired': 'Send a template package (application/zip) or { "url": "<https link>" }.',
+        'error.archiveInvalid': 'The file is not a template package (a zip file): {detail}',
+        'error.entryOutside': 'The package entry "{entry}" points outside the template folder; nothing was imported.',
+        'error.tooManyEntries': 'The package has more than {max} entries; nothing was imported.',
+        'error.tooLarge': 'The package holds more than {max} MB; nothing was imported.',
+        'error.manifestMissing': 'The package has no template.json manifest; nothing was imported.',
+        'error.formatInvalid': 'template.json is not a Flow template manifest ("format": "flow-template" with a name and a file list); nothing was imported.',
+        'error.hashMismatch': 'The entry "{entry}" does not match the size and hash listed in template.json; nothing was imported.',
+        'error.linkInvalid': '"{link}" is not a link.',
+        'error.linkScheme': 'Only https links can be imported: {link}',
+        'error.linkFailed': 'The link {link} could not be downloaded: {detail}',
+        'error.linkTooLarge': 'The link {link} answers more than {max} MB.',
+        'error.linkTimeout': 'The link {link} did not answer within {seconds} seconds.',
+        'error.inspectionRequired': 'The template "{id}" was imported and its inspection was never confirmed: read what it contains, then confirm to use it (in the terminal: flow template inspect {id}, then --inspected).',
+        'error.commandUsage': 'A required argument is missing. Usage:\n{usage}',
+        sampleSaved: 'Sample flow "{name}" saved to {file}.',
         unknown: 'Unknown template "{id}". Templates: {ids}.',
         exists: 'The file {file} already exists; choose another file.',
         created: 'Created "{name}" from the template {id} in {file}.',
@@ -102,7 +140,61 @@ const messages = {
         'codeChangeReview.reportPrompt': 'Write a code review report in Markdown from these per-file findings: a short verdict, then the findings grouped by file and ordered by severity.'
     },
     'pt-BR': {
+        usage: [
+            '  flow templates [--json]',
+            '  flow template <id-do-template> [arquivo] [--inspected] [--json] | [nome] [arquivo]   (um template incluído ou pessoal; outro nome cria o fluxo de exemplo, impresso como JSON sem arquivo)',
+            '  flow template save <grafo> --name <nome> [--description <texto>] [--icon <nome>] [--tags <a,b>] [--files <a,b>] [--presets <a,b>] [--connectors <a,b>] [--json]',
+            '  flow template export <id-do-template> [arquivo] [--json]',
+            '  flow template import <arquivo|link https> [--json]',
+            '  flow template inspect <id-do-template|arquivo> [--json]',
+            '  flow template delete <id-do-template> [--json]'
+        ].join('\n'),
         title: 'Modelos de fluxo',
+        saved: 'Template "{name}" salvo como {id} em {folder}.',
+        exported: 'Template {id} exportado para {file}.',
+        imported: 'Template "{name}" importado como {id}. Nada foi executado, nenhum conector foi registrado e nada foi escrito em um workspace. O que ele contém:',
+        deleted: 'Template {id} excluído.',
+        filesWritten: 'Arquivos do template escritos: {files}.',
+        fileKept: 'O arquivo existente {file} foi mantido; a cópia do template não foi escrita.',
+        notInspected: '(importado, inspeção não confirmada)',
+        'origin.shipped': 'incluído no Flow',
+        'origin.saved': 'meu',
+        'origin.imported': 'importado',
+        'inspection.commands': 'Comandos que executa',
+        'inspection.hosts': 'Hosts que chama',
+        'inspection.connectors': 'Conectores e o comando que inicia cada um',
+        'inspection.secrets': 'Segredos que pede (por nome)',
+        'inspection.files': 'Arquivos que traz',
+        'inspection.schedule': 'Agendamento',
+        'inspection.none': '(nenhum)',
+        'error.notFound': 'Não há template "{id}" na biblioteca.',
+        'error.readOnly': 'O template "{id}" vem com o Flow; ele não pode ser renomeado nem excluído.',
+        'error.nameRequired': 'Dê ao template um nome de 1 a {max} caracteres.',
+        'error.graphRequired': 'Envie um "graph" ou um "graphPath" dentro do workspace.',
+        'error.graphInvalid': 'O grafo do template não é válido: {detail}',
+        'error.iconInvalid': 'Ícone "{icon}" desconhecido: use um nome do conjunto de ícones do assistente de empacotamento.',
+        'error.fileInvalid': '{file} não é um arquivo dentro do workspace.',
+        'error.fileMissing': 'O arquivo {file} não existe.',
+        'error.presetUnknown': 'O grafo não tem um preset de entrada chamado "{name}".',
+        'error.connectorUnknown': 'O workspace não tem um conector chamado "{name}".',
+        'error.connectorPlainEnv': 'O conector "{name}" define {variable} como texto simples; guarde o valor no cofre e referencie o segredo pelo nome antes de salvar o template.',
+        'error.fileProtected': '{file} não pode ir junto com um template: arquivos .env, .git e .flow-studio guardam segredos, hooks e conectores.',
+        'error.importRequired': 'Envie um pacote de template (application/zip) ou { "url": "<link https>" }.',
+        'error.archiveInvalid': 'O arquivo não é um pacote de template (um arquivo zip): {detail}',
+        'error.entryOutside': 'A entrada "{entry}" do pacote aponta para fora da pasta do template; nada foi importado.',
+        'error.tooManyEntries': 'O pacote tem mais de {max} entradas; nada foi importado.',
+        'error.tooLarge': 'O pacote contém mais de {max} MB; nada foi importado.',
+        'error.manifestMissing': 'O pacote não tem o manifesto template.json; nada foi importado.',
+        'error.formatInvalid': 'template.json não é um manifesto de template do Flow ("format": "flow-template" com um nome e uma lista de arquivos); nada foi importado.',
+        'error.hashMismatch': 'A entrada "{entry}" não confere com o tamanho e o hash listados em template.json; nada foi importado.',
+        'error.linkInvalid': '"{link}" não é um link.',
+        'error.linkScheme': 'Só links https podem ser importados: {link}',
+        'error.linkFailed': 'Não foi possível baixar o link {link}: {detail}',
+        'error.linkTooLarge': 'O link {link} responde mais de {max} MB.',
+        'error.linkTimeout': 'O link {link} não respondeu em {seconds} segundos.',
+        'error.inspectionRequired': 'O template "{id}" foi importado e a sua inspeção nunca foi confirmada: leia o que ele contém e confirme para usá-lo (no terminal: flow template inspect {id}, depois --inspected).',
+        'error.commandUsage': 'Falta um argumento obrigatório. Uso:\n{usage}',
+        sampleSaved: 'Fluxo de exemplo "{name}" salvo em {file}.',
         unknown: 'Modelo "{id}" desconhecido. Modelos: {ids}.',
         exists: 'O arquivo {file} já existe; escolha outro arquivo.',
         created: '"{name}" criado a partir do modelo {id} em {file}.',
@@ -174,71 +266,6 @@ const messages = {
 // Registered here as well as through FEATURES, so the template helpers work when imported on their own.
 registerMessages('templates', messages);
 
-export function isFlowTemplateId(id: string | undefined): id is FlowTemplateId {
-    return FLOW_TEMPLATE_IDS.includes(id as FlowTemplateId);
-}
-
-/** Replaces each `$t{key}` token of the template's strings with the message `templates.<key>` in the current locale. */
-function localize(value: unknown): unknown {
-    if (typeof value === 'string') return value.replace(/\$t\{([\w.-]+)\}/g, (_token, key: string) => t(`templates.${key}`));
-    if (Array.isArray(value)) return value.map(localize);
-    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, localize(item)]));
-    return value;
-}
-
-/** The local IANA time zone, which a schedule created from a template uses. */
-function systemTimeZone(): string {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-}
-
-/**
- * A template as a ready graph: strings in the current locale, routers with their generated conditions and every
- * schedule in `timeZone` (default: the system time zone).
- */
-export function loadFlowTemplate(id: string, timeZone = systemTimeZone()): FlowStudioGraph {
-    if (!isFlowTemplateId(id)) throw new Error(t('templates.unknown', { id, ids: FLOW_TEMPLATE_IDS.join(', ') }));
-    const raw = JSON.parse(readFileSync(path.join(FLOW_TEMPLATES_DIR, `${id}.graph.json`), 'utf-8')) as FlowStudioGraph;
-    const graph = applyGraphRules(localize(raw) as FlowStudioGraph);
-    return graph.triggers ? { ...graph, triggers: graph.triggers.map(trigger => ({ ...trigger, schedule: { ...trigger.schedule, tz: timeZone } })) } : graph;
-}
-
-export function listFlowTemplates(): FlowTemplateSummary[] {
-    return FLOW_TEMPLATE_IDS.filter(id => existsSync(path.join(FLOW_TEMPLATES_DIR, `${id}.graph.json`))).map(id => {
-        const graph = loadFlowTemplate(id);
-        return {
-            id,
-            name: graph.name,
-            description: graph.description || '',
-            inputKind: flowStudioInputKind(graph),
-            scheduled: Boolean(graph.triggers?.some(trigger => trigger.enabled)),
-            tags: graph.tags || [],
-            graph
-        };
-    });
-}
-
-/** `flow template <id> [file]`: writes a new graph from a template; never overwrites an existing file. */
-async function createFromTemplate(remaining: string[], ctx: FlowFeatureContext): Promise<void> {
-    const id = remaining[0];
-    const graph = loadFlowTemplate(id);
-    const target = path.resolve(ctx.workspaceRoot, remaining[1] || ctx.options.out || `${id}.graph.json`);
-    if (existsSync(target)) throw new Error(t('templates.exists', { file: target }));
-    await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.writeFile(target, `${JSON.stringify(graph, null, 2)}\n`, 'utf-8');
-    process.stdout.write(`${t('templates.created', { name: graph.name, id, file: target })}\n`);
-}
-
-/** `flow templates`: lists the shipped templates (`--json` for the full summaries). */
-async function listCommand(_remaining: string[], ctx: FlowFeatureContext): Promise<void> {
-    const templates = listFlowTemplates();
-    if (ctx.options.json) {
-        process.stdout.write(`${JSON.stringify(templates.map(({ graph: _graph, ...summary }) => summary), null, 2)}\n`);
-        return;
-    }
-    if (!templates.length) process.stdout.write(`${t('templates.listEmpty')}\n`);
-    for (const template of templates) process.stdout.write(`${template.id}  ${template.name}\n    ${template.description}\n`);
-}
-
 function isRuleSet(value: unknown): value is FlowStudioRuleSet {
     return Boolean(value) && typeof value === 'object' && Array.isArray((value as FlowStudioRuleSet).items);
 }
@@ -252,12 +279,6 @@ function explainAdapter(ctx: FlowFeatureContext): FlowStudioAuthorAdapter | unde
     const cli = require('../../cli') as typeof import('../../cli');
     return cli.resolveAuthorAdapter(ctx.workspaceRoot, undefined, ctx.options['author-exec']);
 }
-
-const templatesRoute: FlowRouteHandler = async ({ method, pathname, sendJson }) => {
-    if (method !== 'GET' || pathname !== '/api/templates') return false;
-    sendJson(200, { templates: listFlowTemplates() });
-    return true;
-};
 
 const explainRoute: FlowRouteHandler = async ({ method, pathname, sendJson, body, graphPath, feature }) => {
     if (method !== 'POST' || pathname !== '/api/explain') return false;
@@ -291,10 +312,10 @@ const compileRulesRoute: FlowRouteHandler = async ({ method, pathname, sendJson,
     return true;
 };
 
-/** Templates, "Explain this flow" and rule compilation (E10). */
+/** Templates (shipped and the personal library, packages and inspection), "Explain this flow" and rule compilation (E10). */
 export const templatesFeature: FlowFeature = {
     id: 'templates',
     messages,
-    commands: { template: createFromTemplate, templates: listCommand },
-    routes: [templatesRoute, explainRoute, compileRulesRoute]
+    commands: { template: templateCommand, templates: listCommand },
+    routes: [...templateLibraryRoutes, explainRoute, compileRulesRoute]
 };

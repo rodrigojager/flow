@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { FlowStudioGraph, FlowStudioRunEvent } from '@cybervinci/flow-shared';
+import type { FlowStudioGraph, FlowStudioRunEvent } from 'flow-studio-shared';
 import type { RunRecord } from '../../src/api/client';
 import { chartSeries } from '../../src/dialog/chart-data';
 import { collectMemoryCandidates, focusNode, nodeStatuses, openInteraction, runGraphState, runMetrics } from '../../src/screens/run/runState';
 
 const graph: FlowStudioGraph = {
-    version: 'flow-studio/v2',
+    format: 'flow',
     id: 'g',
     name: 'G',
     start: 'a',
@@ -24,7 +24,7 @@ const event = (kind: FlowStudioRunEvent['kind'], nodeId?: string, detail?: Recor
     ({ kind, nodeId, runId: 'r', message: kind, step: step++, at: new Date(1_000 * step).toISOString(), ...(detail ? { detail } : {}) });
 
 function record(status: RunRecord['status'], events: FlowStudioRunEvent[], extra: Partial<RunRecord> = {}): RunRecord {
-    return { version: '1', id: 'r', graph, input: {}, status, createdAt: new Date(0).toISOString(), updatedAt: new Date(5_000).toISOString(), events, checkpoints: [], effects: [], ...extra };
+    return { format: 'flow-run', id: 'r', graph, input: {}, status, createdAt: new Date(0).toISOString(), updatedAt: new Date(5_000).toISOString(), events, checkpoints: [], effects: [], ...extra };
 }
 
 describe('run state', () => {

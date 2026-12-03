@@ -2,7 +2,7 @@
  * Auto layout with elkjs (layered, left to right). elkjs is loaded on first use so it stays out of the first paint.
  * Back edges (`outcome: "back"`) are left out of the layering so loops do not stretch the layout.
  */
-import type { FlowStudioGraph } from '@cybervinci/flow-shared';
+import type { FlowStudioGraph } from 'flow-studio-shared';
 import { GRID, NODE_HEIGHT, NODE_WIDTH, type XY } from './model';
 
 export async function autoLayout(graph: FlowStudioGraph, sizes: Record<string, { width: number; height: number }> = {}): Promise<Record<string, XY>> {

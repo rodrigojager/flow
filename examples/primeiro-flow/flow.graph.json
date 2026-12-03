@@ -1,5 +1,5 @@
 {
-  "version": "flow-studio/v2",
+  "format": "flow",
   "id": "flow-1786346514842",
   "name": "Meu primeiro Flow",
   "description": "Fluxo multiagente com roteamento, paralelo, gate, loop seguro e revisão reutilizável.",
@@ -45,30 +45,6 @@
     }
   },
   "modelProfiles": [
-    {
-      "id": "cybervinci/default",
-      "name": "CyberVinci · configuração atual",
-      "providerId": "cybervinci",
-      "runnerId": "cybervinci",
-      "modelId": "default",
-      "description": "Reutiliza o login, o modelo padrão e as sessões do CyberVinci CLI.",
-      "tags": [
-        "local",
-        "coding",
-        "reasoning",
-        "tools"
-      ],
-      "capabilities": [
-        "text",
-        "reasoning",
-        "tools",
-        "files",
-        "structured-output",
-        "sessions",
-        "subagents"
-      ],
-      "reasonDefault": "high"
-    },
     {
       "id": "opencode/gpt-5.5",
       "name": "OpenCode GPT-5.5",
@@ -158,7 +134,7 @@
   ],
   "subgraphs": {
     "review": {
-      "version": "flow-studio/v2",
+      "format": "flow",
       "id": "subgraph-revisao",
       "name": "Revisão independente",
       "start": "revisor",
@@ -172,10 +148,6 @@
             "providerId": "codex",
             "reasoningEffort": "high",
             "fallbacks": [
-              {
-                "providerId": "cybervinci",
-                "reasoningEffort": "high"
-              },
               {
                 "providerId": "opencode",
                 "reasoningEffort": "high"
@@ -205,21 +177,6 @@
     }
   },
   "runners": [
-    {
-      "id": "cybervinci",
-      "name": "CyberVinci",
-      "kind": "cybervinci",
-      "providerId": "cybervinci",
-      "capabilities": [
-        "text",
-        "reasoning",
-        "tools",
-        "files",
-        "structured-output",
-        "sessions",
-        "subagents"
-      ]
-    },
     {
       "id": "opencode",
       "name": "OpenCode",
@@ -276,11 +233,6 @@
         "providerId": "codex",
         "reasoningEffort": "high",
         "fallbacks": [
-          {
-            "runnerId": "cybervinci",
-            "providerId": "cybervinci",
-            "reasoningEffort": "high"
-          },
           {
             "runnerId": "opencode",
             "providerId": "opencode",
@@ -368,11 +320,6 @@
         "reasoningEffort": "high",
         "fallbacks": [
           {
-            "runnerId": "cybervinci",
-            "providerId": "cybervinci",
-            "reasoningEffort": "high"
-          },
-          {
             "runnerId": "opencode",
             "providerId": "opencode",
             "reasoningEffort": "high"
@@ -399,11 +346,6 @@
         "providerId": "codex",
         "reasoningEffort": "low",
         "fallbacks": [
-          {
-            "runnerId": "cybervinci",
-            "providerId": "cybervinci",
-            "reasoningEffort": "low"
-          },
           {
             "runnerId": "opencode",
             "providerId": "opencode",
@@ -481,11 +423,6 @@
         "reasoningEffort": "high",
         "fallbacks": [
           {
-            "runnerId": "cybervinci",
-            "providerId": "cybervinci",
-            "reasoningEffort": "high"
-          },
-          {
             "runnerId": "opencode",
             "providerId": "opencode",
             "reasoningEffort": "high"
@@ -512,11 +449,6 @@
         "providerId": "codex",
         "reasoningEffort": "medium",
         "fallbacks": [
-          {
-            "runnerId": "cybervinci",
-            "providerId": "cybervinci",
-            "reasoningEffort": "medium"
-          },
           {
             "runnerId": "opencode",
             "providerId": "opencode",

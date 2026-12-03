@@ -1,4 +1,83 @@
 {
     "title": "Execuções",
-    "summary": "Todas as execuções deste workspace com status, custo e duração."
+    "summary": "Todas as execuções deste workspace, das mais recentes para as mais antigas.",
+    "summaryCounts": "Todas as execuções deste workspace, das mais recentes para as mais antigas: {running} em execução, {waiting} esperando por você, {today} hoje.",
+    "loading": "Carregando execuções…",
+    "loadFailed": "Não foi possível carregar as execuções: {error}",
+    "filters": {
+        "search": "Buscar execuções",
+        "searchPlaceholder": "Buscar por flow ou id da execução",
+        "flow": "Flow",
+        "allFlows": "Todos os flows",
+        "origin": "Origem",
+        "anyOrigin": "Qualquer",
+        "period": "Período",
+        "statusGroup": "Status",
+        "all": "Todas"
+    },
+    "period": {
+        "today": "Hoje",
+        "7d": "7 dias",
+        "30d": "30 dias",
+        "all": "Todo o período"
+    },
+    "status": {
+        "running": "Em execução",
+        "waiting": "Esperando",
+        "completed": "Concluída",
+        "failed": "Falhou",
+        "cancelled": "Cancelada"
+    },
+    "origin": {
+        "manual": "Manual",
+        "schedule": "Agendamento",
+        "api": "Chamada de API"
+    },
+    "column": {
+        "status": "Status",
+        "flow": "Flow",
+        "started": "Início",
+        "duration": "Duração",
+        "steps": "Etapas",
+        "cost": "Custo",
+        "origin": "Origem",
+        "actions": "Ações"
+    },
+    "cell": {
+        "cost": "US$ {cost}",
+        "steps": "{done}/{total}",
+        "stepsLabel": "{done} de {total} etapas",
+        "seconds": "{seconds}s",
+        "minutes": "{minutes}min {seconds}s",
+        "hours": "{hours}h {minutes}min"
+    },
+    "action": {
+        "open": "Abrir",
+        "openNamed": "Abrir a execução {runId}",
+        "replay": "Repetir",
+        "replayNamed": "Repetir a execução {runId}",
+        "cancel": "Cancelar",
+        "cancelNamed": "Cancelar a execução {runId}",
+        "needsYou": "Precisa de você",
+        "needsYouNamed": "Responder o que a execução {runId} espera",
+        "confirmCancel": "Cancelar esta execução?",
+        "confirmYes": "Cancelar execução",
+        "confirmNo": "Continuar executando"
+    },
+    "notice": {
+        "cancelled": "Foi pedido que a execução {runId} pare.",
+        "notRunning": "A execução {runId} não está rodando neste servidor.",
+        "cancelFailed": "Não foi possível cancelar a execução {runId}: {error}",
+        "replayFailed": "Não foi possível repetir a execução {runId}: {error}"
+    },
+    "shown": "Mostrando {shown} de {total} execuções",
+    "loadMore": "Carregar mais",
+    "noResult": "Nenhuma execução corresponde a estes filtros.",
+    "clearFilters": "Limpar filtros",
+    "empty": {
+        "title": "Nenhuma execução ainda",
+        "text": "Uma execução aparece aqui quando você roda um flow, quando um agendamento dispara ou quando a API inicia uma. Comece por um flow ou por um template.",
+        "flows": "Ir para Flows",
+        "templates": "Ver templates"
+    }
 }

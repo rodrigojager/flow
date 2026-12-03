@@ -11,7 +11,7 @@ setLocale('en');
 function graph(nodes) {
     const ids = nodes.map(node => node.id);
     return {
-        version: 'flow-studio/v2',
+        format: 'flow',
         id: 'blocks-notify',
         name: 'Notify block',
         start: 'start',

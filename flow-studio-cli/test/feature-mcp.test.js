@@ -48,7 +48,7 @@ async function fixture(t) {
 function graph(nodes, permissions = { allow: ['tool:read'] }) {
     const ids = nodes.map(node => node.id);
     return {
-        version: 'flow-studio/v2',
+        format: 'flow',
         id: 'mcp-connectors',
         name: 'MCP connectors',
         start: 'start',

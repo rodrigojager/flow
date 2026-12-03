@@ -44,7 +44,7 @@ async function fixture(t) {
 
 function graph(notify) {
     return {
-        version: 'flow-studio/v2',
+        format: 'flow',
         id: 'notify-feature',
         name: 'Notify feature',
         start: 'start',

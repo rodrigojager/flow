@@ -1,4 +1,4 @@
-import { MCP_SERVER_ID, t } from '@cybervinci/flow-shared';
+import { MCP_SERVER_ID, t } from 'flow-studio-shared';
 import type { FlowFeature, FlowRouteContext, FlowRouteHandler } from '../types';
 import catalogEntries from './catalog.json';
 import {

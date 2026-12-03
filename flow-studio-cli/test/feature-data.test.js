@@ -31,7 +31,7 @@ function openService(root, options) {
 
 function newsGraph() {
     return {
-        version: 'flow-studio/v2',
+        format: 'flow',
         id: 'news-digest',
         name: 'News digest',
         start: 'start',

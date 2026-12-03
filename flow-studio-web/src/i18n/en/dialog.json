@@ -22,6 +22,13 @@
         "surfaceProblems": "Part of this dialog could not be shown:",
         "filePlaceholder": "Path of a file in the workspace"
     },
+    "input": {
+        "selectAll": "Select all",
+        "other": "Other",
+        "otherLabel": "{label}: your own value",
+        "otherPlaceholder": "Type a value",
+        "sliderNumber": "Exact value"
+    },
     "viewer": {
         "kinds": {
             "text": "Text",

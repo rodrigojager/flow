@@ -1,18 +1,27 @@
-import * as cheerio from 'cheerio';
-import { XMLParser } from 'fast-xml-parser';
-import { t, type FlowStudioRssItem, type FlowStudioRssService } from '@cybervinci/flow-shared';
+import type * as Cheerio from 'cheerio';
+import type * as FastXmlParser from 'fast-xml-parser';
+import { t, type FlowStudioRssItem, type FlowStudioRssService } from 'flow-studio-shared';
 import { fetchWithRetries, pageText } from './http-service';
 
 const FEED_TYPES = /application\/(rss|atom)\+xml|application\/rdf\+xml|application\/xml|text\/xml/i;
 
-const parser = new XMLParser({
-    ignoreAttributes: false,
-    attributeNamePrefix: '@_',
-    textNodeName: '#text',
-    processEntities: true,
-    htmlEntities: true,
-    isArray: name => name === 'item' || name === 'entry' || name === 'link'
-});
+let feedParser: FastXmlParser.XMLParser | undefined;
+
+/** The feed parser, created on the first feed read so that starting the CLI does not load fast-xml-parser. */
+function parser(): FastXmlParser.XMLParser {
+    if (!feedParser) {
+        const { XMLParser } = require('fast-xml-parser') as typeof FastXmlParser;
+        feedParser = new XMLParser({
+            ignoreAttributes: false,
+            attributeNamePrefix: '@_',
+            textNodeName: '#text',
+            processEntities: true,
+            htmlEntities: true,
+            isArray: name => name === 'item' || name === 'entry' || name === 'link'
+        });
+    }
+    return feedParser;
+}
 
 type XmlNode = Record<string, unknown>;
 
@@ -53,7 +62,7 @@ function compact(item: FlowStudioRssItem): FlowStudioRssItem {
 export function parseFeed(xml: string, source: string): FlowStudioRssItem[] | undefined {
     let document: XmlNode;
     try {
-        document = parser.parse(xml) as XmlNode;
+        document = parser().parse(xml) as XmlNode;
     } catch {
         return undefined;
     }
@@ -86,7 +95,7 @@ export function parseFeed(xml: string, source: string): FlowStudioRssItem[] | un
 
 /** Feed addresses an HTML page announces with `<link rel="alternate">`, made absolute. */
 export function discoverFeeds(html: string, pageUrl: string): string[] {
-    const $ = cheerio.load(html);
+    const $ = (require('cheerio') as typeof Cheerio).load(html);
     return $('link[rel~="alternate"]').toArray()
         .filter(element => FEED_TYPES.test($(element).attr('type') || ''))
         .map(element => $(element).attr('href'))

@@ -16,7 +16,7 @@ setLocale('en');
 
 function graphWith(schema, outputs) {
     return {
-        version: 'flow-studio/v2',
+        format: 'flow',
         id: 'entry-schema',
         name: 'Entry schema',
         start: 'start',

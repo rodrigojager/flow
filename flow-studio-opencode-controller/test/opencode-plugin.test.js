@@ -6,7 +6,7 @@ import test from 'node:test';
 import plugin from '../lib/opencode-plugin.js';
 import { FlowStudioController } from '../lib/controller.js';
 
-test('CyberVinci/OpenCode entrypoint exports exactly the seven short Flow tools', async () => {
+test('OpenCode entrypoint exports exactly the seven short Flow tools', async () => {
     const hooks = await plugin({
         client: { app: { log: async () => ({}) } },
         project: {},
@@ -27,7 +27,7 @@ test('controller starts the real authenticated CLI and preserves GraphSpec v2 ex
     const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'flow-studio-controller-'));
     const file = path.join(workspace, 'flow.json');
     const graph = {
-        version: 'flow-studio/v2', id: 'controller-smoke', name: 'Controller smoke', start: 'agent',
+        format: 'flow', id: 'controller-smoke', name: 'Controller smoke', start: 'agent',
         permissions: { allow: ['runner:invoke'] },
         nodes: [
             { id: 'agent', type: 'agent', label: 'Agent', prompt: 'hello', provider: { providerId: 'opencode' }, next: 'end' },
@@ -41,8 +41,10 @@ test('controller starts the real authenticated CLI and preserves GraphSpec v2 ex
     t.after(async () => { await controller.stop(); await fs.rm(workspace, { recursive: true, force: true }); });
     const session = await controller.start(file, { workspace, simulate: true });
     assert.ok(session.pid > 0);
-    assert.equal((await controller.health()).version, 'flow-studio/v2');
-    assert.equal((await controller.loadGraph()).graph.version, 'flow-studio/v2');
+    const health = await controller.health();
+    assert.equal(health.format, 'flow');
+    assert.match(String(health.version), /^\d+\.\d+\.\d+/);
+    assert.equal((await controller.loadGraph()).graph.format, 'flow');
     const executed = await controller.run(graph, { request: 'smoke' });
     assert.equal(executed.run.status, 'completed');
 });
@@ -54,7 +56,7 @@ test('controller forwards the independent host allowlist for graph-defined comma
     await fs.writeFile(adapter, `let input='';process.stdin.on('data',c=>input+=c);process.stdin.on('end',()=>process.stdout.write(JSON.stringify({output:{result:'host-runner'}})));`, 'utf8');
     const command = `${JSON.stringify(process.execPath)} ${JSON.stringify(adapter)}`;
     const graph = {
-        version: 'flow-studio/v2', id: 'controller-runner', name: 'Controller runner', start: 'agent',
+        format: 'flow', id: 'controller-runner', name: 'Controller runner', start: 'agent',
         permissions: { allow: ['runner:invoke'], commandPatterns: ['*'], fileRoots: ['.'] },
         runners: [{ id: 'host-runner', name: 'Host runner', kind: 'command', command, capabilities: ['chat'] }],
         modelProfiles: [{ id: 'host-profile', name: 'Host profile', providerId: 'host', modelId: 'host/model', runnerId: 'host-runner' }],
@@ -77,16 +79,16 @@ test('controller forwards the independent host allowlist for graph-defined comma
 
 test('author preview apply saves the exact reviewed proposal without regenerating it', async t => {
     const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'flow-studio-proposal-'));
-    const file = path.join(workspace, 'flow-studio.graph.json');
+    const file = path.join(workspace, 'flow.graph.json');
     const counter = path.join(workspace, 'author-count.txt');
     const capture = path.join(workspace, 'author-request.json');
     const adapter = path.join(workspace, 'author-adapter.cjs');
     const initial = {
-        version: 'flow-studio/v2', id: 'initial', name: 'Initial', start: 'end',
+        format: 'flow', id: 'initial', name: 'Initial', start: 'end',
         nodes: [{ id: 'end', type: 'end', label: 'End' }], edges: []
     };
     await fs.writeFile(file, JSON.stringify(initial), 'utf8');
-    await fs.writeFile(adapter, `const fs=require('node:fs');let input='';process.stdin.on('data',c=>input+=c);process.stdin.on('end',()=>{fs.writeFileSync(${JSON.stringify(capture)},input);let n=0;try{n=Number(fs.readFileSync(${JSON.stringify(counter)},'utf8'))||0}catch{};n++;fs.writeFileSync(${JSON.stringify(counter)},String(n));process.stdout.write(JSON.stringify({graph:{version:'flow-studio/v2',id:'proposal',name:'Proposal '+n,start:'end',nodes:[{id:'end',type:'end',label:'End'}],edges:[]},summary:'proposal '+n,assumptions:[]}));});`, 'utf8');
+    await fs.writeFile(adapter, `const fs=require('node:fs');let input='';process.stdin.on('data',c=>input+=c);process.stdin.on('end',()=>{fs.writeFileSync(${JSON.stringify(capture)},input);let n=0;try{n=Number(fs.readFileSync(${JSON.stringify(counter)},'utf8'))||0}catch{};n++;fs.writeFileSync(${JSON.stringify(counter)},String(n));process.stdout.write(JSON.stringify({graph:{format:'flow',id:'proposal',name:'Proposal '+n,start:'end',nodes:[{id:'end',type:'end',label:'End'}],edges:[]},summary:'proposal '+n,assumptions:[]}));});`, 'utf8');
     const pluginOptions = {
         authorExec: `"${process.execPath}" "${adapter}"`,
         toolExec: ['host-tool=unused-tool-command'],

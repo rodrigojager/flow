@@ -1,4 +1,4 @@
-import { registerMessages, type FlowMessageBundles } from '@cybervinci/flow-shared';
+import { registerMessages, type FlowMessageBundles } from 'flow-studio-shared';
 
 /** Run manager and run store errors and messages (namespace `runs`). */
 export const RUNS_MESSAGES: FlowMessageBundles = {

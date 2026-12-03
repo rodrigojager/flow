@@ -1,9 +1,8 @@
-# @cybervinci/flow
+# flow-studio-cli
 
-CLI, TUI, API local autenticada e o Studio web (`flow serve`) do CyberVinci Flow.
+CLI, TUI, API local autenticada e o Studio web (`flow serve`) do Flow.
 
-O executável público é apenas `flow`. Novos projetos usam `flow.graph.json`; um
-`flow-studio.graph.json` existente continua sendo reconhecido automaticamente.
+O executável público é apenas `flow`. O grafo padrão é `flow.graph.json`.
 
 ```powershell
 flow template "Meu fluxo" meu-flow.json
@@ -19,8 +18,8 @@ flow run meu-flow.json --input '{"pedido":"analise isto"}' --simulate
 ## Catálogo e autenticação standalone
 
 O Flow inclui um snapshot próprio do catálogo Models.dev e o atualiza diretamente
-pela API oficial. CyberVinci e OpenCode não são dependências: quando presentes,
-entram como fontes opcionais mescladas em paralelo para OAuth, sessões e adapters
+pela API oficial. O OpenCode não é dependência: quando presente, entra como
+fonte opcional mesclada em paralelo para OAuth, sessões e adapters
 especializados. O modo standalone oferece catálogo, cofre criptografado e execução
 HTTP nativa para OpenAI/compatíveis, Anthropic e Google. Use:
 
@@ -28,16 +27,16 @@ HTTP nativa para OpenAI/compatíveis, Anthropic e Google. Use:
 flow providers
 flow providers --source flow
 flow providers login openai
-flow providers login openai --source cybervinci --method "ChatGPT Pro/Plus (browser)"
+flow providers login openai --source opencode --method "ChatGPT Pro/Plus (browser)"
 flow providers logout openrouter
 flow models openrouter
 flow models --search claude
 flow models openrouter --json
 ```
 
-Sem `--source`, o Flow mescla seu catálogo com CyberVinci/OpenCode quando eles
-existem. `--source flow` garante operação autônoma; `--source cybervinci` ou
-`--source opencode` força um host externo. `flow run --model <provider/model>` usa
+Sem `--source`, o Flow mescla seu catálogo com o do OpenCode quando ele existe.
+`--source flow` garante operação autônoma; `--source opencode` força o host
+externo. `flow run --model <provider/model>` usa
 o runner standalone por padrão para providers de API.
 
 ### Receitas de conexão
@@ -46,8 +45,8 @@ o runner standalone por padrão para providers de API.
 # API key no cofre standalone (entrada mascarada)
 flow providers login openai
 
-# Login Codex/ChatGPT pelo navegador, quando CyberVinci estiver instalado
-flow providers login openai --source cybervinci --method "ChatGPT Pro/Plus (browser)"
+# Login Codex/ChatGPT pelo navegador, quando o OpenCode estiver instalado
+flow providers login openai --source opencode --method "ChatGPT Pro/Plus (browser)"
 
 # OpenCode Zen e OpenCode Go
 flow models opencode
@@ -76,21 +75,21 @@ quando o Studio é aberto pela ferramenta `flow_open` do plugin.
 
 ## Comandos, opções e parâmetros
 
-`flow template [nome] [arquivo]` cria um GraphSpec v2. `nome` é opcional e
+`flow template [nome] [arquivo]` cria um grafo de exemplo (`"format": "flow"`). `nome` é opcional e
 `arquivo` recebe o JSON; sem arquivo, o grafo é impresso no terminal.
 
 `flow validate <arquivo>` valida schema, rotas, permissões e semântica sem
 executar o grafo.
 
 `flow providers [list|login|logout] [provider]` lista ou autentica providers.
-As opções são `--source flow|cybervinci|opencode`, `--method
+As opções são `--source flow|opencode`, `--method
 <nome-do-método>`, `--api-key-stdin`, `--api-key-env <variável>`, `--base-url
 <url>`, `--headers '<json>'`, `--protocol auto|openai|anthropic|google`,
 `--search <texto>` e `--json`. `--method` escolhe
 OAuth de um host externo; as demais opções de credencial configuram o Flow.
 
 `flow models [provider]` lista modelos. Aceita `--source
-flow|cybervinci|opencode`, `--search <texto>` e `--json`. A referência utilizável é
+flow|opencode`, `--search <texto>` e `--json`. A referência utilizável é
 sempre `<provider>/<model>`, por exemplo `openrouter/openai/gpt-5.5`.
 
 `flow author <pedido> [arquivo]` cria ou atualiza um grafo por IA. Aceita
@@ -114,7 +113,7 @@ sempre `<provider>/<model>`, por exemplo `openrouter/openai/gpt-5.5`.
 
 `flow serve [arquivo]` abre a API e o Studio Web. Aceita `--host <host>`,
 `--port <porta>`, `--workspace <pasta>`, `--token <token>`, `--provider-host
-flow|cybervinci|opencode`, `--simulate` e as mesmas opções de adapters/permissões de
+flow|opencode`, `--simulate` e as mesmas opções de adapters/permissões de
 `run`.
 
 `flow tui [arquivo]` abre a interface de terminal e aceita as mesmas opções de
@@ -133,12 +132,12 @@ O comando `serve` imprime a URL com um token de sessão. Comandos declarados no 
 
 `fileRoots`, validação de `cwd` e inspeção dos argumentos reduzem a superfície acidental, mas não formam uma sandbox do sistema operacional: um processo autorizado ainda pode acessar tudo que a conta do servidor puder acessar. Execute GraphSpecs não confiáveis em container, VM ou sandbox de SO com credenciais e filesystem mínimos.
 
-Os blocos `Context` e `Memory Write` usam por padrão o armazenamento aprovado e atômico `.flow-studio/memory.json`. A busca desse store local é textual (não vetorial). O lock por diretório é recuperável após crash; cada registro é limitado a 512 KiB, o store a 16 MiB/10.000 entradas e a retenção mantém até 20 revisões por identidade. `--memory-exec <comando>` substitui o store local por um bridge confiável — por exemplo, CyberVinci Memory — que recebe JSON por stdin com `operation: "loadContext" | "writeCandidate"`. Um host também pode fornecer `--memory-approval '<json>'` ou `--memory-approval @arquivo.json`; cada receipt inclui `graphId`/`nodeId` e, quando usados, `scopeId`/`storeId`, além de `candidateDigest`. O servidor expõe `POST /api/memory/candidate-digest` para a UI autenticada calcular o digest sem persistir o candidato. `candidate` e `approved` são estados editoriais; nenhum deles isoladamente prova aprovação.
+Os blocos `Context` e `Memory Write` usam por padrão o armazenamento aprovado e atômico `.flow-studio/memory.json`. A busca desse store local é textual (não vetorial). O lock por diretório é recuperável após crash; cada registro é limitado a 512 KiB, o store a 16 MiB/10.000 entradas e a retenção mantém até 20 revisões por identidade. `--memory-exec <comando>` substitui o store local por um bridge confiável — por exemplo, um serviço de memória do host — que recebe JSON por stdin com `operation: "loadContext" | "writeCandidate"`. Um host também pode fornecer `--memory-approval '<json>'` ou `--memory-approval @arquivo.json`; cada receipt inclui `graphId`/`nodeId` e, quando usados, `scopeId`/`storeId`, além de `candidateDigest`. O servidor expõe `POST /api/memory/candidate-digest` para a UI autenticada calcular o digest sem persistir o candidato. `candidate` e `approved` são estados editoriais; nenhum deles isoladamente prova aprovação.
 
 Playbooks inline/em arquivo usam o próprio runtime. Um playbook hospedado externamente pode ser registrado com `--playbook-exec id=comando`, recebendo JSON por stdin e devolvendo o resultado estruturado por stdout. Os ids de `--tool-exec` e `--playbook-exec` também entram no catálogo enviado à autoria por IA. Processos de provider, ferramenta, playbook e memória recebem apenas um conjunto mínimo de variáveis de ambiente, sem herdar segredos arbitrários do servidor.
 
-O runner `flow` executa providers configurados sem outro CLI. Runners `codex`,
-`cybervinci` e `opencode` permanecem disponíveis e reutilizam seus logins, modelos
+O runner `flow` executa providers configurados sem outro CLI. Runners `codex` e
+`opencode` permanecem disponíveis e reutilizam seus logins, modelos
 e sessões quando instalados. Providers com autenticação ou protocolo especializado
 (por exemplo, OAuth proprietário ou alguns serviços cloud) podem continuar usando
 esses adapters opcionais. `command`, MCP por comando e HTTP/worker autorizado
@@ -154,8 +153,10 @@ its usage; `flow` alone prints every command.
   [file]` with any other name still writes the blank template.
 - `flow presets list [graph] [--json] | save <name> [graph] --input <json|@file> | delete <name> [graph]` keeps named
   inputs for a graph's Entry, offered by the Studio's New run dialog and by schedule triggers (`inputPreset`).
-- `flow answer <runId> --action <id> [--set path=value ...] [--json @answer.json] [--workspace <folder>]` answers a
-  waiting dialog from a script. The first answer from any channel (Studio, packaged app, Telegram, terminal) wins.
+- `flow answer <runId> --action <id> [--data <json|@file>] [--set path=value ...] [--json @answer.json | --json]
+  [--workspace <folder>]` answers a waiting dialog from a script. The first answer from any channel (Studio, packaged
+  app, Telegram, terminal) wins. `--json` alone prints only `{ runId, status, answer }`; a refused answer prints
+  `{ runId, status: "invalid", errors }`, writes the field errors to standard error and exits with 1.
 - `flow secrets set <name> [--value-env <variable>] | list [--json] | delete <name>` manages the Flow vault
   (`secrets.vault.json` in the Flow config directory, encrypted). `set` reads the value from standard input; graphs and
   settings refer to secrets by name only.
@@ -175,24 +176,69 @@ New HTTP routes of `flow serve` (same token and origin rules as the others): `/a
 Workspace MCP servers live in `.flow-studio/mcp.json`; Data block collections in `.flow-studio/data/flow.sqlite`
 (Node.js 24 or later, built-in `node:sqlite`). Messages follow the system language, or `FLOW_LOCALE=en|pt-BR`.
 
+## Flow 2.0: format marker, runs, inbox, templates, language and dialog inputs
+
+**Format marker.** Every file Flow writes carries an unversioned `format` field: `flow` for graphs, `flow-run` for run
+records, `flow-run-summary` for run summaries, `flow-memory` for the memory store, `flow-provider-catalog` for the
+provider catalog, `flow-model-profiles` for model profiles and `flow-template` for template manifests. `flow validate`
+reports a graph without `"format": "flow"`; a file with another marker is skipped by listings and refused by the
+operation that needs it, with one message, and is never changed. Earlier formats are not converted: run history written
+by 1.x is not read. `GET /api/health` answers `version` and `format`.
+
+**Runs, Needs you and Templates.** The Studio has three screens for them, and every operation also works from the
+terminal without prompts, with `--json` for scripts and agents:
+
+- `flow runs [--status running,waiting,completed,failed,cancelled] [--flow <id>] [--origin manual|schedule|api]
+  [--from <iso>] [--to <iso>] [--search <text>] [--limit 50] [--cursor <c>] [--json] [--workspace <folder>]` lists run
+  summaries, newest first, with the counts per status; `GET /api/run-summaries` answers the same page (query `status`,
+  `flow`, `origin`, `from`, `to`, `q`, `limit`, `cursor`). A run started from the Studio or `flow run` is `manual`, one
+  started by the daemon is `schedule`, and one started over HTTP by another client is `api`.
+- `flow inbox [--json] [--workspace <folder>]` and `GET /api/inbox` list every dialog and gate waiting for a person
+  (`{ ok, items, total }`, due items first, then the oldest); answer them with `flow answer` or the answer and resume
+  routes.
+- `flow template save <graph> --name <name> [--description <text>] [--icon <name>] [--tags <a,b>] [--files <a,b>]
+  [--presets <a,b>] [--connectors <a,b>] [--json]` saves a flow as a personal template in the user library
+  (`templates/` in the Flow config directory, moved with `FLOW_CONFIG_DIR`).
+- `flow template export <template-id> [file] [--json]` writes the template as one zip file (never over an existing
+  file); `flow template import <file|https link> [--json]` adds a zip to the library; `flow template inspect
+  <template-id|file> [--json]` shows what a template or a zip contains without adding it; `flow template delete
+  <template-id> [--json]` removes a personal template; `flow templates [--json]` lists shipped and personal templates.
+- `flow template <template-id> [file] [--inspected] [--json]` writes a graph from a template and its files into the
+  workspace, keeping every file that already exists.
+
+**Template sharing.** A template package is a zip with a `flow-template` manifest that hashes every entry. Import is
+inert: nothing runs, no connector is registered, nothing is written into a workspace, and an archive with an entry
+outside its folder, too many or too large entries, a missing or foreign manifest, a hash mismatch or an invalid graph is
+refused before anything is written. Links must be `https`. An imported template prints its inspection (commands, hosts,
+connectors, secret names, files and schedule) and is refused until that inspection is confirmed: in the terminal with
+`--inspected` on its first use, in the Studio with "I have read this, use it". Secrets travel by name only.
+
+**Language.** The Studio sends its language with every request (`Accept-Language`); `flow serve` answers each request
+in the first supported language of that header (English or Brazilian Portuguese), and a run keeps the language it
+started with, also after a resume. CLI output, the daemon and Telegram use the process language: the system language,
+or `FLOW_LOCALE=en|pt-BR`.
+
+**Dialog inputs.** Two rules hold for every input with predefined values. A multiple-choice input has a select-all
+control of its own: it marks or clears every option and turns off when one option is cleared; "all" is never an option
+beside the others. A choice input (`ChoicePicker`) also accepts a value the person types, by default; the author turns
+that off for one input with `"acceptTypedValue": false`, and then a value outside the options is refused with a field
+error. A typed value is not blank and has at most 200 characters. The answer keeps every value in `data` and lists the
+typed ones in `typed` (for example `{ "channel": ["Podcast"] }`), so later steps can tell them from listed ones. In the
+terminal, pass typed values with `flow answer --data`; on Telegram, "Other…" asks for a reply that becomes the typed
+value.
+
 ## Host-owned production and visual review
 
-Two opt-in library modules are available to trusted hosts. They are not enabled by
+Opt-in library modules are available to trusted hosts. They are not enabled by
 putting a tool name or a `ready: true` flag in an untrusted GraphSpec:
 
-- `@cybervinci/flow/lib/cybervinci-agent.js` exports `executeCyberVinciAgent`.
-  It starts a fresh CyberVinci CLI session with a generated primary agent,
-  deny-by-default tool permissions, prompt through stdin and verified file
-  attachments. Readonly tool classifications and file roots are host policy.
-  The result includes the strict final JSON, session ID, compact completed-tool
-  traces and usage. It does not retry or fall back after an ambiguous result.
-- `@cybervinci/flow/lib/production-loop.js` exports `runProductionQueue`.
+- `flow-studio-cli/lib/production-loop.js` exports `runProductionQueue`.
   A trusted host supplies prepare/produce/freeze/verifyFrozen/review callbacks.
   Each revision runs through the actual Flow engine, with effect receipts and a
   Fork/Join-all for the two reviewers. The producer invocation is a command
   effect with write-ahead persistence. A known, completed technical failure may
   return `ProductionCorrection` for another revision without fabricated scores.
-- `@cybervinci/flow-shared` exports `validateProductionReview` and its types.
+- `flow-studio-shared` exports `validateProductionReview` and its types.
   Acceptance requires two assigned reviewers with distinct sessions/invocations,
   matching scope/revision/manifest and evidence, ten criteria of ten points each,
   total 100 and no outstanding findings or missing verification. A host must
@@ -232,14 +278,8 @@ leases are rejected without stale recovery. It never retries production, freeze
 or review effects, changes grades, advances an asset, or rewrites the old run.
 Other waiting/ambiguous states still require operation-specific reconciliation.
 
-CyberVinci `read` and `edit` permission aliases are indivisible: request and
-classify the full group or the bridge rejects the policy before launching. Prefer
-immutable attachments and no native tools for judges. `--pure` is retained to
-avoid recursive external plugins; it does not itself disable MCP. Arbitrary
-native-runtime overrides are not enabled by this bridge.
-
 These modules are not an OS sandbox or Blender rollback facility. Only the host
 may issue trusted receipts or write queue/approval records. Keep evidence immutable
-while the CLI reopens attachments, protect control files from producers, and
+while it is read, protect control files from producers, and
 serialize all access to the shared Blender scene. A declared vision capability
 or successful checkpoint test is not a substitute for a real image/MCP probe.

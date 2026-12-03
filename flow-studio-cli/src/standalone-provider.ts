@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { t } from '@cybervinci/flow-shared';
+import { FLOW_PROVIDER_CATALOG_FORMAT, hasFlowFormat, t } from 'flow-studio-shared';
 import './messages/cli';
 import type {
     FlowProviderAuthMethod,
@@ -42,7 +42,7 @@ interface CredentialDocument {
 }
 
 interface CatalogSnapshot {
-    schema: 'flow-provider-catalog/v1';
+    format: typeof FLOW_PROVIDER_CATALOG_FORMAT;
     source: string;
     generatedAt: string;
     providers: Record<string, unknown>;
@@ -154,7 +154,7 @@ export class FlowStandaloneProviderService {
             const providers = await response.json();
             if (!isRecord(providers) || Object.keys(providers).length < 1) throw new Error(t('cli.provider.catalogInvalid'));
             const snapshot: CatalogSnapshot = {
-                schema: 'flow-provider-catalog/v1',
+                format: FLOW_PROVIDER_CATALOG_FORMAT,
                 source: this.catalogUrl,
                 generatedAt: new Date().toISOString(),
                 providers
@@ -365,7 +365,7 @@ async function readCatalogFile(file: string): Promise<CatalogSnapshot | undefine
     if (!compressed) return undefined;
     try {
         const parsed = JSON.parse(gunzipSync(compressed).toString('utf8')) as unknown;
-        if (!isRecord(parsed) || parsed.schema !== 'flow-provider-catalog/v1' || !isRecord(parsed.providers)) return undefined;
+        if (!hasFlowFormat(parsed, FLOW_PROVIDER_CATALOG_FORMAT) || !isRecord(parsed) || !isRecord(parsed.providers)) return undefined;
         return parsed as unknown as CatalogSnapshot;
     } catch {
         return undefined;

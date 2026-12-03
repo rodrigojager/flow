@@ -54,7 +54,7 @@ const test = base.extend<object, { modelsServer: ModelsServer }>({
     modelsServer: [
         async ({}, use) => {
             const catalog = await startCatalogServer();
-            // PATH holds only Node's folder, so the provider broker finds no CyberVinci/OpenCode host to start or sign
+            // PATH holds only Node's folder, so the provider broker finds no OpenCode host to start or sign
             // out of: disconnecting must touch the temporary vault alone.
             const nodeDir = dirname(process.execPath);
             const { server, stop } = await startFlowServer({ env: { FLOW_MODELS_URL: catalog.url, PATH: nodeDir, Path: nodeDir } });
@@ -169,7 +169,7 @@ test.describe('Models and runners, vault and connectors (W6)', () => {
         const panel = page.getByTestId('profiles-panel');
         await expect(panel.getByTestId('profiles-table')).toBeVisible();
 
-        for (const [preset, id] of [['codex', 'codex-default'], ['cybervinci', 'cybervinci-default'], ['opencode', 'opencode-default']]) {
+        for (const [preset, id] of [['codex', 'codex-default'], ['opencode', 'opencode-default']]) {
             await panel.getByTestId(`preset-${preset}`).click();
             await expect(panel.getByTestId('profile-id')).toHaveValue(id);
             await expect(panel.getByTestId('profile-runner')).toHaveValue(preset);

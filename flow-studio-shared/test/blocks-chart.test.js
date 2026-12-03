@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 
 const {
     FLOW_STUDIO_CHART_DEFAULT_SIZE,
-    FLOW_STUDIO_SCHEMA_VERSION,
+    FLOW_GRAPH_FORMAT,
     aggregateChartRows,
     runFlowStudioGraph,
     setLocale,
@@ -31,7 +31,7 @@ function fakeChartService() {
 
 function chartGraph(chart) {
     return {
-        version: FLOW_STUDIO_SCHEMA_VERSION,
+        format: FLOW_GRAPH_FORMAT,
         id: 'chart-graph',
         name: 'Chart graph',
         start: 'start',

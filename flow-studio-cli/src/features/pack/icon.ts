@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { XMLBuilder, XMLParser, XMLValidator } from 'fast-xml-parser';
-import { Resvg } from '@resvg/resvg-wasm';
-import { t } from '@cybervinci/flow-shared';
+import type * as FastXmlParser from 'fast-xml-parser';
+import type * as ResvgWasm from '@resvg/resvg-wasm';
+import { t } from 'flow-studio-shared';
 import { ensureWasm } from '../chart/chart-service';
 
 /** Sizes written into the app's `.ico`, smallest first. */
@@ -186,6 +186,7 @@ export function sanitizeSvg(input: string | Buffer): string {
     // The document type (and any entity it declares) is dropped before parsing: an SVG needs none.
     const text = (Buffer.isBuffer(input) ? input.toString('utf8') : input).replace(/^﻿/, '').replace(/<!DOCTYPE[^[>]*(\[[\s\S]*?\])?\s*>/gi, '');
     if (Buffer.byteLength(text) > MAX_SVG_BYTES) throw new Error(t('pack.iconTooLarge', { max: MAX_SVG_BYTES }));
+    const { XMLBuilder, XMLParser, XMLValidator } = require('fast-xml-parser') as typeof FastXmlParser;
     if (!text.trimStart().startsWith('<') || XMLValidator.validate(text) !== true) throw new Error(t('pack.iconNotSvg'));
     const parsed = new XMLParser(XML_OPTIONS).parse(text) as XmlNode[];
     const root = parsed.find(node => {
@@ -205,6 +206,7 @@ export function iconSvg(source: FlowPackIconSource): string {
 /** Rasterizes the SVG with resvg (WebAssembly) to one square PNG per size. */
 export async function rasterizeIcon(svg: string, sizes: readonly number[] = PACK_ICON_SIZES): Promise<Array<{ size: number; png: Buffer }>> {
     await ensureWasm();
+    const { Resvg } = require('@resvg/resvg-wasm') as typeof ResvgWasm;
     return sizes.map(size => {
         const resvg = new Resvg(svg, { fitTo: { mode: 'width', value: size }, font: { loadSystemFonts: false } });
         try {

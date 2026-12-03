@@ -24,7 +24,7 @@ setLocale('en');
 /** A router whose two edges lead to `yes` and `no`; `extra` holds either `rules` or `condition`. */
 function routerGraph(extra) {
     return {
-        version: 'flow-studio/v2', id: 'rules-router', name: 'Rules router', start: 'start',
+        format: 'flow', id: 'rules-router', name: 'Rules router', start: 'start',
         nodes: [
             { id: 'start', type: 'input', label: 'Start', next: 'route' },
             { id: 'route', type: 'router', label: 'Route', ...extra },

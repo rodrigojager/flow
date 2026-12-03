@@ -3,7 +3,7 @@
  * so the CLI and the wizard produce the same files. The server is the authority: it validates the options, sanitizes
  * an uploaded SVG, lists what goes along and returns the equivalent command line.
  */
-import type { FlowStudioGraph, FlowStudioModelProfile } from '@cybervinci/flow-shared';
+import type { FlowStudioGraph, FlowStudioModelProfile } from 'flow-studio-shared';
 import { ICON_PATHS, type IconName } from '../../design';
 import { entryFieldsOf } from '../home/entry-fields';
 
@@ -157,7 +157,7 @@ export function hasFileEntry(graph: FlowStudioGraph | undefined): boolean {
     return Boolean(graph && entryFieldsOf(graph).some(field => field.widget === 'file'));
 }
 
-const NATIVE_RUNNERS = ['codex', 'cybervinci', 'opencode'];
+const NATIVE_RUNNERS = ['codex', 'opencode'];
 
 /** Same rule as the CLI's `isNativeRunner`: a runner or provider that is a program installed on this computer. */
 export function isNativeRunner(id: string | undefined): boolean {

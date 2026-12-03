@@ -1,6 +1,6 @@
 {
-  "name": "@cybervinci/flow-studio-web",
-  "version": "1.75.0",
+  "name": "flow-studio-web",
+  "version": "2.0.0",
   "private": true,
   "description": "Flow Studio web app served by flow serve",
   "license": "EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0",
@@ -28,7 +28,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
-    "@cybervinci/flow-shared": "1.75.0",
+    "flow-studio-shared": "2.0.0",
     "@playwright/test": "1.65.2",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "^24.0.0",

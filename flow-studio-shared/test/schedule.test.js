@@ -5,7 +5,7 @@ process.env.FLOW_LOCALE = 'en';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-    FLOW_STUDIO_SCHEMA_VERSION,
+    FLOW_GRAPH_FORMAT,
     compileSchedule,
     nextRuns,
     runsBetween,
@@ -72,7 +72,7 @@ test('validateTrigger reports every rule with trigger-relative paths', () => {
 
 function graph(extra = {}) {
     return {
-        version: FLOW_STUDIO_SCHEMA_VERSION,
+        format: FLOW_GRAPH_FORMAT,
         id: 'news',
         name: 'News',
         start: 'entry',

@@ -1,5 +1,5 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
-import type { FlowStudioNode, FlowStudioTrigger } from '@cybervinci/flow-shared';
+import type { FlowStudioNode, FlowStudioTrigger } from 'flow-studio-shared';
 import { Icon } from '../design';
 import { t } from '../i18n';
 import { nodeSummary, nodeTypeMeta } from './catalog';

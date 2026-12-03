@@ -31,7 +31,7 @@ const FORM_SCHEMA = {
 
 function graph(id, schema, extra = {}) {
     return {
-        version: 'flow-studio/v2',
+        format: 'flow',
         id,
         name: `Graph ${id}`,
         start: 'start',

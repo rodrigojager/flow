@@ -2,7 +2,7 @@
  * Plain data the canvas and its users share: selection, run state, edge keys and node placement.
  * Nothing here renders; everything is a pure function of a GraphSpec.
  */
-import type { FlowStudioEdge, FlowStudioGraph, FlowStudioNode } from '@cybervinci/flow-shared';
+import type { FlowStudioEdge, FlowStudioGraph, FlowStudioNode } from 'flow-studio-shared';
 
 /** What is selected on the canvas: node ids, edge keys (see `edgeKey`) and trigger ids. */
 export interface GraphSelection {

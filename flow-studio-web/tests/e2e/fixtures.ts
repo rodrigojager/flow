@@ -60,7 +60,7 @@ export async function startFlowServer(options: FlowServerOptions = {}): Promise<
     // A fake session token for this test server only.
     const token = `e2e-${process.pid}-${Date.now()}`;
     // Isolation: the vault and catalog cache live in the temporary workspace, the provider catalog never reaches the
-    // network (an unreachable URL falls back to the bundled snapshot) and no CyberVinci/OpenCode host is started.
+    // network (an unreachable URL falls back to the bundled snapshot) and no OpenCode host is started.
     const isolation = { FLOW_CONFIG_DIR: join(workspace, '.flow-config'), FLOW_MODELS_URL: `http://${HOST}:9/models.json` };
     const child = spawn(process.execPath, [CLI_ENTRY, 'serve', graphPath, '--host', HOST, '--port', String(port), '--workspace', workspace, '--token', token, '--simulate', '--provider-host', 'flow'], {
         cwd: workspace,

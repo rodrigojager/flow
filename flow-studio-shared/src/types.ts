@@ -1,4 +1,4 @@
-export const FLOW_STUDIO_SCHEMA_VERSION = 'flow-studio/v2' as const;
+import type { FLOW_GRAPH_FORMAT } from './formats';
 
 export type FlowStudioNodeType =
   | 'input'
@@ -37,7 +37,7 @@ export type FlowStudioServiceTier = 'default' | 'fast' | 'flex';
 export type FlowStudioRunStatus = 'running' | 'completed' | 'failed' | 'cancelled' | 'waiting';
 export type FlowStudioGateDecision = 'continue' | 'wait' | 'fail';
 export type FlowStudioDirection = 'forward' | 'back';
-export type FlowStudioRunnerKind = 'flow' | 'llm' | 'codex' | 'cybervinci' | 'opencode' | 'command' | 'http' | 'mcp' | 'worker';
+export type FlowStudioRunnerKind = 'flow' | 'llm' | 'codex' | 'opencode' | 'command' | 'http' | 'mcp' | 'worker';
 export type FlowStudioRunnerCapability =
   | 'text'
   | 'reasoning'
@@ -524,7 +524,7 @@ export interface FlowStudioEdge {
 }
 
 export interface FlowStudioGraph {
-  version: typeof FLOW_STUDIO_SCHEMA_VERSION;
+  format: typeof FLOW_GRAPH_FORMAT;
   id: string;
   name: string;
   description?: string;
@@ -659,7 +659,7 @@ export interface FlowStudioCheckpoint {
   id: string;
   runId: string;
   graphId: string;
-  graphVersion: string;
+  graphFormat: string;
   graphDigest: string;
   nodeId: string;
   nextNodeId?: string;
@@ -779,6 +779,11 @@ export interface FlowStudioDialogAnswer {
   channel: 'app' | 'studio' | 'telegram' | 'cli' | 'timeout';
   by: string;
   at: string;
+  /**
+   * Data-model key of each choice field → the values the person typed instead of picking a listed option. Derived by
+   * the server when it records the answer; a value sent by a client is ignored.
+   */
+  typed?: Record<string, string[]>;
 }
 
 export interface FlowStudioResumeRequest {

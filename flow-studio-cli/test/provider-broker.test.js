@@ -50,9 +50,9 @@ const rawAuth = {
     azure: [{ type: 'api', label: 'API key', prompts: [{ type: 'text', key: 'resourceName', message: 'Resource', placeholder: 'name' }] }]
 };
 
-test('normalizes the CyberVinci catalog without exposing provider secrets', () => {
-    const catalog = normalizeProviderCatalog(rawCatalog, rawAuth, 'cybervinci');
-    assert.equal(catalog.source, 'cybervinci');
+test('normalizes the OpenCode catalog without exposing provider secrets', () => {
+    const catalog = normalizeProviderCatalog(rawCatalog, rawAuth, 'opencode');
+    assert.equal(catalog.source, 'opencode');
     assert.equal(catalog.providers.length, 2);
     assert.equal(catalog.providers[0].connected, true);
     assert.equal(catalog.providers[0].models[0].reference, 'openai/gpt-test');
@@ -60,13 +60,13 @@ test('normalizes the CyberVinci catalog without exposing provider secrets', () =
     assert.doesNotMatch(JSON.stringify(catalog), /MUST_NOT_LEAK/);
 });
 
-test('converts a discovered model into a CyberVinci runner profile', () => {
-    const catalog = normalizeProviderCatalog(rawCatalog, rawAuth, 'cybervinci');
+test('converts a discovered model into an OpenCode runner profile', () => {
+    const catalog = normalizeProviderCatalog(rawCatalog, rawAuth, 'opencode');
     const provider = catalog.providers.find(item => item.id === 'openai');
     const profile = catalogModelProfile(catalog.source, provider, provider.models[0]);
     assert.equal(profile.id, 'openai/gpt-test');
     assert.equal(profile.modelId, 'openai/gpt-test');
-    assert.equal(profile.runnerId, 'cybervinci');
+    assert.equal(profile.runnerId, 'opencode');
     assert.equal(profile.reasonDefault, 'high');
     assert.ok(profile.capabilities.includes('tools'));
     assert.ok(profile.capabilities.includes('vision'));

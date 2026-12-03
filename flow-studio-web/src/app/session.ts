@@ -1,4 +1,5 @@
 import { FlowApiClient } from '../api/client';
+import { currentLocale } from '../i18n';
 
 const TOKEN_STORAGE_KEY = 'flow-studio-token';
 
@@ -18,7 +19,7 @@ export function readSessionToken(): string {
 
 let client: FlowApiClient | undefined;
 
-/** The API client of this page, bound to the session token. */
+/** The API client of this page, bound to the session token and the current language. */
 export function api(): FlowApiClient {
-    return (client ??= new FlowApiClient({ token: readSessionToken() }));
+    return (client ??= new FlowApiClient({ token: readSessionToken(), locale: currentLocale }));
 }

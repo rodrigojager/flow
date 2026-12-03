@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { FlowStudioModelProfile } from '@cybervinci/flow-shared';
+import type { FlowStudioModelProfile } from 'flow-studio-shared';
 import { api } from '../../app/session';
 import { Button, Pill, Tile } from '../../design';
 import { currentLocale, t } from '../../i18n';

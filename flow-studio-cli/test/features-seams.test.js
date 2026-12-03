@@ -18,8 +18,8 @@ const CLI_ENTRY = path.join(PACKAGE_ROOT, 'lib', 'index.js');
 const EXAMPLE_GRAPH = path.resolve(PACKAGE_ROOT, '..', 'examples', 'primeiro-flow', 'flow.graph.json');
 const FAKE_SECRET = 'fake-secret-value-for-tests-only';
 
-test('FEATURES lists the ten plan features once, each with a key-parity bundle', () => {
-    assert.deepEqual(FEATURES.map(feature => feature.id), ['input', 'http-rss', 'data', 'chart', 'notify', 'mcp', 'schedule', 'dialog', 'templates', 'pack']);
+test('FEATURES lists the plan features once, each with a key-parity bundle', () => {
+    assert.deepEqual(FEATURES.map(feature => feature.id), ['input', 'http-rss', 'data', 'chart', 'notify', 'mcp', 'schedule', 'dialog', 'templates', 'pack', 'runs', 'inbox']);
     assert.equal(new Set(HOST_FEATURES.map(feature => feature.id)).size, HOST_FEATURES.length);
     const messages = registeredMessages();
     for (const feature of FEATURES) {
@@ -106,7 +106,7 @@ test('secrets: flow secrets set, then the server reports presence without the va
     assert.equal(list.code, 0, list.stderr);
     assert.equal(list.stdout.trim(), 'telegram-token');
 
-    const graphPath = path.join(workspace, 'flow-studio.graph.json');
+    const graphPath = path.join(workspace, 'flow.graph.json');
     await fs.writeFile(graphPath, JSON.stringify(simpleGraph('seams')), 'utf8');
     server = await startCliServer({ workspace, graphPath, env });
 
@@ -147,7 +147,7 @@ test('secrets: flow secrets set, then the server reports presence without the va
 
 function simpleGraph(id) {
     return {
-        version: 'flow-studio/v2',
+        format: 'flow',
         id,
         name: id,
         start: 'start',

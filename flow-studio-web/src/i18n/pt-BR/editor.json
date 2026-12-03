@@ -180,6 +180,8 @@
         "onePerLine": "Um por linha.",
         "unset": "Padrão",
         "noNode": "Nenhum",
+        "acceptTypedValue": "Aceitar um valor digitado",
+        "noChoiceInputs": "A superfície não tem campos de escolha.",
         "multi": "{count} itens selecionados."
     },
     "sections": {
@@ -395,6 +397,7 @@
         "show_from": "De",
         "show_title": "Título",
         "dialog_surface": "Campos e layout (A2UI)",
+        "dialog_choiceInputs": "Campos de escolha",
         "dialog_actions": "Ações",
         "dialogAction": "ação",
         "dialogAction_id": "Id da ação",
@@ -467,7 +470,7 @@
         "open": "Editar o GraphSpec",
         "short": "GraphSpec",
         "title": "GraphSpec",
-        "description": "O fluxo inteiro em JSON. Aplicar confere a versão e a estrutura; Salvar também grava o arquivo.",
+        "description": "O fluxo inteiro em JSON. Aplicar confere o formato e a estrutura; Salvar também grava o arquivo.",
         "json": "JSON do GraphSpec",
         "apply": "Aplicar",
         "save": "Aplicar e salvar",
@@ -475,7 +478,7 @@
         "invalidJson": "Isto não é um JSON válido: {detail}",
         "problems": {
             "object": "O GraphSpec precisa ser um objeto JSON.",
-            "version": "A versão precisa ser flow-studio/v2.",
+            "format": "O formato deve ser \"flow\".",
             "id": "O fluxo precisa de um id.",
             "start": "O fluxo precisa de um bloco inicial.",
             "nodes": "Todo nó precisa de id e tipo.",

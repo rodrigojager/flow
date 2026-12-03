@@ -12,7 +12,7 @@ const path = require('node:path');
 const PACKAGE_ROOT = path.resolve(__dirname, '..');
 const CLI_ENTRY = path.join(PACKAGE_ROOT, 'lib', 'index.js');
 const HOST = '127.0.0.1';
-const { FLOW_STUDIO_SCHEMA_VERSION } = require(require.resolve('@cybervinci/flow-shared', { paths: [PACKAGE_ROOT] }));
+const { FLOW_GRAPH_FORMAT } = require(require.resolve('flow-studio-shared', { paths: [PACKAGE_ROOT] }));
 
 /** Every 30 minutes from 06:00 to 23:00 in São Paulo (UTC-3 all year). */
 const NEWS_SCHEDULE = { every: '30m', window: { from: '06:00', to: '23:00' }, tz: 'America/Sao_Paulo' };
@@ -30,7 +30,7 @@ function graph(id, triggers, { hold = false } = {}) {
             { id: 'end', type: 'end', label: 'End' }
         ]
         : [{ id: 'entry', type: 'input', label: 'Entry', next: 'end' }, { id: 'end', type: 'end', label: 'End' }];
-    return { version: FLOW_STUDIO_SCHEMA_VERSION, id, name: id, start: 'entry', nodes, edges: [], budget: { maxSteps: 20, maxDurationMs: 60_000 }, triggers };
+    return { format: FLOW_GRAPH_FORMAT, id, name: id, start: 'entry', nodes, edges: [], budget: { maxSteps: 20, maxDurationMs: 60_000 }, triggers };
 }
 
 async function writeJson(file, value) {

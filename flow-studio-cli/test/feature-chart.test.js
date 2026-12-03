@@ -22,7 +22,7 @@ async function tempWorkspace(t) {
 
 function chartGraph(chart) {
     return {
-        version: 'flow-studio/v2',
+        format: 'flow',
         id: 'news-chart',
         name: 'News chart',
         start: 'start',

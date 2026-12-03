@@ -1,4 +1,4 @@
-import { t, validateDialogAnswer, type FlowDialogFieldError, type FlowDialogViewer, type FlowStudioDialogAnswer, type FlowStudioDialogConfig } from '@cybervinci/flow-shared';
+import { t, validateDialogAnswer, type FlowDialogFieldError, type FlowDialogViewer, type FlowStudioDialogAnswer, type FlowStudioDialogConfig } from 'flow-studio-shared';
 import type { FlowLaunchBuilder } from '../../launch';
 import type { FlowStudioRunManager } from '../../run-manager';
 import type { FlowStudioRunRecord } from '../../run-store';
@@ -101,7 +101,10 @@ export class FlowDialogAnswerDesk {
         if (claimed) return conflict(record, claimed);
         const validation = validateDialogAnswer(open.config, { action: submission.action, data: submission.data ?? {} });
         if (!validation.valid) return { status: 'invalid', errors: validation.errors };
-        const answer: FlowStudioDialogAnswer = { action: submission.action, data: validation.data, channel: submission.channel, by: submission.by, at: new Date().toISOString() };
+        const answer: FlowStudioDialogAnswer = {
+            action: submission.action, data: validation.data, channel: submission.channel, by: submission.by, at: new Date().toISOString(),
+            ...(validation.typed ? { typed: validation.typed } : {})
+        };
         this.claims.set(key, answer);
         if (this.claims.size > 1000) this.claims.delete(this.claims.keys().next().value as string);
         try {

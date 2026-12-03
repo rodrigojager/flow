@@ -4,7 +4,7 @@
  * Every edit goes through `commit`. Edits with the same `coalesce` key in a row (typing in one field, a drag of one
  * rule) replace the last undo step instead of adding one, so undo goes back field by field, not key by key.
  */
-import type { FlowStudioGraph, FlowStudioValidationResult } from '@cybervinci/flow-shared';
+import type { FlowStudioGraph, FlowStudioValidationResult } from 'flow-studio-shared';
 import { create } from 'zustand';
 import { EMPTY_SELECTION, type GraphSelection } from '../../graph';
 

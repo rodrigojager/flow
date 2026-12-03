@@ -32,8 +32,8 @@ export interface FlowsTableProps {
 /** The workspace's flows (`GET /api/graphs`): input kind, trigger, last and next run, average cost, Run and Edit. */
 export function FlowsTable({ flows, averageCost, starting, onRun, onRunWithOptions }: FlowsTableProps) {
     return (
-        <div className="fs-home-table-wrap">
-            <table className="fs-home-table" data-testid="flows-table">
+        <div className="fs-table-wrap">
+            <table className="fs-table" data-testid="flows-table">
                 <thead>
                     <tr>
                         <th scope="col">{t('home.flows.name')}</th>

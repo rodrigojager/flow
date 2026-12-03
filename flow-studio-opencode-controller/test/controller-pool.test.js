@@ -102,17 +102,16 @@ test('the default graph name is flow.graph.json for new workspaces', async t => 
     assert.equal(result.file, path.join(workspace, 'flow.graph.json'));
 });
 
-test('the default graph name falls back to an existing legacy flow-studio.graph.json', async t => {
+test('the default graph name is flow.graph.json even when only flow-studio.graph.json exists', async t => {
     const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'flow-legacy-name-'));
-    const legacy = path.join(workspace, 'flow-studio.graph.json');
-    await fs.writeFile(legacy, '{}', 'utf8');
+    await fs.writeFile(path.join(workspace, 'flow-studio.graph.json'), '{}', 'utf8');
     t.after(() => fs.rm(workspace, { recursive: true, force: true }));
     const controller = new FakeController(async () => undefined);
     const pool = new FlowStudioControllerPool({}, () => controller);
     t.after(() => pool.stopAll());
 
     const result = await pool.get({ directory: workspace, worktree: workspace, abort: new AbortController().signal });
-    assert.equal(result.file, legacy);
+    assert.equal(result.file, path.join(workspace, 'flow.graph.json'));
 });
 
 class FakeController extends FlowStudioController {

@@ -5,7 +5,7 @@
  * and when the stream ends. Actions call `refresh()`, which reopens the stream when the run runs again.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FlowStudioRunEvent } from '@cybervinci/flow-shared';
+import type { FlowStudioRunEvent } from 'flow-studio-shared';
 import { ApiError, type RunRecord } from '../../api/client';
 import { api } from '../../app/session';
 

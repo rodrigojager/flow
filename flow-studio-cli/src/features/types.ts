@@ -1,5 +1,5 @@
 import type http from 'node:http';
-import type { FlowMessageBundles, FlowStudioBlockServices, FlowStudioDialogAnswer, FlowStudioGraph } from '@cybervinci/flow-shared';
+import type { FlowMessageBundles, FlowStudioBlockServices, FlowStudioDialogAnswer, FlowStudioGraph } from 'flow-studio-shared';
 import type { FlowStudioCliOptions } from '../cli';
 import type { FlowLaunchBuilder } from '../launch';
 import type { FlowStudioRunManager } from '../run-manager';

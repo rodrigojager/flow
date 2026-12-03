@@ -16,6 +16,8 @@ export interface FlowDialogQuestion {
     label: string;
     required: boolean;
     options?: Array<{ label: string; value: string }>;
+    /** select and multiselect: the person may type a value instead of picking an option. */
+    acceptTypedValue?: boolean;
     min?: number;
     max?: number;
     step?: number;
@@ -51,6 +53,7 @@ export function toQuestions(dialog: Pick<FlowStudioDialogConfig, 'surface'>): Fl
         const question: FlowDialogQuestion = {
             key: field.key, pointer: field.pointer, componentId: field.id, kind: kindOf(field), label: field.label, required: field.required,
             ...(field.options ? { options: field.options } : {}),
+            ...(field.acceptTypedValue !== undefined ? { acceptTypedValue: field.acceptTypedValue } : {}),
             ...(field.minItems !== undefined ? { minItems: field.minItems } : {}),
             ...(field.maxItems !== undefined ? { maxItems: field.maxItems } : {}),
             ...(initial !== undefined ? { initial } : {})

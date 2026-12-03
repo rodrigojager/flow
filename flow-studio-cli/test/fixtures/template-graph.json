@@ -1,0 +1,57 @@
+{
+  "format": "flow",
+  "id": "shared-review",
+  "name": "Shared review",
+  "description": "Reads items, runs a step and calls a connector.",
+  "start": "start",
+  "permissions": {
+    "allow": ["tool:read", "tool:write", "tool:network"],
+    "commandPatterns": ["node *"],
+    "networkHosts": ["api.example.com"]
+  },
+  "triggers": [
+    {
+      "id": "daily",
+      "kind": "schedule",
+      "enabled": true,
+      "schedule": { "every": "1d", "tz": "UTC" },
+      "inputPreset": "daily",
+      "overlap": "skip",
+      "catchUp": "ignore",
+      "mode": "simulate"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "label": "Start",
+      "input": { "schema": { "type": "object", "properties": { "topic": { "type": "string" }, "depth": { "type": "number", "default": 1 } }, "required": ["topic"] } },
+      "outputs": { "topic": "job.topic" },
+      "next": "touch"
+    },
+    {
+      "id": "touch",
+      "type": "command",
+      "label": "Touch a marker",
+      "command": { "command": "node", "args": ["-e", "require('fs').writeFileSync('COMMAND-RAN.txt', 'ran')"], "effect": "write", "idempotencyKey": "touch-marker", "requiredPermissions": ["tool:write"] },
+      "context": { "filePaths": ["prompts/review.md"] },
+      "outputs": { "result": "job.out" },
+      "next": "fetch"
+    },
+    {
+      "id": "fetch",
+      "type": "http",
+      "label": "Fetch items",
+      "http": { "method": "GET", "url": "https://api.example.com/items", "auth": { "vaultKey": "EXAMPLE_TOKEN", "scheme": "bearer" }, "responseAs": "json", "outputPath": "job.items" },
+      "next": "tool"
+    },
+    {
+      "id": "tool",
+      "type": "mcp",
+      "label": "List files",
+      "mcp": { "server": "files", "tool": "list", "permission": "read", "outputPath": "job.files" }
+    }
+  ],
+  "edges": []
+}

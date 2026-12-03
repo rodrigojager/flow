@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 
 const {
     runFlowStudioGraph, setLocale, validateFlowStudioGraph, validateDialogAnswer, deriveChecks, lintSurface, toQuestions,
-    applyQuestionAnswer, initialDialogData
+    applyQuestionAnswer, initialDialogData, DIALOG_TYPED_VALUE_MAX_LENGTH
 } = require('../lib');
 
 setLocale('en');
@@ -56,7 +56,7 @@ function reviewDialog(extra = {}) {
 
 function graph(dialog = reviewDialog()) {
     return {
-        version: 'flow-studio/v2',
+        format: 'flow',
         id: 'dialog-test',
         name: 'Dialog test',
         start: 'start',
@@ -112,6 +112,46 @@ test('validateDialogAnswer rejects missing required fields and bad values with f
     assert.deepEqual(validateDialogAnswer(dialog, { action: 'approve', data: VALID }).errors, []);
     assert.equal(validateDialogAnswer(dialog, { action: 'redo', data: { comment: 'again' } }).valid, true, 'skipValidation');
     assert.equal(validateDialogAnswer(dialog, { action: 'nope', data: VALID }).errors[0].code, 'action');
+});
+
+test('a choice field accepts a typed value unless acceptTypedValue is false; blank and too long are refused; listed values are unchanged', () => {
+    const dialog = reviewDialog();
+    const accepted = validateDialogAnswer(dialog, { action: 'approve', data: { ...VALID, channel: ['podcast'], tags: ['ai', 'Local events'] } });
+    assert.deepEqual(accepted.errors, []);
+    assert.deepEqual(accepted.typed, { channel: ['podcast'], tags: ['Local events'] });
+    assert.equal(validateDialogAnswer(dialog, { action: 'approve', data: VALID }).typed, undefined, 'listed values are not typed');
+
+    const blank = validateDialogAnswer(dialog, { action: 'approve', data: { ...VALID, channel: ['   '] } });
+    assert.deepEqual(blank.errors.map(error => `${error.field}:${error.code}`), ['channel:typedEmpty']);
+    assert.equal(blank.typed, undefined);
+    const long = validateDialogAnswer(dialog, { action: 'approve', data: { ...VALID, tags: ['x'.repeat(DIALOG_TYPED_VALUE_MAX_LENGTH + 1)] } });
+    assert.deepEqual(long.errors.map(error => `${error.field}:${error.code}`), ['tags:typedTooLong']);
+    assert.match(long.errors[0].message, /200/);
+    assert.equal(validateDialogAnswer(dialog, { action: 'approve', data: { ...VALID, tags: ['x'.repeat(DIALOG_TYPED_VALUE_MAX_LENGTH)] } }).valid, true);
+
+    const closed = reviewDialog();
+    closed.surface.components.find(component => component.id === 'channel').acceptTypedValue = false;
+    const refused = validateDialogAnswer(closed, { action: 'approve', data: { ...VALID, channel: ['podcast'] } });
+    assert.deepEqual(refused.errors.map(error => `${error.field}:${error.code}`), ['channel:option']);
+    assert.match(refused.errors[0].message, /podcast/);
+    assert.equal(deriveChecks(closed.surface).find(field => field.key === 'channel').acceptTypedValue, false);
+    assert.equal(deriveChecks(dialog.surface).find(field => field.key === 'channel').acceptTypedValue, true, 'absent means on');
+
+    const tooMany = validateDialogAnswer(dialog, { action: 'approve', data: { ...VALID, tags: ['ai', 'tools', 'mine'] } });
+    assert.deepEqual(tooMany.errors.map(error => `${error.field}:${error.code}`), ['tags:maxItems'], 'item counts apply to the whole selection');
+    const two = validateDialogAnswer(dialog, { action: 'approve', data: { ...VALID, channel: ['blog', 'podcast'] } });
+    assert.deepEqual(two.errors.map(error => `${error.field}:${error.code}`), ['channel:single']);
+});
+
+test('the recorded answer marks typed values derived by the server and ignores a client "typed"', async () => {
+    const { g, waiting, checkpoint } = await openDialog(reviewDialog());
+    const typedAnswer = answer('approve', { ...VALID, tags: ['ai', 'Local events'] }, { typed: { slug: ['forged'] } });
+    const done = await runFlowStudioGraph({ graph: g, runId: waiting.runId, simulationMode: true, services: quietService, resume: { checkpoint, answer: typedAnswer } });
+    assert.equal(done.status, 'completed', done.error);
+    assert.deepEqual(done.finalContext.review.answer.typed, { tags: ['Local events'] });
+    assert.deepEqual(done.finalContext.review.answer.data.tags, ['ai', 'Local events']);
+    const plain = await runFlowStudioGraph({ graph: g, runId: waiting.runId, simulationMode: true, services: quietService, resume: { checkpoint, answer: answer('approve', VALID, { typed: { tags: ['ai'] } }) } });
+    assert.equal(Object.hasOwn(plain.finalContext.review.answer, 'typed'), false);
 });
 
 test('deriveChecks and toQuestions read the surface; answers fold into the data model', () => {

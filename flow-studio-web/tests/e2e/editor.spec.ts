@@ -177,9 +177,9 @@ test.describe('Editor', () => {
         const dialog = page.getByTestId('spec-dialog');
         await expect(dialog).toBeVisible();
         const spec = JSON.parse(await page.getByTestId('spec-json').inputValue());
-        await page.getByTestId('spec-json').fill(JSON.stringify({ ...spec, version: 'flow-studio/v1' }));
+        await page.getByTestId('spec-json').fill(JSON.stringify({ ...spec, format: 'other' }));
         await page.getByTestId('spec-apply').click();
-        await expect(dialog).toContainText('flow-studio/v2');
+        await expect(dialog).toContainText('The format must be "flow".');
         await page.getByTestId('spec-json').fill(JSON.stringify({ ...spec, name: 'Renamed in JSON', start: 'missing-node' }));
         await page.getByTestId('spec-apply').click();
         await expect(dialog).toBeHidden();
@@ -264,7 +264,7 @@ test.describe('Editor', () => {
         // Select an existing edge from the canvas with the keyboard.
         await page.getByTestId('rf__edge-risco-ok').focus();
         await page.keyboard.press('Enter');
-        await expect(page.getByTestId('edge-label')).toHaveValue('sim');
+        await expect(page.getByTestId('edge-label')).toHaveValue('yes');
 
         // Drag a node with snap on: the saved position sits on the 16 px grid.
         await page.getByTestId('toggle-snap').click();

@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import path from 'node:path';
 import { FlowStandaloneProviderService, type FlowStandaloneProviderOptions } from './standalone-provider';
 
-export type FlowProviderHostKind = 'cybervinci' | 'opencode';
+export type FlowProviderHostKind = 'opencode';
 export type FlowProviderSource = 'flow' | FlowProviderHostKind;
 
 export interface FlowProviderAuthPrompt {
@@ -119,7 +119,7 @@ export class FlowProviderBroker {
     }
 
     get source(): FlowProviderSource {
-        return this.options.preferredHost || (this.explicitBaseUrl ? this.launch?.kind || 'cybervinci' : 'flow');
+        return this.options.preferredHost || (this.explicitBaseUrl ? this.launch?.kind || 'opencode' : 'flow');
     }
 
     get available(): boolean {
@@ -129,7 +129,7 @@ export class FlowProviderBroker {
     async catalog(forceRefresh = false): Promise<FlowProviderCatalog> {
         if (this.explicitBaseUrl) return this.hostCatalog();
         if (this.options.preferredHost === 'flow') return this.standalone.catalog(forceRefresh);
-        if (this.options.preferredHost === 'cybervinci' || this.options.preferredHost === 'opencode') return this.hostCatalog();
+        if (this.options.preferredHost === 'opencode') return this.hostCatalog();
         const [standalone, hosted] = await Promise.all([
             this.standalone.catalog(forceRefresh),
             this.launch || this.activeUrl ? this.hostCatalog().catch(() => undefined) : Promise.resolve(undefined)
@@ -141,7 +141,7 @@ export class FlowProviderBroker {
         assertProviderId(providerId);
         if (!key.trim()) throw new Error('A API key é obrigatória.');
         if (key.length > API_KEY_MAX_LENGTH) throw new Error('A API key excede o limite permitido.');
-        if (!this.explicitBaseUrl && this.options.preferredHost !== 'cybervinci' && this.options.preferredHost !== 'opencode') {
+        if (!this.explicitBaseUrl && this.options.preferredHost !== 'opencode') {
             await this.standalone.setApiKey(providerId, key, metadata);
             return;
         }
@@ -154,7 +154,7 @@ export class FlowProviderBroker {
 
     async disconnect(providerId: string): Promise<void> {
         assertProviderId(providerId);
-        if (!this.explicitBaseUrl && this.options.preferredHost !== 'cybervinci' && this.options.preferredHost !== 'opencode') {
+        if (!this.explicitBaseUrl && this.options.preferredHost !== 'opencode') {
             await this.standalone.disconnect(providerId);
             if (this.launch || this.activeUrl) await this.request('DELETE', `/auth/${encodeURIComponent(providerId)}`, undefined, false).catch(() => undefined);
             return;
@@ -182,12 +182,12 @@ export class FlowProviderBroker {
     }
 
     private async hostCatalog(): Promise<FlowProviderCatalog> {
-        if (!this.launch && !this.activeUrl) throw new Error('CyberVinci/OpenCode CLI não foi encontrado no PATH. Use --source flow para o catálogo standalone.');
+        if (!this.launch && !this.activeUrl) throw new Error('OpenCode CLI não foi encontrado no PATH. Use --source flow para o catálogo standalone.');
         const [providers, auth] = await Promise.all([
             this.request('GET', '/provider'),
             this.request('GET', '/provider/auth')
         ]);
-        const source = this.launch?.kind || (this.options.preferredHost === 'opencode' ? 'opencode' : 'cybervinci');
+        const source = this.launch?.kind || 'opencode';
         return normalizeProviderCatalog(providers, auth, source);
     }
 
@@ -245,7 +245,7 @@ export class FlowProviderBroker {
                 : isRecord(parsed) && typeof parsed.message === 'string'
                     ? parsed.message
                     : text.slice(0, 500);
-            throw new Error(`CyberVinci/OpenCode respondeu ${response.status}${message ? `: ${message}` : ''}.`);
+            throw new Error(`OpenCode respondeu ${response.status}${message ? `: ${message}` : ''}.`);
         }
         if (!parseJson || !text.trim()) return undefined;
         return parseJsonValue(text);
@@ -254,7 +254,7 @@ export class FlowProviderBroker {
     private async start(): Promise<string> {
         if (this.activeUrl) return this.activeUrl;
         if (this.starting) return this.starting;
-        if (!this.launch) throw new Error('CyberVinci/OpenCode CLI não foi encontrado no PATH.');
+        if (!this.launch) throw new Error('OpenCode CLI não foi encontrado no PATH.');
         this.starting = this.startHost();
         try {
             return await this.starting;
@@ -267,8 +267,6 @@ export class FlowProviderBroker {
         const port = await reservePort();
         const baseUrl = `http://127.0.0.1:${port}`;
         const environment = { ...process.env };
-        delete environment.CYBERVINCI_SERVER_PASSWORD;
-        delete environment.CYBERVINCI_SERVER_USERNAME;
         delete environment.OPENCODE_SERVER_PASSWORD;
         delete environment.OPENCODE_SERVER_USERNAME;
         const child = spawn(this.launch!.executable, [
@@ -281,7 +279,7 @@ export class FlowProviderBroker {
             windowsHide: true,
             stdio: ['ignore', 'pipe', 'pipe']
         });
-        if (!child.pid) throw new Error('Não foi possível iniciar o catálogo do CyberVinci/OpenCode.');
+        if (!child.pid) throw new Error('Não foi possível iniciar o catálogo do OpenCode.');
         this.child = child;
         child.stderr?.on('data', chunk => { this.stderr = `${this.stderr}${String(chunk)}`.slice(-16_384); });
         child.once('exit', () => {
@@ -292,7 +290,7 @@ export class FlowProviderBroker {
         });
         const deadline = Date.now() + STARTUP_TIMEOUT_MS;
         while (Date.now() < deadline) {
-            if (child.exitCode !== null) throw new Error(`CyberVinci/OpenCode encerrou durante a inicialização. ${this.stderr}`.trim());
+            if (child.exitCode !== null) throw new Error(`OpenCode encerrou durante a inicialização. ${this.stderr}`.trim());
             try {
                 const target = new URL('/provider', baseUrl);
                 target.searchParams.set('directory', path.resolve(this.options.workspaceRoot));
@@ -305,12 +303,12 @@ export class FlowProviderBroker {
             await new Promise(resolve => setTimeout(resolve, 100));
         }
         await this.stop();
-        throw new Error(`O catálogo do CyberVinci/OpenCode não respondeu. ${this.stderr}`.trim());
+        throw new Error(`O catálogo do OpenCode não respondeu. ${this.stderr}`.trim());
     }
 }
 
 export function findProviderHost(preferred?: FlowProviderHostKind): ProviderHostLaunch | undefined {
-    const kinds = preferred ? [preferred] : ['cybervinci', 'opencode'] as const;
+    const kinds = preferred ? [preferred] : ['opencode'] as const;
     const pathEntries = (process.env.PATH || process.env.Path || '').split(path.delimiter).filter(Boolean);
     for (const kind of kinds) {
         for (const entry of pathEntries) {
@@ -327,7 +325,7 @@ export function findProviderHost(preferred?: FlowProviderHostKind): ProviderHost
 
 export async function runProviderHostCommand(args: string[], preferred?: FlowProviderHostKind, stdio: StdioOptions = 'inherit'): Promise<number> {
     const launch = findProviderHost(preferred);
-    if (!launch) throw new Error('CyberVinci/OpenCode CLI não foi encontrado no PATH.');
+    if (!launch) throw new Error('OpenCode CLI não foi encontrado no PATH.');
     const child = spawn(launch.executable, [...launch.prefix, ...args], {
         cwd: process.cwd(),
         env: process.env,

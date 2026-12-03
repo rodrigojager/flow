@@ -1,4 +1,4 @@
-import { registerMessages, t } from '@cybervinci/flow-shared';
+import { registerMessages, t } from 'flow-studio-shared';
 import { FlowStandaloneProviderService } from './standalone-provider';
 import type { FlowFeature, FlowFeatureContext, FlowFeatureSecrets } from './features/types';
 

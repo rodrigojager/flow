@@ -14,7 +14,7 @@ const realSpawnSync = childProcess.spawnSync;
 const realSpawn = childProcess.spawn;
 const realFetch = globalThis.fetch;
 const executable = name => `${name}${process.platform === 'win32' ? '.exe' : ''}`;
-const appHost = path.resolve('Compiled Host', executable('cybervinci'));
+const appHost = path.resolve('Compiled Host', executable('ide-host'));
 const pathNode = path.resolve('Node Runtime', executable('node'));
 const workspace = process.cwd();
 const graphFile = path.join(workspace, 'graph with spaces.json');
@@ -26,10 +26,10 @@ test('compiled app host selects absolute PATH Node and preserves CLI boundaries'
     const command = '"C:\\Host Tools\\runner.exe" --mode safe';
     const session = await controller.start(graphFile, {
         workspace, port: 43210, token: 'host-test-token',
-        providerHost: 'cybervinci', providerExec: [`host=${command}`],
+        providerHost: 'opencode', providerExec: [`host=${command}`],
         toolExec: [`tool=${command}`], playbookExec: [`book=${command}`], memoryExec: command,
         allowGraphRunners: true, allowGraphTools: true,
-        allowCommands: [command], allowRunnerHosts: ['cybervinci']
+        allowCommands: [command], allowRunnerHosts: ['opencode']
     });
     assert.equal(fixture.probes.length, 1);
     assert.equal(fixture.probes[0].file, pathNode);
@@ -39,9 +39,9 @@ test('compiled app host selects absolute PATH Node and preserves CLI boundaries'
     assert.match(args[0], /[\\/]flow[^\\/]*[\\/]lib[\\/]index\.js$/);
     assert.deepEqual(args.slice(1), [
         'serve', graphFile, '--host', '127.0.0.1', '--port', '43210', '--workspace', workspace,
-        '--token', 'host-test-token', '--provider-host', 'cybervinci', '--memory-exec', command,
+        '--token', 'host-test-token', '--provider-host', 'opencode', '--memory-exec', command,
         '--provider-exec', `host=${command}`, '--tool-exec', `tool=${command}`, '--playbook-exec', `book=${command}`,
-        '--allow-command', command, '--allow-runner-host', 'cybervinci', '--allow-graph-tools', '--allow-graph-runners'
+        '--allow-command', command, '--allow-runner-host', 'opencode', '--allow-graph-tools', '--allow-graph-runners'
     ]);
     assert.equal(options.cwd, workspace);
     assert.equal(options.env, process.env);

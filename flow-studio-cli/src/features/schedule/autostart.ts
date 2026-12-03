@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import path from 'node:path';
-import { t } from '@cybervinci/flow-shared';
+import { t } from 'flow-studio-shared';
 
 /** The current user's Run key: no admin rights needed. */
 export const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';

@@ -1,5 +1,5 @@
 {
-  "version": "flow-studio/v2",
+  "format": "flow",
   "id": "news-monitor",
   "start": "start",
   "name": "$t{newsMonitor.name}",

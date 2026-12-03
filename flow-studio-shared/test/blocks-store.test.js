@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
-    FLOW_STUDIO_SCHEMA_VERSION,
+    FLOW_GRAPH_FORMAT,
     matchesRuleSet,
     runFlowStudioGraph,
     setLocale,
@@ -49,7 +49,7 @@ function storeGraph(stores) {
         next: index + 1 < stores.length ? `store-${index + 1}` : 'end'
     }));
     return {
-        version: FLOW_STUDIO_SCHEMA_VERSION,
+        format: FLOW_GRAPH_FORMAT,
         id: 'store-graph',
         name: 'Store graph',
         start: 'start',

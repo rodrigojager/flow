@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { nextRuns, t, type FlowStudioGraph } from '@cybervinci/flow-shared';
+import { nextRuns, t, type FlowStudioGraph } from 'flow-studio-shared';
 import { findGraphFiles } from '../input/graphs';
 import type { FlowFeature, FlowFeatureContext, FlowRouteHandler } from '../types';
 import { cliInvocation, daemonLaunchCommand, installAutostart, readAutostart, runValueName, uninstallAutostart } from './autostart';

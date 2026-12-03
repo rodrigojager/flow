@@ -1,4 +1,4 @@
-import type { FlowStudioGraph, FlowStudioValidationIssue, FlowStudioValidationResult } from '@cybervinci/flow-shared';
+import type { FlowStudioGraph, FlowStudioValidationIssue, FlowStudioValidationResult } from 'flow-studio-shared';
 import { Button, Icon } from '../../design';
 import { t } from '../../i18n';
 import { issueTarget } from '../../graph';

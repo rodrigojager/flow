@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import * as path from 'node:path';
 import type {
     FlowStudioAuthorResult,
@@ -11,7 +11,7 @@ import type {
     FlowStudioGraph,
     FlowStudioMemoryApproval,
     FlowStudioValidationResult
-} from '@cybervinci/flow-shared';
+} from 'flow-studio-shared';
 
 export interface FlowStudioControllerOptions {
     /** Host-only absolute Node/Bun executable path; never sourced from a graph or tool arguments. */
@@ -22,7 +22,7 @@ export interface FlowStudioControllerOptions {
     token?: string;
     provider?: string;
     model?: string;
-    providerHost?: 'flow' | 'cybervinci' | 'opencode';
+    providerHost?: 'flow' | 'opencode';
     providerExec?: string[];
     toolExec?: string[];
     playbookExec?: string[];
@@ -91,7 +91,7 @@ export class FlowStudioController {
         const runtime = resolveRuntime(options.runtimePath);
         const port = options.port || await reservePort(host);
         const token = options.token || randomBytes(24).toString('base64url');
-        const cliScript = createRequire(import.meta.url).resolve('@cybervinci/flow/lib/index.js');
+        const cliScript = createRequire(import.meta.url).resolve('flow-studio-cli/lib/index.js');
         const args = [cliScript, 'serve', graph, '--host', host, '--port', String(port), '--workspace', workspace, '--token', token];
         appendOption(args, '--provider', options.provider);
         appendOption(args, '--model', options.model);
@@ -287,7 +287,7 @@ function parseArgs(argv: string[]): { positionals: string[]; values: Map<string,
 
 function forwardToCli(argv: string[]): number {
     const runtime = resolveRuntime();
-    const cliScript = createRequire(import.meta.url).resolve('@cybervinci/flow/lib/index.js');
+    const cliScript = createRequire(import.meta.url).resolve('flow-studio-cli/lib/index.js');
     const result = spawnSync(runtime, [cliScript, ...argv], { stdio: 'inherit', windowsHide: true });
     if (result.error) throw result.error;
     return result.status ?? 1;
@@ -441,22 +441,20 @@ function numberValue(value: string | undefined): number | undefined {
     return result;
 }
 
-function providerHostValue(value: string | undefined): 'flow' | 'cybervinci' | 'opencode' | undefined {
+function providerHostValue(value: string | undefined): 'flow' | 'opencode' | undefined {
     if (!value) return undefined;
-    if (value === 'flow' || value === 'cybervinci' || value === 'opencode') return value;
+    if (value === 'flow' || value === 'opencode') return value;
     throw new Error(`Provider host inválido: ${value}`);
 }
 
 function defaultGraphFile(): string {
-    const preferred = path.resolve('flow.graph.json');
-    const legacy = path.resolve('flow-studio.graph.json');
-    return existsSync(preferred) || !existsSync(legacy) ? preferred : legacy;
+    return path.resolve('flow.graph.json');
 }
 
 function printUsage(): void {
-    process.stdout.write(`Flow Controller para CyberVinci/OpenCode\n\n`);
+    process.stdout.write(`Flow Controller para OpenCode\n\n`);
     process.stdout.write(`  flow-controller open <grafo> [--workspace <pasta>] [--provider-exec chave=comando] [--playbook-exec id=comando] [--memory-exec comando]\n`);
     process.stdout.write(`  flow-controller serve <grafo> [--port <porta>] [--simulate]\n`);
     process.stdout.write(`  flow-controller template|validate|run|author|tui ...\n\n`);
-    process.stdout.write(`O plugin CyberVinci/OpenCode usa FlowStudioController diretamente e mantém o CLI como fonte única de execução.\n`);
+    process.stdout.write(`O plugin OpenCode usa FlowStudioController diretamente e mantém o CLI como fonte única de execução.\n`);
 }

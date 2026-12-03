@@ -1,4 +1,4 @@
-import { registerMessages, type FlowMessageBundles } from '@cybervinci/flow-shared';
+import { registerMessages, type FlowMessageBundles } from 'flow-studio-shared';
 
 /** Terminal editor labels, prompts and notices (namespace `tui`). */
 export const TUI_MESSAGES: FlowMessageBundles = {

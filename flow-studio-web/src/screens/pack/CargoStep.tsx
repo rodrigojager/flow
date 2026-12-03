@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { FlowStudioGraph, FlowStudioModelProfile } from '@cybervinci/flow-shared';
+import type { FlowStudioGraph, FlowStudioModelProfile } from 'flow-studio-shared';
 import { Button, Icon, Segmented } from '../../design';
 import { t } from '../../i18n';
 import { switchable, type PackForm, type PackResult, type PortabilityItem } from './model';

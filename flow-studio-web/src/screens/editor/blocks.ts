@@ -3,7 +3,7 @@
  * (`editor.palette.groups.<group>`, `editor.palette.items.<item>.label|description`); default node names come from
  * the graph bundle (`graph.types.<type>`). Defaults only use fields of PLAN-graphspec.md.
  */
-import type { FlowStudioGraph, FlowStudioNode, FlowStudioNodeType, FlowStudioTrigger } from '@cybervinci/flow-shared';
+import type { FlowStudioGraph, FlowStudioNode, FlowStudioNodeType, FlowStudioTrigger } from 'flow-studio-shared';
 import { NODE_TYPE_META, type NodeFamily } from '../../graph';
 import type { IconName } from '../../design/icons';
 import { t } from '../../i18n';
@@ -93,7 +93,7 @@ const reviewSurface = () => ({
 
 /** The config a new node of this palette item starts with. */
 function defaults(entry: PaletteItem, id: string): Partial<FlowStudioNode> {
-    const binding = (effort: 'medium' | 'high') => ({ providerId: 'cybervinci', runnerId: 'cybervinci', reasoningEffort: effort, serviceTier: 'default' as const });
+    const binding = (effort: 'medium' | 'high') => ({ providerId: 'codex', runnerId: 'codex', reasoningEffort: effort, serviceTier: 'default' as const });
     switch (entry.id) {
         case 'input': return { outputs: { request: 'flow.request' } };
         case 'agent': return { prompt: '', provider: binding('high'), rag: {} };

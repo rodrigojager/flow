@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { t } from '@cybervinci/flow-shared';
+import { t } from 'flow-studio-shared';
 import { defaultFlowConfigRoot } from '../../standalone-provider';
 import { workspaceKey } from '../schedule/registry';
 

@@ -28,7 +28,7 @@ export class FlowStudioControllerPool {
 
     async get(context: FlowStudioToolWorkspace, file?: string, openBrowser = false): Promise<{ controller: FlowStudioController; file: string }> {
         const worktree = await fs.realpath(path.resolve(context.worktree));
-        const requestedFile = file || await defaultGraphFile(context.directory);
+        const requestedFile = file || defaultGraphFile(context.directory);
         const resolvedFile = await resolveInsideWorktree(worktree, path.resolve(context.directory, requestedFile));
         if (this.stopped) throw poolStoppedError();
         if (context.abort.aborted) throw callerAbortedError();
@@ -115,20 +115,8 @@ export class FlowStudioControllerPool {
     }
 }
 
-async function defaultGraphFile(directory: string): Promise<string> {
-    const preferred = path.resolve(directory, 'flow.graph.json');
-    const legacy = path.resolve(directory, 'flow-studio.graph.json');
-    try {
-        await fs.access(preferred);
-        return preferred;
-    } catch {
-        try {
-            await fs.access(legacy);
-            return legacy;
-        } catch {
-            return preferred;
-        }
-    }
+function defaultGraphFile(directory: string): string {
+    return path.resolve(directory, 'flow.graph.json');
 }
 
 type FlowStudioSessionIdentity = NonNullable<FlowStudioController['activeSession']>;

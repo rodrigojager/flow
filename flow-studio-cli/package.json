@@ -1,7 +1,7 @@
 {
-  "name": "@cybervinci/flow",
-  "version": "1.75.0",
-  "description": "Flow CLI and local visual server for CyberVinci graphs",
+  "name": "flow-studio-cli",
+  "version": "2.0.0",
+  "description": "Flow CLI and local visual server for Flow graphs",
   "license": "EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0",
   "bin": {
     "flow": "lib/index.js"
@@ -17,7 +17,7 @@
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('lib',{recursive:true,force:true})\"",
     "build": "npm run clean && tsc -b tsconfig.json --force && npm run copy-web && npm run build:runtime && npm run vendor-host",
-    "copy-web": "node -e \"const fs=require('node:fs');const from='../flow-studio-web/dist';if(!fs.existsSync(from+'/index.html')){console.error('flow-studio-web build not found: build @cybervinci/flow-studio-web first');process.exit(1)}fs.rmSync('lib/web',{recursive:true,force:true});fs.cpSync(from,'lib/web',{recursive:true})\"",
+    "copy-web": "node -e \"const fs=require('node:fs');const from='../flow-studio-web/dist';if(!fs.existsSync(from+'/index.html')){console.error('flow-studio-web build not found: build flow-studio-web first');process.exit(1)}fs.rmSync('lib/web',{recursive:true,force:true});fs.cpSync(from,'lib/web',{recursive:true})\"",
     "build:runtime": "node scripts/build-runtime.mjs",
     "vendor-host": "node -e \"const fs=require('node:fs');const from='../flow-studio-host/src-tauri/target/release/flow-host.exe';if(!fs.existsSync(from)){console.warn('flow-host.exe not found: build it with npm run build:host from the repository root; flow pack needs it');process.exit(0)}fs.mkdirSync('lib/host',{recursive:true});fs.copyFileSync(from,'lib/host/flow-host.exe')\"",
     "catalog:update": "node scripts/update-provider-catalog.mjs",
@@ -27,7 +27,6 @@
   },
   "dependencies": {
     "@clack/prompts": "1.9.0",
-    "@cybervinci/flow-shared": "1.75.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@resvg/resvg-wasm": "2.6.2",
     "chalk": "^4.1.2",
@@ -35,6 +34,8 @@
     "dejavu-fonts-ttf": "2.37.3",
     "echarts": "5.6.0",
     "fast-xml-parser": "5.12.1",
+    "fflate": "0.8.3",
+    "flow-studio-shared": "2.0.0",
     "grammy": "1.48.0",
     "jsonpath-plus": "11.3.0",
     "nodemailer": "10.6.3",

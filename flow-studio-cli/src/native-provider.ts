@@ -1,4 +1,4 @@
-import type { FlowStudioProviderAdapter, FlowStudioRunnerOutput } from '@cybervinci/flow-shared';
+import type { FlowStudioProviderAdapter, FlowStudioRunnerOutput } from 'flow-studio-shared';
 import { FlowStandaloneProviderService, type FlowStandaloneCredential, type FlowStandaloneProtocol } from './standalone-provider';
 
 const DEFAULT_ENDPOINTS: Record<string, string> = {
@@ -56,7 +56,7 @@ export async function runStandaloneProviderText(
     const modelProvider = model && isRecord(model.provider) ? model.provider : {};
     const packageName = stringValue(modelProvider.npm) || stringValue(provider.npm);
     const baseURL = credential?.baseURL || stringValue(modelProvider.api) || stringValue(provider.api) || DEFAULT_ENDPOINTS[providerId];
-    if (!baseURL) throw new Error(`O provider "${providerId}" exige uma Base URL no modo standalone. Reconecte-o e informe o endpoint, ou use CyberVinci/OpenCode como host opcional.`);
+    if (!baseURL) throw new Error(`O provider "${providerId}" exige uma Base URL no modo standalone. Reconecte-o e informe o endpoint, ou use OpenCode como host opcional.`);
     const protocol = credential?.protocol && credential.protocol !== 'auto' ? credential.protocol : inferProtocol(packageName, providerId);
     return protocol === 'anthropic'
         ? callAnthropic(baseURL, credential, modelId, prompt, maxOutput, signal)

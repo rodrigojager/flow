@@ -2,6 +2,53 @@
 
 What each delivery changed and why, newest first. One entry per approved delivery, not per commit.
 
+## 2.0.0
+
+### One format, the Runs, Needs you and Templates screens, shareable templates (2026-12-03)
+
+- **What changed:**
+  - Every Flow file format is unversioned. A graph says `"format": "flow"`, and the only default graph file name is
+    `flow.graph.json`. A file with another marker gets one message naming the expected marker; run records,
+    checkpoints, memory stores, the provider catalog and model profiles written by 1.75.0 are skipped by listings and
+    refused by the operations that need them, never overwritten. The health answer reports the product version and
+    the graph format separately.
+  - The Studio sends its language in `Accept-Language` on every request, and the server answers validation and API
+    messages in it; a run keeps the language of the request that started it, and daemon runs use the daemon's.
+  - **Runs** lists every run of the workspace, 50 per page, with server-side filters (status, flow, origin, period,
+    search), status counts, and open, replay and cancel actions. `flow runs [--json]` gives the same list.
+  - **Needs you** lists every dialog and gate waiting for an answer, sorted by due time then age, answered in place,
+    with a counter on the menu entry. `flow inbox [--json]` gives the same list.
+  - **Templates**: shipped and personal templates (a per-user library), created from any flow with chosen files,
+    presets and connector definitions, exported to one `.flow-template.zip`, imported from a file, a drop or an https
+    link, and inspected (commands, hosts, connectors, secrets by name, files) before first use. Import runs and
+    installs nothing; hostile archives (paths outside the folder, too many entries, over 20 MB, wrong hashes) are
+    refused with their own reason. `flow template save|export|import|inspect|delete|<id>` and `flow templates` do the
+    same with `--json`. The pt-BR menu reads "Templates".
+  - Dialog inputs: "select all" is a control of the multiple-choice input; a choice input accepts a typed value by
+    default (`acceptTypedValue: false` turns it off) and the answer says which values were typed; a slider gains a
+    box for the exact number. `flow answer` takes `--data` and prints JSON with `--json`.
+  - The CLI loads chart, mail, Telegram, MCP, scraping and feed modules on first use only. The sample flow, the default
+    profile descriptions and the AI authoring prompt follow the request language.
+  - The discontinued vendor integration left the product (runner, provider, default profile, memory location, texts);
+    the shared IDE memory now lives in Flow's own configuration folder. Packages are unscoped: `flow-studio-cli`,
+    `flow-studio-shared`, `flow-studio-web`, `flow-studio-opencode`. The IDE web view hooks (theme, open graph) stay.
+  - Review fixes: a template never carries or writes `.env` files or anything under `.git/` or `.flow-studio/`, and a
+    connector whose environment holds a plain-text value cannot be saved into a template (store it in the vault).
+- **Why:** three Studio menu entries were "Coming soon"; version marks named formats nobody else holds; a Studio in
+  one language showed server text in another; dialogs could offer contradictory choices; the CLI loaded every heavy
+  module at start; and the product still named a runner nobody can use.
+- **Edit an existing graph file:** replace `"version": "flow-studio/v2"` with `"format": "flow"`; rename
+  `flow-studio.graph.json` to `flow.graph.json`; point model profiles and agent nodes that used the removed runner at
+  `codex` or `opencode`, then check the file with `flow validate`. Run history from 1.75.0 is
+  not shown; memories kept under the old IDE folder are not moved. Apps packed with 1.x keep a 1.x shared runtime.
+- **Decisions:** one unversioned marker per kind of file (ADR-0007), one catalog per surface with the Studio's
+  language sent to the server (ADR-0004), dialog input rules inside the A2UI subset (ADR-0003), templates as one
+  inspected zip with secrets by name (ADR-0010, ADR-0012), surface priorities (ADR-0013), Codex and OpenCode as the
+  only external runners with unscoped packages (ADR-0014). Proposed with this delivery: heavy modules load on first
+  use (ADR-0015).
+- **See it:** `flow serve --simulate`, open the Studio, then Templates → a shipped template → Use template, run it, and
+  answer it in Needs you; or `flow template export news-monitor` and `flow template inspect news-monitor.flow-template.zip --json`.
+
 ## 1.75.0
 
 ### Scheduled, connected, interactive and packageable flows, with a new Studio (2026-12-02)

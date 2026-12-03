@@ -1,7 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import {
+    locale,
+    processLocale,
     runFlowStudioGraph,
     t,
+    withLocale,
     type FlowStudioCheckpoint,
     type FlowStudioContext,
     type FlowStudioDialogAnswer,
@@ -11,11 +14,11 @@ import {
     type FlowStudioInteractionEnvelope,
     type FlowStudioRunRequest,
     type FlowStudioRunResult,
-    type FlowStudioToolDecision
-} from '@cybervinci/flow-shared';
+    type FlowStudioToolDecision,
+    FLOW_RUN_FORMAT
+} from 'flow-studio-shared';
 import {
     FlowStudioFileRunStore,
-    FLOW_STUDIO_RUN_RECORD_VERSION,
     type FlowStudioRunLease,
     type FlowStudioRunRecord,
     type FlowStudioRunTrigger
@@ -87,7 +90,7 @@ export class FlowStudioRunManager {
             const runId = randomBytes(16).toString('hex');
             const now = new Date().toISOString();
             const record: FlowStudioRunRecord = {
-                version: FLOW_STUDIO_RUN_RECORD_VERSION,
+                format: FLOW_RUN_FORMAT,
                 id: runId,
                 graph: clone(options.graph),
                 input: clone(options.input || {}),
@@ -95,6 +98,7 @@ export class FlowStudioRunManager {
                 createdAt: now,
                 updatedAt: now,
                 parentRunId,
+                locale: locale(),
                 ...(options.trigger ? { trigger: clone(options.trigger) } : {}),
                 events: [],
                 checkpoints: [],
@@ -220,7 +224,8 @@ export class FlowStudioRunManager {
     private launch(record: FlowStudioRunRecord, options: FlowStudioRunLaunchOptions, resume: FlowStudioRunRequest['resume'], lease: FlowStudioRunLease): void {
         const controller = new AbortController();
         this.active.set(record.id, controller);
-        const completion = (async (): Promise<FlowStudioRunRecord> => {
+        // The whole execution, including a resume, produces its texts in the language the run started with.
+        const completion = withLocale(record.locale ?? processLocale(), () => (async (): Promise<FlowStudioRunRecord> => {
             let current = clone(record);
             let persistence = Promise.resolve();
             let persistenceFailure: unknown;
@@ -310,7 +315,7 @@ export class FlowStudioRunManager {
                 }
             }
             return clone(current);
-        })();
+        })());
         this.completions.set(record.id, completion);
     }
 
@@ -435,7 +440,7 @@ function terminalPersistenceReceipt(record: FlowStudioRunRecord, error: string, 
         at: record.updatedAt
     };
     const receipt: FlowStudioRunRecord = {
-        version: record.version,
+        format: record.format,
         id: record.id,
         graph: clone(record.graph),
         input: clone(record.input),
@@ -484,7 +489,7 @@ function compactCheckpoint(checkpoint: FlowStudioCheckpoint): FlowStudioCheckpoi
         id: checkpoint.id,
         runId: checkpoint.runId,
         graphId: checkpoint.graphId,
-        graphVersion: checkpoint.graphVersion,
+        graphFormat: checkpoint.graphFormat,
         graphDigest: checkpoint.graphDigest,
         nodeId: checkpoint.nodeId,
         nextNodeId: checkpoint.nextNodeId,

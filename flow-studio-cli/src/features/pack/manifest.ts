@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { entryFields, entrySchema, t, type FlowStudioGraph, type FlowStudioNode } from '@cybervinci/flow-shared';
+import { entryFields, entrySchema, t, type FlowStudioGraph, type FlowStudioNode } from 'flow-studio-shared';
 import { FlowStandaloneProviderService } from '../../standalone-provider';
 import { readMcpConfig, type FlowMcpWorkspaceConfig } from '../mcp/mcp-service';
 import { workspaceSettingsFile } from '../notify/settings';
@@ -187,7 +187,8 @@ function workspaceEntry(workspaceRoot: string, file: string): string | undefined
     return `workspace/${relative.split(path.sep).join('/')}`;
 }
 
-function referencedFiles(node: FlowStudioNode): string[] {
+/** The workspace files a node refers to: its RAG file, context files and subgraph or playbook graph files. */
+export function referencedFiles(node: FlowStudioNode): string[] {
     const files: string[] = [];
     if (node.rag?.filePath) files.push(node.rag.filePath);
     files.push(...(node.context?.filePaths || []));

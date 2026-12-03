@@ -1,15 +1,15 @@
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import * as cheerio from 'cheerio';
-import { JSONPath } from 'jsonpath-plus';
+import type * as Cheerio from 'cheerio';
+import type * as JsonPathPlus from 'jsonpath-plus';
 import {
     FLOW_STUDIO_MAX_NODE_OUTPUT_BYTES,
     t,
     type FlowStudioHttpRequest,
     type FlowStudioHttpResponse,
     type FlowStudioHttpService
-} from '@cybervinci/flow-shared';
+} from 'flow-studio-shared';
 import type { FlowFeatureSecrets } from '../types';
 
 /** Longest wait a `Retry-After` header may impose between two attempts. */
@@ -61,9 +61,14 @@ export async function fetchWithRetries(url: string, init: RequestInit, options: 
 
 const BLOCK_ELEMENTS = 'p, div, li, dt, dd, h1, h2, h3, h4, h5, h6, tr, td, th, section, article, header, footer, nav, aside, main, blockquote, pre, ul, ol, table, title';
 
+/** cheerio, loaded on the first page parsed so that starting the CLI does not load it. */
+function loadCheerio(): typeof Cheerio {
+    return require('cheerio') as typeof Cheerio;
+}
+
 /** Visible text of an HTML page: scripts, styles and templates removed, whitespace collapsed. */
 export function pageText(html: string): string {
-    const $ = cheerio.load(html);
+    const $ = loadCheerio().load(html);
     $('script, style, noscript, template, svg').remove();
     // Block elements end words; without a separator their texts would run together.
     $(BLOCK_ELEMENTS).after(' ');
@@ -74,7 +79,7 @@ export function pageText(html: string): string {
 
 /** Text of every element matching `selector`, or the value of `attr` when given; empty values are left out. */
 export function extractCss(html: string, selector: string, attr?: string): string[] {
-    const $ = cheerio.load(html);
+    const $ = loadCheerio().load(html);
     return $(selector).toArray()
         .map(element => attr ? $(element).attr(attr) : $(element).text().replace(/\s+/g, ' ').trim())
         .filter((value): value is string => typeof value === 'string' && value.length > 0);
@@ -82,6 +87,7 @@ export function extractCss(html: string, selector: string, attr?: string): strin
 
 /** Every value matched by `jsonPath`, always as a list. */
 export function extractJsonPath(json: unknown, jsonPath: string): unknown[] {
+    const { JSONPath } = require('jsonpath-plus') as typeof JsonPathPlus;
     return JSONPath({ path: jsonPath, json: json as object, wrap: true }) as unknown[];
 }
 

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import nodemailer from 'nodemailer';
+import type * as Nodemailer from 'nodemailer';
 import type { FlowSmtpSettings } from './settings';
 
 export interface FlowEmailMessage {
@@ -16,6 +16,8 @@ export interface FlowEmailSender {
 
 /** SMTP sender on nodemailer; `password` is resolved from the vault by the caller and never stored. */
 export function createSmtpSender(settings: FlowSmtpSettings, password?: string): FlowEmailSender {
+    // nodemailer is loaded when a sender is created, so that starting the CLI does not load it.
+    const nodemailer = require('nodemailer') as typeof Nodemailer;
     const transport = nodemailer.createTransport({
         host: settings.host,
         port: settings.port,

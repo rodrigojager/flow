@@ -1,8 +1,10 @@
 import { mkdir, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { gzipSync } from 'node:zlib';
 import path from 'node:path';
 import process from 'node:process';
 
+const { FLOW_PROVIDER_CATALOG_FORMAT } = createRequire(import.meta.url)('flow-studio-shared');
 const source = process.env.FLOW_MODELS_URL || 'https://models.dev/api.json';
 const target = path.resolve('src/provider-catalog.snapshot.json.gz');
 const response = await fetch(source, {
@@ -23,7 +25,7 @@ for (const value of Object.values(catalog)) {
 if (providers < 50 || models < 500) throw new Error(`Catalog is unexpectedly small (${providers} providers, ${models} models).`);
 
 const payload = JSON.stringify({
-    schema: 'flow-provider-catalog/v1',
+    format: FLOW_PROVIDER_CATALOG_FORMAT,
     source,
     generatedAt: new Date().toISOString(),
     providers: catalog

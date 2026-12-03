@@ -1,6 +1,6 @@
 import { type Plugin, tool } from '@opencode-ai/plugin';
 import { randomBytes } from 'node:crypto';
-import type { FlowStudioContext, FlowStudioGateResult, FlowStudioGraph } from '@cybervinci/flow-shared';
+import type { FlowStudioContext, FlowStudioGateResult, FlowStudioGraph } from 'flow-studio-shared';
 import { FlowStudioControllerPool } from './controller-pool.js';
 import type { FlowStudioControllerOptions, FlowStudioRunRecord } from './controller.js';
 
@@ -198,7 +198,7 @@ function normalizePluginOptions(options: Record<string, unknown> | undefined): O
         runtimePath: options?.runtimePath as string | undefined,
         provider: typeof options?.provider === 'string' ? options.provider : undefined,
         model: typeof options?.model === 'string' ? options.model : undefined,
-        providerHost: options?.providerHost === 'flow' ? 'flow' : options?.providerHost === 'opencode' ? 'opencode' : options?.providerHost === 'cybervinci' ? 'cybervinci' : undefined,
+        providerHost: options?.providerHost === 'flow' ? 'flow' : options?.providerHost === 'opencode' ? 'opencode' : undefined,
         providerExec: strings(options?.providerExec),
         toolExec: strings(options?.toolExec),
         playbookExec: strings(options?.playbookExec),

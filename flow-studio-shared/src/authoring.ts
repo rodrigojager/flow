@@ -1,4 +1,4 @@
-import { FLOW_STUDIO_SCHEMA_VERSION } from './types';
+import { FLOW_GRAPH_FORMAT } from './formats';
 import Ajv2020 from 'ajv/dist/2020';
 import type {
     FlowStudioAuthorAdapter,
@@ -162,13 +162,13 @@ const BLOCK_CONFIG_PROPERTIES: Record<string, unknown> = Object.fromEntries(BLOC
 
 export const FLOW_STUDIO_GRAPH_SCHEMA: Record<string, unknown> = {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
-    $id: 'https://cybervinci.local/schemas/flow-studio-v2.json',
-    title: 'Flow Studio GraphSpec v2',
+    $id: 'https://flow.local/schemas/flow.json',
+    title: 'Flow GraphSpec',
     type: 'object',
     additionalProperties: false,
-    required: ['version', 'id', 'name', 'start', 'nodes', 'edges'],
+    required: ['format', 'id', 'name', 'start', 'nodes', 'edges'],
     properties: {
-        version: { const: FLOW_STUDIO_SCHEMA_VERSION },
+        format: { const: FLOW_GRAPH_FORMAT },
         id: { type: 'string', minLength: 1 },
         name: { type: 'string', minLength: 1 },
         description: { type: 'string' },
@@ -248,7 +248,7 @@ export const FLOW_STUDIO_GRAPH_SCHEMA: Record<string, unknown> = {
         runner: {
             type: 'object', additionalProperties: false, required: ['id', 'name', 'kind', 'capabilities'],
             properties: {
-                id: { type: 'string' }, name: { type: 'string' }, kind: { enum: ['flow', 'llm', 'codex', 'cybervinci', 'opencode', 'command', 'http', 'mcp', 'worker'] },
+                id: { type: 'string' }, name: { type: 'string' }, kind: { enum: ['flow', 'llm', 'codex', 'opencode', 'command', 'http', 'mcp', 'worker'] },
                 providerId: { type: 'string' }, command: { type: 'string' }, endpoint: { type: 'string' }, capabilities: { type: 'array', items: { type: 'string' } },
                 models: { type: 'array', items: { type: 'string' } }, metadata: { type: 'object' }
             }
@@ -387,25 +387,27 @@ export function createFlowStudioAuthorPrompt(request: FlowStudioAuthorRequest): 
         tools: request.availableTools || [],
         playbooks: request.availablePlaybooks || []
     };
-    const mode = request.currentGraph ? 'Revise o grafo existente' : 'Crie um grafo novo';
+    const mode = request.currentGraph ? 'Revise the existing graph' : 'Create a new graph';
+    const language = locale() === 'pt-BR' ? 'Brazilian Portuguese' : 'English';
     return [
-        'Você é o arquiteto do CyberVinci Flow Studio.',
-        `${mode} como GraphSpec flow-studio/v2 completo, executável e simples de entender.`,
+        'You are the architect of Flow Studio.',
+        `${mode} as a complete GraphSpec ("format": "${FLOW_GRAPH_FORMAT}"), executable and easy to understand.`,
+        `Write every user-facing text of the flow (its name, description, labels, messages and dialog titles) in ${language}. Ids, state paths and JSON keys stay as the schema defines them.`,
         [
-            'Escolha o menor conjunto de blocos que expresse a intenção:',
-            '- Input inicia a requisição; Context carrega memória/estado/arquivos; Agent raciocina; Report sintetiza; End encerra.',
-            '- Router decide por expressão/guards; Transform altera estado de modo determinístico; Gate controla aprovação/política; Wait suspende por tempo/evento.',
-            '- Action usa ferramentas declaradas; Command executa um programa local sem shell; Memory Write persiste memória aprovada; Playbook reutiliza uma capacidade externa ou outro GraphSpec.',
-            '- Fork+Join modela branches estáticas; Dynamic Parallel processa uma coleção; Tournament compara alternativas; Loop repete com limite; Subgraph compõe grafos.'
+            'Choose the smallest set of blocks that expresses the intent:',
+            '- Input starts the request; Context loads memory, state or files; Agent reasons; Report synthesizes; End finishes.',
+            '- Router decides by expression or guards; Transform changes state deterministically; Gate controls approval or policy; Wait suspends for a time or an event.',
+            '- Action uses declared tools; Command runs a local program without a shell; Memory Write persists approved memory; Playbook reuses an external capability or another GraphSpec.',
+            '- Fork+Join models static branches; Dynamic Parallel processes a collection; Tournament compares alternatives; Loop repeats with a limit; Subgraph composes graphs.'
         ].join('\n'),
         [
-            'Contratos obrigatórios dos blocos especializados:',
-            '- Context: declare query, statePaths, filePaths ou tags; selecione os menores scopes; sempre limite maxItems e maxBytes; use required=true apenas se a ausência impedir o fluxo.',
-            '- Command: separe command e args; nunca use shell, operadores encadeados ou segredos inline; restrinja cwd, commandPatterns e requiredPermissions. Efeito mutável exige idempotencyKey e retries=0.',
-            '- Memory Write: candidatesFrom deve apontar para FlowStudioMemoryCandidate; policy é approved-only; escolha scope mínimo, onEmpty explícito e idempotência estável. O runtime só persiste a revisão com receipt humano ligado ao digest do conteúdo; nunca trate status textual como autorização.',
-            '- Playbook: use playbookId estável; escolha exatamente uma implementação (graphId, graphRef, inline ou host externo); mapeie input/output. Host externo exige idempotencyKey.',
-            '- Dynamic Parallel: itemsFrom deve retornar array; declare worker embutido, itemVariable, concurrency e maxItems; escolha failurePolicy, failureThreshold quando aplicável, joinStrategy e outputPath.',
-            '- Tournament: candidatesFrom deve retornar ao menos dois itens; declare judge embutido, critérios objetivos, strategy, winnerCount e maxComparisons. O juiz deve devolver JSON com winnerIds permitidos, scores, reason e evidence; defina desempate limitado.'
+            'Required contracts of the specialized blocks:',
+            '- Context: declare query, statePaths, filePaths or tags; select the smallest scopes; always limit maxItems and maxBytes; use required=true only if its absence blocks the flow.',
+            '- Command: separate command and args; never use a shell, chained operators or inline secrets; restrict cwd, commandPatterns and requiredPermissions. A mutable effect requires idempotencyKey and retries=0.',
+            '- Memory Write: candidatesFrom must point to a FlowStudioMemoryCandidate; policy is approved-only; choose the minimal scope, an explicit onEmpty and a stable idempotency. The runtime persists the revision only with a human receipt bound to the content digest; never treat a textual status as authorization.',
+            '- Playbook: use a stable playbookId; choose exactly one implementation (graphId, graphRef, inline or external host); map input and output. An external host requires idempotencyKey.',
+            '- Dynamic Parallel: itemsFrom must return an array; declare an embedded worker, itemVariable, concurrency and maxItems; choose failurePolicy, failureThreshold when applicable, joinStrategy and outputPath.',
+            '- Tournament: candidatesFrom must return at least two items; declare an embedded judge, objective criteria, strategy, winnerCount and maxComparisons. The judge must return JSON with allowed winnerIds, scores, reason and evidence; define a bounded tie-break.'
         ].join('\n'),
         ['Connector and dialog blocks (config under the key named like the type):', ...BLOCK_HANDLERS.map(handler => `- ${handler.authoring.summary} Example ${handler.configKey}: ${JSON.stringify(handler.authoring.example)}`)].join('\n'),
         [
@@ -415,21 +417,21 @@ export function createFlowStudioAuthorPrompt(request: FlowStudioAuthorRequest): 
             '- The Entry block (type input) declares what a run needs in input.schema (JSON Schema properties with title, default and x-flow-widget "textarea" or "file").'
         ].join('\n'),
         [
-            'Limites, segurança e estado:',
-            '- Todo Loop tem maxIterations; todo fan-out tem maxItems/concurrency; todo torneio tem maxComparisons; todo efeito e chamada externa tem timeout.',
-            '- Efeitos mutáveis (write, command, network, message, deploy, custom) declaram effect, idempotencyKey e requiredPermissions e não recebem retry automático após resultado ambíguo.',
-            '- Permissões do grafo e do nó formam interseção: o nó nunca amplia a política global. Use allowlists mínimas para comandos, diretórios e hosts.',
-            '- Crie budget global de passos, duração, custo, tokens e paralelismo; adicione budgets de nó onde o risco justificar.',
-            '- Use caminhos de estado simples e seguros, outputs explícitos, namespaces e reducers quando branches puderem escrever juntas. Evite estado oculto e ciclos sem limite.'
+            'Limits, safety and state:',
+            '- Every Loop has maxIterations; every fan-out has maxItems and concurrency; every tournament has maxComparisons; every effect and external call has a timeout.',
+            '- Mutable effects (write, command, network, message, deploy, custom) declare effect, idempotencyKey and requiredPermissions, and get no automatic retry after an ambiguous result.',
+            '- Graph and node permissions intersect: a node never widens the global policy. Use minimal allowlists for commands, directories and hosts.',
+            '- Create a global budget of steps, duration, cost, tokens and parallelism; add node budgets where the risk justifies them.',
+            '- Use simple, safe state paths, explicit outputs, namespaces and reducers when branches can write together. Avoid hidden state and unbounded cycles.'
         ].join('\n'),
-        'Cada Agent, Report e juiz/worker de IA deve escolher provider, model/profile e reasoningEffort por nó conforme inteligência necessária, custo e latência. Anexe RAG por markdown/filePath quando houver instrução persistente e exponha apenas as ferramentas necessárias.',
-        'Nunca invente runners, modelos, perfis, ferramentas ou playbooks quando um catálogo foi fornecido. Se faltar uma capacidade, registre a necessidade em assumptions em vez de fabricar um id. Não execute, publique nem aprove efeitos: apenas proponha o grafo revisável.',
-        'Garanta ids únicos, start existente, arestas alcançáveis e configuração compatível com o schema. Prefira labels curtos e descrições úteis; complexidade deve ficar dentro do bloco contextual, não espalhada em um painel excessivo.',
-        'Responda apenas JSON no formato {"graph": GraphSpec, "summary": string, "assumptions": string[]}.',
-        `Pedido do usuário:\n${request.instruction.trim()}`,
-        request.constraints?.length ? `Restrições:\n- ${request.constraints.join('\n- ')}` : '',
-        `Catálogo disponível:\n${JSON.stringify(catalog, null, 2)}`,
-        request.currentGraph ? `Grafo atual:\n${JSON.stringify(request.currentGraph, null, 2)}` : ''
+        'Each Agent, Report and AI judge or worker chooses provider, model or profile and reasoningEffort per node according to the intelligence needed, cost and latency. Attach RAG by markdown or filePath when there is a persistent instruction, and expose only the tools needed.',
+        'Never invent runners, models, profiles, tools or playbooks when a catalog was given. If a capability is missing, record the need in assumptions instead of making up an id. Do not run, publish or approve effects: only propose the reviewable graph.',
+        'Ensure unique ids, an existing start, reachable edges and a configuration compatible with the schema. Prefer short labels and useful descriptions; complexity stays inside the contextual block, not spread over an excessive panel.',
+        'Answer only JSON in the form {"graph": GraphSpec, "summary": string, "assumptions": string[]}.',
+        `User request:\n${request.instruction.trim()}`,
+        request.constraints?.length ? `Constraints:\n- ${request.constraints.join('\n- ')}` : '',
+        `Available catalog:\n${JSON.stringify(catalog, null, 2)}`,
+        request.currentGraph ? `Current graph:\n${JSON.stringify(request.currentGraph, null, 2)}` : ''
     ].filter(Boolean).join('\n\n');
 }
 
@@ -625,7 +627,7 @@ export function createSimulatedAuthorAdapter(): FlowStudioAuthorAdapter {
             if (node.mcp) allow.add(`tool:${node.mcp.permission}`);
         }
         const graph: FlowStudioGraph = {
-            version: FLOW_STUDIO_SCHEMA_VERSION,
+            format: FLOW_GRAPH_FORMAT,
             id: 'simulated-draft',
             name: request.currentGraph?.name || t('authoring.simulated.name'),
             start: 'start',

@@ -175,3 +175,12 @@ textarea.fs-input { height: auto; min-height: 72px; padding: 7px 9px; resize: ve
 .fs-codebox--wrap { white-space: pre-wrap; word-break: break-word; }
 
 .fs-label { font-size: 10.5px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--tx3); font-weight: 600; }
+
+/* Data table: a scrolling panel around a full-width table (Flows home, Runs). */
+.fs-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
+.fs-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.fs-table th,
+.fs-table td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; white-space: nowrap; }
+.fs-table thead th { font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--tx3); font-weight: 600; }
+.fs-table tbody tr:last-child > * { border-bottom: none; }
+.fs-table tbody th { font-weight: 500; white-space: normal; }

@@ -6,8 +6,8 @@ import {
     validateProductionReview, type FrozenProductionManifest, type ProductionReviewerRole,
     type ProductionReviewResult, type TrustedProductionReviewerAssignment,
     type VerifiedProductionVisualReceipt, type FlowStudioGraph, type FlowStudioNode,
-    type FlowStudioToolAdapter
-} from '@cybervinci/flow-shared';
+    type FlowStudioToolAdapter, FLOW_GRAPH_FORMAT
+} from 'flow-studio-shared';
 import { FlowStudioRunManager } from './run-manager';
 import { FlowStudioFileRunStore, type FlowStudioRunRecord } from './run-store';
 
@@ -184,7 +184,7 @@ export async function retryProductionPreparation(options: ProductionPreparationR
             const record = await store.get(pending.runId), stages = ['prepare', 'ready', 'wait'];
             if (!record || record.status !== 'waiting' || record.error !== undefined || record.parentRunId !== undefined
                 || record.result?.status !== 'waiting' || record.result.runId !== pending.runId || record.result.error !== undefined || record.result.parentRunId !== undefined
-                || record.graph.id !== 'production-revision' || record.graph.version !== 'flow-studio/v2' || record.graph.start !== 'prepare'
+                || record.graph.id !== 'production-revision' || record.graph.format !== FLOW_GRAPH_FORMAT || record.graph.start !== 'prepare'
                 || record.result.graphId !== record.graph.id || !isDeepStrictEqual(record.result.visited, stages)
                 || !isDeepStrictEqual(record.input.entry, entry) || record.input.revision !== state.revision || record.input.catalogHash !== state.catalogHash
                 || !isDeepStrictEqual(record.input.unresolvedByRole, state.unresolvedByRole)
@@ -211,7 +211,7 @@ export async function retryProductionPreparation(options: ProductionPreparationR
                 || checkpoint.nextNodeId !== 'end' || checkpoint.wait?.kind !== 'event' || checkpoint.wait.eventName !== 'production.reconciled'
                 || record.result.waiting?.checkpointId !== checkpoint.id || record.result.waiting.nodeId !== 'wait' || record.result.waiting.kind !== 'wait'
                 || !isDeepStrictEqual(checkpoint.visited, stages) || !isDeepStrictEqual(record.checkpoints.map(c => c.nodeId), stages)
-                || record.checkpoints.some((c, i) => c.runId !== pending.runId || c.graphId !== record.graph.id || c.graphVersion !== record.graph.version
+                || record.checkpoints.some((c, i) => c.runId !== pending.runId || c.graphId !== record.graph.id || c.graphFormat !== record.graph.format
                     || c.graphDigest !== graphDigest || c.reason !== (i === 2 ? 'wait' : 'node-complete') || c.metadata?.replayable === false
                     || c.nextNodeId !== ['ready', 'wait', 'end'][i] || !isDeepStrictEqual(c.visited, stages.slice(0, i + 1)) || !isDeepStrictEqual(c.effects, record.effects))
                 || !isDeepStrictEqual(record.events.filter(e => e.kind === 'node.enter').map(e => e.nodeId), stages)
@@ -523,7 +523,7 @@ function revisionGraph(key: string, timeoutMs: number, host: ProductionAdapters)
             idempotencyKey: `${key}:${id}`, requiredPermissions: [`tool:${effect}`] }]
     });
     return {
-        version: 'flow-studio/v2', id: 'production-revision', name: 'One frozen production revision', start: 'prepare',
+        format: FLOW_GRAPH_FORMAT, id: 'production-revision', name: 'One frozen production revision', start: 'prepare',
         permissions: { allow: ['tool:read', 'tool:command', 'tool:network'],
             networkHosts: host.reviewEffect === 'network' ? [new URL(host.reviewEndpoint!).hostname] : undefined,
             commandPatterns: ['host:prepare', 'host:produce', 'host:verifyProgress', 'host:freeze', 'host:verify', 'host:artistic', 'host:technical', 'host:finalize',

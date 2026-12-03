@@ -2,7 +2,7 @@
  * Pure views of a run record for the run view: node states and active edges for the canvas, header metrics,
  * the open interaction (dialog, gate or wait) and memory candidates a gate may approve. Nothing here fetches.
  */
-import type { FlowStudioGraph, FlowStudioRunEvent } from '@cybervinci/flow-shared';
+import type { FlowStudioGraph, FlowStudioRunEvent } from 'flow-studio-shared';
 import type { RunRecord } from '../../api/client';
 import { edgeKeys, type GraphRunState, type NodeRunStatus } from '../../graph/model';
 

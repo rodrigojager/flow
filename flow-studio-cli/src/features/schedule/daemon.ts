@@ -8,7 +8,7 @@ import {
     validateFlowStudioGraph,
     type FlowStudioGraph,
     type FlowStudioTrigger
-} from '@cybervinci/flow-shared';
+} from 'flow-studio-shared';
 import type { FlowStudioCliOptions } from '../../cli';
 import { createLaunchBuilder, type FlowLaunchBuilder } from '../../launch';
 import { FlowStudioRunManager } from '../../run-manager';

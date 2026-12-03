@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { FlowStudioGraph } from '@cybervinci/flow-shared';
+import type { FlowStudioGraph } from 'flow-studio-shared';
 import { Button, Field } from '../../design';
 import { t } from '../../i18n';
 import { graphStructureProblems } from './graphOps';

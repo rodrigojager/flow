@@ -4,7 +4,7 @@
 This is the product repository of `flow`: only what the project needs to build, run, test and ship.
 
 ## Architecture
-An npm workspace in TypeScript: `flow-studio-shared` is the engine (GraphSpec v2 types, runner, validator, block registry, message registry), used by the `flow` CLI in `flow-studio-cli` (commands, TUI, local HTTP server, CLI features that provide the block services) and by the OpenCode/CyberVinci plugin in `flow-studio-opencode-controller`. New node types are handler modules in `flow-studio-shared/src/blocks/` listed in `BLOCK_HANDLERS`; their IO goes through services that CLI features give (`flow-studio-cli/src/features/`, listed in `FEATURES`), never through the engine itself.
+An npm workspace in TypeScript: `flow-studio-shared` is the engine (GraphSpec v2 types, runner, validator, block registry, message registry), used by the `flow` CLI in `flow-studio-cli` (commands, TUI, local HTTP server, CLI features that provide the block services) and by the OpenCode plugin in `flow-studio-opencode-controller`. New node types are handler modules in `flow-studio-shared/src/blocks/` listed in `BLOCK_HANDLERS`; their IO goes through services that CLI features give (`flow-studio-cli/src/features/`, listed in `FEATURES`), never through the engine itself.
 
 ## Conventions
 - TypeScript (strict null checks, CommonJS) compiled with `tsc -b`; tests run with `node --test` on the compiled `lib/`; no formatter or linter beyond the type checker.

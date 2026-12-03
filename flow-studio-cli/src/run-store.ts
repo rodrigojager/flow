@@ -10,11 +10,18 @@ import {
     type FlowStudioGraph,
     type FlowStudioRunEvent,
     type FlowStudioRunResult,
-    type FlowStudioRunStatus
-} from '@cybervinci/flow-shared';
+    type FlowStudioRunStatus,
+    type FlowLocale,
+    FLOW_RUN_FORMAT,
+    FLOW_RUN_SUMMARY_FORMAT,
+    hasFlowFormat
+} from 'flow-studio-shared';
 import './messages/runs';
+import { summarizeRun, type FlowRunSummary } from './run-summary';
 
-export const FLOW_STUDIO_RUN_RECORD_VERSION = 'flow-studio-run/v2' as const;
+/** Summaries sit in a subfolder, so the record listing and the retention count (`<root>/*.json`) never see them. */
+const SUMMARIES_FOLDER = 'summaries';
+
 export const FLOW_STUDIO_RUN_RECORD_MAX_BYTES = 256 * 1024 * 1024;
 export const FLOW_STUDIO_RUN_STORE_MAX_FILES = 500;
 export const FLOW_STUDIO_RUN_STORE_MAX_BYTES = 512 * 1024 * 1024;
@@ -31,14 +38,15 @@ export interface FlowStudioRunStoreLimits {
 }
 
 export interface FlowStudioRunTrigger {
-    kind: 'manual' | 'schedule';
+    /** `api` is a run started over HTTP by a client other than the Studio. */
+    kind: 'manual' | 'schedule' | 'api';
     triggerId?: string;
     /** ISO time the trigger was due. */
     scheduledFor?: string;
 }
 
 export interface FlowStudioRunRecord {
-    version: typeof FLOW_STUDIO_RUN_RECORD_VERSION;
+    format: typeof FLOW_RUN_FORMAT;
     id: string;
     graph: FlowStudioGraph;
     input: FlowStudioContext;
@@ -48,6 +56,8 @@ export interface FlowStudioRunRecord {
     parentRunId?: string;
     /** What started the run; absent for manual runs. */
     trigger?: FlowStudioRunTrigger;
+    /** The language the run's texts are produced in; absent means the process language. */
+    locale?: FlowLocale;
     events: FlowStudioRunEvent[];
     checkpoints: FlowStudioCheckpoint[];
     effects: FlowStudioEffectRecord[];
@@ -113,12 +123,94 @@ export class FlowStudioFileRunStore {
             const commit = this.retentionQueue.then(() => this.commitWithRetention(record, temporary, target, bytes));
             this.retentionQueue = commit.catch(() => undefined);
             await commit;
+            await this.writeSummary(summarizeRun(record));
         });
-        this.queues.set(record.id, pending);
+        await this.inRunQueue(record.id, pending);
+    }
+
+    /**
+     * The summary of every readable run, as written by whichever process last saved its record.
+     * A record without a valid summary is summarized now; a record that cannot be read (or has another format)
+     * is skipped; a summary whose record is gone is deleted.
+     */
+    async listSummaries(): Promise<FlowRunSummary[]> {
+        await this.initialize();
+        const folder = this.summariesFolder();
+        const [records, summaries] = await Promise.all([
+            fs.readdir(this.root, { withFileTypes: true }),
+            fs.readdir(folder, { withFileTypes: true }).catch(error => {
+                if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+                throw error;
+            })
+        ]);
+        const runIds = new Set(records.filter(entry => entry.isFile() && entry.name.endsWith('.json')).map(entry => entry.name.slice(0, -5)));
+        await Promise.all(summaries
+            .filter(entry => entry.isFile() && entry.name.endsWith('.json') && !runIds.has(entry.name.slice(0, -5)))
+            .map(entry => fs.rm(path.join(folder, entry.name), { force: true }).catch(() => undefined)));
+        const listed = await Promise.all([...runIds].map(async runId => {
+            try {
+                const stored = await this.readSummary(runId);
+                if (stored) return stored;
+                return await this.summarizeStoredRecord(runId);
+            } catch {
+                return undefined;
+            }
+        }));
+        return listed.filter((summary): summary is FlowRunSummary => Boolean(summary));
+    }
+
+    private summariesFolder(): string {
+        return path.join(this.root, SUMMARIES_FOLDER);
+    }
+
+    private summaryPathFor(runId: string): string {
+        assertRunId(runId);
+        return path.join(this.summariesFolder(), `${runId}.json`);
+    }
+
+    private async inRunQueue(runId: string, pending: Promise<void>): Promise<void> {
+        this.queues.set(runId, pending);
         try {
             await pending;
         } finally {
-            if (this.queues.get(record.id) === pending) this.queues.delete(record.id);
+            if (this.queues.get(runId) === pending) this.queues.delete(runId);
+        }
+    }
+
+    private async readSummary(runId: string): Promise<FlowRunSummary | undefined> {
+        try {
+            const parsed: unknown = JSON.parse(await fs.readFile(this.summaryPathFor(runId), 'utf-8'));
+            if (!hasFlowFormat(parsed, FLOW_RUN_SUMMARY_FORMAT) || (parsed as Partial<FlowRunSummary>).runId !== runId) return undefined;
+            return parsed as FlowRunSummary;
+        } catch {
+            return undefined;
+        }
+    }
+
+    /** Summarizes a record saved without a summary, in the run's queue so that it never overwrites a newer save. */
+    private async summarizeStoredRecord(runId: string): Promise<FlowRunSummary | undefined> {
+        let summary: FlowRunSummary | undefined;
+        const previous = this.queues.get(runId) || Promise.resolve();
+        const pending = previous.catch(() => undefined).then(async () => {
+            const record = await this.get(runId);
+            if (!record) return;
+            summary = summarizeRun(record);
+            await this.writeSummary(summary);
+        });
+        await this.inRunQueue(runId, pending);
+        return summary;
+    }
+
+    /** A failed write removes the old summary, so the next listing summarizes the record again. */
+    private async writeSummary(summary: FlowRunSummary): Promise<void> {
+        const target = this.summaryPathFor(summary.runId);
+        const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
+        try {
+            await fs.mkdir(this.summariesFolder(), { recursive: true });
+            await fs.writeFile(temporary, `${JSON.stringify(summary)}\n`, { encoding: 'utf-8', mode: 0o600 });
+            await renameWithRetry(temporary, target);
+        } catch {
+            await fs.rm(target, { force: true }).catch(() => undefined);
         }
     }
 
@@ -131,6 +223,8 @@ export class FlowStudioFileRunStore {
                 throw new Error(t('runs.store.recordTooLarge', { id: runId, limit: String(this.limits.recordBytes), bytes: String(stat.size) }));
             }
             const parsed: unknown = JSON.parse(await fs.readFile(file, 'utf-8'));
+            // A record in another format is not a run of this version of Flow: it is left in place and not found.
+            if (!hasFlowFormat(parsed, FLOW_RUN_FORMAT)) return undefined;
             if (!isFlowStudioRunRecord(parsed, runId)) throw new Error(t('runs.store.invalidRecord', { id: runId }));
             return parsed;
         } catch (error) {
@@ -252,6 +346,10 @@ export class FlowStudioFileRunStore {
         // histories are no longer part of the transaction. Cleanup is best
         // effort; a later lock acquisition repairs any leftover quarantine.
         await Promise.all(staged.map(item => fs.rm(item.quarantine, { force: true }).catch(() => undefined)));
+        await Promise.all(staged.map(item => fs.rm(
+            path.join(this.summariesFolder(), path.basename(item.original)),
+            { force: true }
+        ).catch(() => undefined)));
     }
 
     private async assertRetentionWithinLimits(): Promise<void> {
@@ -575,7 +673,7 @@ function isFlowStudioRunRecord(value: unknown, expectedId: string): value is Flo
     if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
     const record = value as Partial<FlowStudioRunRecord>;
     const graph = record.graph as Partial<FlowStudioGraph> | undefined;
-    return record.version === FLOW_STUDIO_RUN_RECORD_VERSION
+    return hasFlowFormat(record, FLOW_RUN_FORMAT)
         && record.id === expectedId
         && typeof graph?.id === 'string'
         && Array.isArray(graph.nodes)

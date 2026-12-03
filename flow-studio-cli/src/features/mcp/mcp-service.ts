@@ -1,8 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { t, type FlowStudioMcpService } from '@cybervinci/flow-shared';
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import type * as McpStdio from '@modelcontextprotocol/sdk/client/stdio.js';
+import { t, type FlowStudioMcpService } from 'flow-studio-shared';
 import type { FlowFeatureSecrets } from '../types';
 
 /** An env value is literal text or a reference to a Flow secret, resolved when the server starts. */
@@ -175,6 +175,9 @@ export class FlowStdioMcpService implements FlowStudioMcpService {
             throw new Error(t('mcp.serverUnknown', { server, file: MCP_CONFIG_FILE }));
         }
         const env = await resolveEnv(server, config.env, this.options.secrets);
+        // The SDK is loaded on the first connection, so that starting the CLI does not load it.
+        const { getDefaultEnvironment, StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js') as typeof McpStdio;
+        const { Client } = require('@modelcontextprotocol/sdk/client/index.js') as typeof import('@modelcontextprotocol/sdk/client/index.js');
         const transport = new StdioClientTransport({
             command: config.command,
             args: config.args || [],

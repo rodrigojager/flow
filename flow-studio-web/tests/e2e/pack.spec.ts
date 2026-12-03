@@ -14,7 +14,7 @@ const requireFromHere = createRequire(import.meta.url);
 const GRAPH_FILE = 'field-notes.graph.json';
 /** Entry with an optional file field (the context menu needs one), an agent on the codex runner, End; one schedule. */
 const FIELD_NOTES = {
-    version: 'flow-studio/v2',
+    format: 'flow',
     id: 'field-notes',
     name: 'Field notes',
     start: 'start',

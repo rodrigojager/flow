@@ -14,7 +14,7 @@ const HOST = 'api.example.test';
 function graph(nodes, permissions = {}) {
     const ids = nodes.map(node => node.id);
     return {
-        version: 'flow-studio/v2',
+        format: 'flow',
         id: 'blocks-net',
         name: 'Network blocks',
         start: 'start',

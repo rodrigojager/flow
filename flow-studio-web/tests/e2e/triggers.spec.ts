@@ -10,7 +10,7 @@ const CLI_ENTRY = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../.
 
 /** An Entry → End graph without triggers, so the test creates the schedule through the Studio. */
 const REPORT = {
-    version: 'flow-studio/v2',
+    format: 'flow',
     id: 'weekday-report',
     name: 'Weekday report',
     start: 'start',

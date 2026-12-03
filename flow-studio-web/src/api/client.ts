@@ -17,7 +17,7 @@ import type {
     FlowStudioRunStatus,
     FlowStudioTrigger,
     FlowStudioValidationResult
-} from '@cybervinci/flow-shared';
+} from 'flow-studio-shared';
 
 export type {
     FlowStudioGraph,
@@ -25,9 +25,12 @@ export type {
     FlowStudioRunStatus,
     FlowStudioValidationIssue,
     FlowStudioValidationResult
-} from '@cybervinci/flow-shared';
+} from 'flow-studio-shared';
 
 export const TOKEN_HEADER = 'X-Flow-Studio-Token';
+/** Tells the server a call comes from the Studio, so a run it starts is manual rather than an API run. */
+export const CLIENT_HEADER = 'X-Flow-Client';
+export const STUDIO_CLIENT = 'studio';
 
 // ---------- Payload types ----------
 
@@ -37,7 +40,7 @@ export interface FieldError {
     message: string;
 }
 
-export interface HealthResponse { status: 'ok'; product: string; version: string; graphPath: string; workspaceRoot: string }
+export interface HealthResponse { status: 'ok'; product: string; version: string; format: string; graphPath: string; workspaceRoot: string }
 
 export interface GraphFileResponse { file: string; graph: FlowStudioGraph }
 export interface SaveGraphResponse { ok: boolean; file: string; validation: FlowStudioValidationResult }
@@ -55,7 +58,7 @@ export interface GraphListing {
 export interface RunTrigger { kind: string; id?: string; at?: string; [key: string]: unknown }
 
 export interface RunRecord {
-    version: string;
+    format: string;
     id: string;
     graph: FlowStudioGraph;
     input: FlowStudioContext;
@@ -164,19 +167,36 @@ export interface FlowApiClientOptions {
     /** Origin of `flow serve`; empty means the page's own origin. */
     baseUrl?: string;
     fetch?: typeof fetch;
+    /** The Studio's current language, sent as `Accept-Language` on every call. */
+    locale?: () => string;
 }
 
 type Query = Record<string, string | number | boolean | undefined>;
 
 const enc = encodeURIComponent;
 
+function parseJson(text: string): unknown {
+    try {
+        return text ? JSON.parse(text) : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+function apiError(response: Response, payload: unknown): ApiError {
+    const body = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : undefined;
+    return new ApiError(response.status, typeof body?.error === 'string' ? body.error : `${response.status} ${response.statusText}`, body);
+}
+
 export class FlowApiClient {
     private readonly token: string;
     private readonly baseUrl: string;
     private readonly fetcher: typeof fetch;
+    private readonly locale?: () => string;
 
     constructor(options: FlowApiClientOptions) {
         this.token = options.token;
+        this.locale = options.locale;
         this.baseUrl = (options.baseUrl ?? '').replace(/\/$/, '');
         this.fetcher = options.fetch ?? ((...args) => globalThis.fetch(...args));
     }
@@ -188,26 +208,36 @@ export class FlowApiClient {
         return `${this.baseUrl}${path}${text ? `${path.includes('?') ? '&' : '?'}${text}` : ''}`;
     }
 
+    /** The token, language and client headers every call carries. */
+    private baseHeaders(): Record<string, string> {
+        const headers: Record<string, string> = { [TOKEN_HEADER]: this.token, [CLIENT_HEADER]: STUDIO_CLIENT };
+        const language = this.locale?.();
+        if (language) headers['Accept-Language'] = language;
+        return headers;
+    }
+
     async request<T>(method: string, path: string, options: { query?: Query; body?: unknown } = {}): Promise<T> {
-        const headers: Record<string, string> = { [TOKEN_HEADER]: this.token, Accept: 'application/json' };
+        const headers: Record<string, string> = { ...this.baseHeaders(), Accept: 'application/json' };
         if (options.body !== undefined) headers['Content-Type'] = 'application/json';
         const response = await this.fetcher(this.url(path, options.query), {
             method,
             headers,
             body: options.body === undefined ? undefined : JSON.stringify(options.body)
         });
-        const text = await response.text();
-        let payload: unknown;
-        try {
-            payload = text ? JSON.parse(text) : undefined;
-        } catch {
-            payload = undefined;
-        }
-        if (!response.ok) {
-            const body = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : undefined;
-            throw new ApiError(response.status, typeof body?.error === 'string' ? body.error : `${response.status} ${response.statusText}`, body);
-        }
+        const payload = parseJson(await response.text());
+        if (!response.ok) throw apiError(response, payload);
         return payload as T;
+    }
+
+    /** A call with a raw body and the raw response (binary transfers); throws `ApiError` on a non-ok status. */
+    async requestRaw(method: string, path: string, options: { query?: Query; body?: BodyInit; headers?: Record<string, string> } = {}): Promise<Response> {
+        const response = await this.fetcher(this.url(path, options.query), {
+            method,
+            headers: { ...(options.headers ?? {}), ...this.baseHeaders() },
+            body: options.body
+        });
+        if (!response.ok) throw apiError(response, parseJson(await response.text()));
+        return response;
     }
 
     // Server and schema

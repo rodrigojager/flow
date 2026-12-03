@@ -4,11 +4,11 @@
     "composite": true,
     "baseUrl": ".",
     "paths": {
-      "@cybervinci/flow-shared": [
+      "flow-studio-shared": [
         "../flow-studio-shared/src",
         "../flow-studio-shared/lib"
       ],
-      "@cybervinci/flow": [
+      "flow-studio-cli": [
         "../flow-studio-cli/src",
         "../flow-studio-cli/lib"
       ]

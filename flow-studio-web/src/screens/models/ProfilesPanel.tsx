@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import type { FlowStudioModelProfile, FlowStudioReasoningEffort, FlowStudioRunnerCapability, FlowStudioServiceTier } from '@cybervinci/flow-shared';
+import type { FlowStudioModelProfile, FlowStudioReasoningEffort, FlowStudioRunnerCapability, FlowStudioServiceTier } from 'flow-studio-shared';
 import { Button, Field } from '../../design';
 import { t } from '../../i18n';
 import { Confirm, errorText, Notice, type NoticeState } from './ui';
@@ -41,7 +41,6 @@ const SESSION_CAPABILITIES = 'text, reasoning, tools, files, structured-output, 
 /** The presets of the current Studio: a profile that reuses the sign-in and default model of each runner. */
 const PRESETS = [
     { key: 'Codex', runner: 'codex', reason: 'high', tags: 'subscription, coding' },
-    { key: 'Cybervinci', runner: 'cybervinci', reason: 'high', tags: 'local, coding, tools' },
     { key: 'Opencode', runner: 'opencode', reason: 'medium', tags: 'local, flexible' }
 ] as const;
 
@@ -118,7 +117,7 @@ export interface ProfilesPanelProps {
     saveProfiles(profiles: FlowStudioModelProfile[]): Promise<number>;
 }
 
-/** Model profiles (PAR-17): list, edit every field, delete, and the Codex, CyberVinci and OpenCode presets. */
+/** Model profiles (PAR-17): list, edit every field, delete, and the Codex and OpenCode presets. */
 export function ProfilesPanel({ profiles, loadError, saveProfiles }: ProfilesPanelProps) {
     const [draft, setDraft] = useState<Draft>(EMPTY);
     const [notice, setNotice] = useState<NoticeState>();

@@ -11,7 +11,7 @@ const path = require('node:path');
 
 const compiledEntry = require.resolve('../lib');
 const {
-    FLOW_STUDIO_SCHEMA_VERSION,
+    FLOW_GRAPH_FORMAT,
     FLOW_STUDIO_MAX_ARTIFACT_BYTES,
     FLOW_STUDIO_MAX_CHECKPOINTS,
     FLOW_STUDIO_MAX_CONTEXT_BYTES,
@@ -26,7 +26,7 @@ const {
 function graph(id, start, nodes, options = {}) {
     const { edges = [], permissions, ...rest } = options;
     return {
-        version: FLOW_STUDIO_SCHEMA_VERSION,
+        format: FLOW_GRAPH_FORMAT,
         id,
         name: id,
         start,
@@ -56,7 +56,7 @@ function assertValid(candidate) {
 test('the suite imports the compiled lib entrypoint, not src', () => {
     assert.equal(path.basename(compiledEntry), 'index.js');
     assert.equal(path.basename(path.dirname(compiledEntry)), 'lib');
-    assert.equal(FLOW_STUDIO_SCHEMA_VERSION, 'flow-studio/v2');
+    assert.equal(FLOW_GRAPH_FORMAT, 'flow');
 });
 
 test('fork executes every branch but executes the join and downstream chain exactly once', async () => {
@@ -2617,15 +2617,15 @@ test('Tournament rejects invented winner ids instead of fabricating a winner', a
 test('the generated template validates against its own current contract', () => {
     const template = createFlowStudioTemplate('Template self-check');
     assertValid(template);
-    assert.ok(template.runners.some(runner => runner.id === 'cybervinci' && runner.kind === 'cybervinci'));
-    assert.ok(template.modelProfiles.some(profile => profile.id === 'cybervinci/default' && profile.runnerId === 'cybervinci'));
+    assert.deepEqual(template.runners.map(runner => runner.kind).sort(), ['codex', 'flow', 'opencode']);
+    assert.ok(template.modelProfiles.every(profile => ['codex', 'flow', 'opencode'].includes(profile.runnerId)));
     const planner = template.nodes.find(item => item.id === 'planejador');
-    assert.ok(planner.provider.fallbacks.some(binding => binding.runnerId === 'cybervinci'));
+    assert.ok(planner.provider.fallbacks.every(binding => ['codex', 'flow', 'opencode'].includes(binding.runnerId)));
 });
 
 test('runner invocation is denied when the GraphSpec did not declare it', async () => {
     const candidate = {
-        version: FLOW_STUDIO_SCHEMA_VERSION,
+        format: FLOW_GRAPH_FORMAT,
         id: 'undeclared-runner', name: 'undeclared-runner', start: 'agent',
         nodes: [node('agent', 'agent', { prompt: 'run', runner: { providerId: 'test' }, next: 'end' }), node('end', 'end')], edges: []
     };

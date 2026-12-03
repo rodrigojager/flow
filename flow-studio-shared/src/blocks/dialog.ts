@@ -173,7 +173,7 @@ export const dialogBlock: FlowStudioBlockHandler = {
     configSchema: DIALOG_CONFIG_SCHEMA,
     effect: 'none',
     authoring: {
-        summary: 'Dialog: pauses the run and asks a person through an A2UI form (surface.components bound to surface.dataModel with {"@path": "/field"}; checks in "@checks"); actions route with "next" or fail with decision "fail"; the answer { action, data, by, at, channel } goes to outputPath; channels app, studio, telegram, cli; timeoutMs with onTimeout naming an action.',
+        summary: 'Dialog: pauses the run and asks a person through an A2UI form (surface.components bound to surface.dataModel with {"@path": "/field"}; checks in "@checks"; a ChoicePicker also accepts a value typed by the person unless it sets "acceptTypedValue": false); actions route with "next" or fail with decision "fail"; the answer { action, data, by, at, channel, typed? } goes to outputPath, "typed" mapping a field key to its typed values; channels app, studio, telegram, cli; timeoutMs with onTimeout naming an action.',
         example: {
             title: 'Approve the bulletin?',
             surface: {

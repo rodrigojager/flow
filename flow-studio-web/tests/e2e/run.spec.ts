@@ -135,7 +135,7 @@ const VIEWERS = [
 
 function reviewGraph(web: FakeWeb, id = 'review-flow') {
     return {
-        version: 'flow-studio/v2',
+        format: 'flow',
         id,
         name: 'Review flow',
         start: 'start',
@@ -402,7 +402,7 @@ test.describe('run view', () => {
 
     test('PAR-13 and PAR-15: gate decision with evidence and memory review, wait signal with countdown', async ({ page, flowServer }) => {
         const gateGraph = {
-            version: 'flow-studio/v2', id: 'gate-flow', name: 'Gate flow', start: 'start', permissions: { allow: ['memory:write'] },
+            format: 'flow', id: 'gate-flow', name: 'Gate flow', start: 'start', permissions: { allow: ['memory:write'] },
             state: { initial: { memory: { proposed: [{ id: 'tone', key: 'house-tone', revision: 1, scope: 'workflow', status: 'candidate', value: 'Short sentences.' }] } } },
             nodes: [
                 { id: 'start', type: 'input', label: 'Start' },
@@ -432,7 +432,7 @@ test.describe('run view', () => {
         expect(JSON.stringify(writes)).toContain('tone');
 
         const waitGraph = {
-            version: 'flow-studio/v2', id: 'wait-flow', name: 'Wait flow', start: 'start',
+            format: 'flow', id: 'wait-flow', name: 'Wait flow', start: 'start',
             nodes: [
                 { id: 'start', type: 'input', label: 'Start' },
                 { id: 'hold', type: 'wait', label: 'Wait for go', wait: { kind: 'event', eventName: 'go', timeoutMs: 600_000, onTimeout: 'fail' } },

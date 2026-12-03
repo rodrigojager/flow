@@ -5,13 +5,15 @@
  * template) on top of that file as an unsaved, undoable edit, and shows what the draft is for review (PAR-18).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FlowStudioGraph, FlowStudioValidationResult } from '@cybervinci/flow-shared';
+import type { FlowStudioGraph, FlowStudioValidationResult } from 'flow-studio-shared';
 import { ApiError, errorText } from '../../api/client';
 import { navigate } from '../../app/router';
 import type { ScreenProps } from '../../app/routes';
 import { api } from '../../app/session';
 import { takeEditorDraft, type EditorDraft } from '../home/editor-draft';
-import { Button, Icon, Pill } from '../../design';
+import { SaveAsTemplateDialog } from '../templates/SaveAsTemplateDialog';
+import { templatesApi } from '../templates/templates-api';
+import { Button, Icon, Pill, Segmented } from '../../design';
 import { t } from '../../i18n';
 import {
     autoLayout,
@@ -84,6 +86,10 @@ export default function EditorScreen({ query }: ScreenProps) {
     const pendingDraft = useRef<EditorDraft | undefined | null>(null);
     if (pendingDraft.current === null) pendingDraft.current = query.get('draft') ? takeEditorDraft() : undefined;
     const [draft, setDraft] = useState<EditorDraft | undefined>(pendingDraft.current);
+    const [saveAsTemplate, setSaveAsTemplate] = useState(false);
+    // The template a draft came from: its files are written into the workspace once the draft is first saved.
+    const draftTemplate = useRef(pendingDraft.current?.origin === 'template' ? pendingDraft.current.templateId : undefined);
+    const [conflicts, setConflicts] = useState<{ templateId: string; files: string[]; replace: string[] }>();
 
     // ---------- Loading ----------
     useEffect(() => {
@@ -130,6 +136,17 @@ export default function EditorScreen({ query }: ScreenProps) {
         }
     }, [say, setValidation]);
 
+    /** Writes the files of a used template; existing files the person did not choose to replace come back as conflicts. */
+    const writeTemplateFiles = useCallback(async (templateId: string, replace?: string[]) => {
+        try {
+            const result = await templatesApi.writeFiles(templateId, replace);
+            setConflicts(result.conflicts.length ? { templateId, files: result.conflicts, replace: [] } : undefined);
+            if (result.written.length) say('green', t('templates.editor.filesWritten', { count: result.written.length }));
+        } catch (error) {
+            say('rose', t('templates.editor.filesFailed', { error: errorText(error) }));
+        }
+    }, [say]);
+
     const save = useCallback(async (override?: FlowStudioGraph) => {
         const state = useEditor.getState();
         const current = override ?? state.graph;
@@ -140,6 +157,9 @@ export default function EditorScreen({ query }: ScreenProps) {
             markSaved(result.file);
             setValidation(result.validation);
             say('green', t('editor.status.saved', { file: result.file }));
+            const templateId = draftTemplate.current;
+            draftTemplate.current = undefined;
+            if (templateId) await writeTemplateFiles(templateId);
         } catch (error) {
             const result = validationFrom(error);
             if (result) {
@@ -152,7 +172,7 @@ export default function EditorScreen({ query }: ScreenProps) {
         } finally {
             setBusy(false);
         }
-    }, [markSaved, say, setValidation]);
+    }, [markSaved, say, setValidation, writeTemplateFiles]);
 
     const run = useCallback(async () => {
         const current = useEditor.getState().graph;
@@ -388,10 +408,37 @@ export default function EditorScreen({ query }: ScreenProps) {
                 <Button size="sm" variant="ghost" icon="redo" iconOnly aria-label={t('editor.actions.redo')} title={t('editor.actions.redoHint')} data-testid="redo" disabled={!canRedo} onClick={redo} />
                 <Button size="sm" icon="braces" data-testid="edit-spec" disabled={!graph} onClick={() => setSpecOpen(true)}>{t('editor.spec.short')}</Button>
                 <Button size="sm" icon="check" data-testid="validate" disabled={!graph || busy} title={t('editor.actions.validateHint')} onClick={() => void validate()}>{t('editor.actions.validate')}</Button>
-                <Button size="sm" icon="file" data-testid="save" disabled={!graph || busy} title={t('editor.actions.saveHint')} onClick={() => void save()}>{t('editor.actions.save')}</Button>
+                <Button size="sm" icon="grid" data-testid="save-as-template" disabled={!graph || busy} onClick={() => setSaveAsTemplate(true)}>{t('templates.editor.saveAs')}</Button>
+                <Button size="sm" icon="file" data-testid="save"disabled={!graph || busy} title={t('editor.actions.saveHint')} onClick={() => void save()}>{t('editor.actions.save')}</Button>
                 <Button size="sm" variant="primary" icon="play" data-testid="run" disabled={!graph || busy} title={t('editor.actions.runHint')} onClick={() => void run()}>{t('editor.actions.run')}</Button>
             </header>
             <div className="fs-editor__status" role="status" aria-live="polite" data-testid="editor-status" data-tone={status?.tone}>{status?.text}</div>
+            {conflicts ? (
+                <section className="fs-editor__conflicts" data-testid="template-conflicts" aria-labelledby="editor-conflicts-title">
+                    <h2 id="editor-conflicts-title">{t('templates.editor.conflictsTitle')}</h2>
+                    <p className="tp-hint">{t('templates.editor.conflictsLead')}</p>
+                    <ul>
+                        {conflicts.files.map(fileName => (
+                            <li key={fileName} data-testid={`conflict-${fileName}`}>
+                                <span className="mono">{fileName}</span>
+                                <Segmented
+                                    label={fileName}
+                                    value={conflicts.replace.includes(fileName) ? 'replace' : 'keep'}
+                                    onChange={choice => setConflicts({ ...conflicts, replace: choice === 'replace' ? [...conflicts.replace, fileName] : conflicts.replace.filter(item => item !== fileName) })}
+                                    options={[{ value: 'keep', label: t('templates.editor.keep') }, { value: 'replace', label: t('templates.editor.replace') }]}
+                                />
+                            </li>
+                        ))}
+                    </ul>
+                    <div>
+                        <Button size="sm" variant="primary" data-testid="template-conflicts-apply" onClick={() => {
+                            const { templateId, replace } = conflicts;
+                            setConflicts(undefined);
+                            if (replace.length) void writeTemplateFiles(templateId, replace);
+                        }}>{t('templates.editor.apply')}</Button>
+                    </div>
+                </section>
+            ) : null}
             {draft ? (
                 <section className="fs-editor__draft" data-testid="draft-review" aria-labelledby="editor-draft-title">
                     <div className="fs-editor__draft-head">
@@ -496,6 +543,7 @@ export default function EditorScreen({ query }: ScreenProps) {
                     onSave={next => { commit(() => withPositions(next), { select: EMPTY_SELECTION }); void save(withPositions(next)); }}
                 />
             ) : null}
+            {graph ? <SaveAsTemplateDialog open={saveAsTemplate} onOpenChange={setSaveAsTemplate} graph={graph} path={file} /> : null}
             <Modal open={explain.open} onOpenChange={open => setExplain(current => ({ ...current, open }))} title={t('editor.explain.title')} testId="explain-dialog">
                 {explain.error ? <p className="fs-field__error" role="alert">{explain.error}</p> : explain.text === undefined ? <p role="status">{t('editor.explain.loading')}</p> : <div className="fs-explain" data-testid="explain-text">{explain.text}</div>}
             </Modal>

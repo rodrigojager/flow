@@ -142,7 +142,7 @@ test('a library icon becomes an .ico with five sizes', async () => {
 
 test('a graph with a codex runner gets a portability warning', async () => {
     const graph = {
-        version: 'flow-studio/v2', id: 'g', name: 'g', start: 'a', edges: [],
+        format: 'flow', id: 'g', name: 'g', start: 'a', edges: [],
         nodes: [
             { id: 'a', type: 'agent', label: 'A', provider: { providerId: 'codex', modelId: 'gpt-5' }, next: 'b' },
             { id: 'b', type: 'agent', label: 'B', provider: { providerId: 'openai', modelId: 'gpt-5-mini' }, next: 'c' },

@@ -3,7 +3,7 @@
  * A field names a GraphSpec path (`http.url`); its label is `editor.fields.<path with "_" for ".">` (inside an
  * object list, `editor.fields.<item>_<path>`). Enum options are GraphSpec values and are shown as they are written.
  */
-import type { FlowStudioNodeType } from '@cybervinci/flow-shared';
+import type { FlowStudioNodeType } from 'flow-studio-shared';
 
 export type FieldSpec =
     | { kind: 'text' | 'textarea' | 'code' | 'number' | 'toggle' | 'list' | 'map' | 'json'; path: string; label?: string; required?: boolean }
@@ -17,6 +17,8 @@ export type FieldSpec =
     | { kind: 'objects'; path: string; label?: string; item: string; fields: FieldSpec[]; create(index: number): Record<string, unknown> }
     /** The no-code rule builder: `router` writes `rules` and `condition`, `where` writes a Data filter. */
     | { kind: 'rules'; path: string; label?: string; mode: 'router' | 'where' }
+    /** The `ChoicePicker` components of a dialog surface, each with its "Accept a typed value" switch. */
+    | { kind: 'choiceInputs'; path: string; label?: string }
     | { kind: 'section'; label: string };
 
 const EFFECTS = ['none', 'read', 'write', 'command', 'network', 'message', 'deploy', 'custom'] as const;
@@ -281,6 +283,7 @@ export const NODE_FIELDS: Record<FlowStudioNodeType, FieldSpec[]> = {
             create: () => ({ kind: 'markdown', from: '' })
         },
         { kind: 'json', path: 'dialog.surface' },
+        { kind: 'choiceInputs', path: 'dialog.surface', label: 'dialog_choiceInputs' },
         {
             kind: 'objects', path: 'dialog.actions', item: 'dialogAction',
             fields: [

@@ -1,5 +1,10 @@
 import path from 'node:path';
-import { Bot, InlineKeyboard, InputFile } from 'grammy';
+import type * as Grammy from 'grammy';
+
+/** grammY, loaded when a gateway is created or a keyboard built, so that starting the CLI does not load it. */
+function grammy(): typeof Grammy {
+    return require('grammy') as typeof Grammy;
+}
 
 /** One inline button: `data` answers through a callback query, `url` opens a link. */
 export type FlowTelegramButton = { text: string; data: string } | { text: string; url: string };
@@ -60,8 +65,8 @@ export function truncateText(value: string, limit: number): string {
     return value.length <= limit ? value : `${value.slice(0, limit - 1)}…`;
 }
 
-function keyboardOf(buttons: FlowTelegramButton[][]): InlineKeyboard {
-    const keyboard = new InlineKeyboard();
+function keyboardOf(buttons: FlowTelegramButton[][]): Grammy.InlineKeyboard {
+    const keyboard = new (grammy().InlineKeyboard)();
     buttons.forEach((row, index) => {
         if (index > 0) keyboard.row();
         for (const button of row) {
@@ -72,7 +77,7 @@ function keyboardOf(buttons: FlowTelegramButton[][]): InlineKeyboard {
     return keyboard;
 }
 
-function replyMarkup(options?: FlowTelegramSendOptions): { reply_markup?: InlineKeyboard | { force_reply: true } } {
+function replyMarkup(options?: FlowTelegramSendOptions): { reply_markup?: Grammy.InlineKeyboard | { force_reply: true } } {
     if (options?.buttons?.length) return { reply_markup: keyboardOf(options.buttons) };
     if (options?.forceReply) return { reply_markup: { force_reply: true } };
     return {};
@@ -87,6 +92,7 @@ function person(from: { id: number; username?: string; first_name: string; last_
  * `apiRoot` points grammY at another Bot API server (tests use a local fake).
  */
 export function createTelegramGateway(settings: FlowTelegramGatewaySettings): FlowTelegramGateway {
+    const { Bot, InputFile } = grammy();
     const bot = new Bot(settings.token, settings.apiRoot ? { client: { apiRoot: settings.apiRoot } } : undefined);
     const chatId = settings.chatId;
     const sameChat = (id: number | string | undefined): boolean => id !== undefined && String(id) === chatId;

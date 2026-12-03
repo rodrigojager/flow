@@ -1,5 +1,5 @@
 {
-  "version": "flow-studio/v2",
+  "format": "flow",
   "id": "pdf-study-notes",
   "start": "start",
   "name": "$t{pdfStudyNotes.name}",

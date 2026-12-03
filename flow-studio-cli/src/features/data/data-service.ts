@@ -8,7 +8,7 @@ import {
     t,
     type FlowStudioDataService,
     type FlowStudioRuleSet
-} from '@cybervinci/flow-shared';
+} from 'flow-studio-shared';
 
 const CURSORS_TABLE = '"__cursors"';
 const DAY_MS = 24 * 60 * 60 * 1000;

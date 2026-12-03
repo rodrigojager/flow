@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { FlowStudioGraph } from '@cybervinci/flow-shared';
+import type { FlowStudioGraph } from 'flow-studio-shared';
 import { NODE_TYPES } from '../../src/graph/catalog';
 import { edgeKeys, findFreePosition, issueTarget, NODE_HEIGHT, NODE_WIDTH } from '../../src/graph/model';
 import { allFieldLabelKeys, allSectionKeys, NODE_FIELDS } from '../../src/screens/editor/fields';
@@ -9,7 +9,7 @@ import { connect, duplicateNode, removeSelection, updateTrigger } from '../../sr
 const catalog = (locale: string, bundle: string) => JSON.parse(readFileSync(new URL(`../../src/i18n/${locale}/${bundle}.json`, import.meta.url), 'utf-8'));
 
 const graph = (): FlowStudioGraph => ({
-    version: 'flow-studio/v2',
+    format: 'flow',
     id: 'g',
     name: 'G',
     start: 'a',

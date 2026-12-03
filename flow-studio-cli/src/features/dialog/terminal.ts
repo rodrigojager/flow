@@ -1,7 +1,7 @@
 import {
     applyQuestionAnswer, initialDialogData, readPointer, t, toActionChoices, toQuestions, validateDialogAnswer,
     type FlowDialogQuestion, type FlowStudioInputField
-} from '@cybervinci/flow-shared';
+} from 'flow-studio-shared';
 import { askFields, type FlowFieldAsker } from '../input/prompts';
 import type { FlowOpenDialog } from './answer';
 
@@ -16,6 +16,34 @@ export function setDialogAsker(next?: FlowFieldAsker): void {
     asker = next || askFields;
 }
 
+/** The "Other" entry of a choice question that accepts a typed value; picking it asks for the text. */
+const otherEntry = (): string => t('dialog.terminal.other');
+const offersOther = (question: FlowDialogQuestion): boolean => (question.kind === 'select' || question.kind === 'multiselect') && question.acceptTypedValue !== false;
+
+/** The values a choice prompt lists: the options, plus "Other" when typed values are accepted. */
+function entriesOf(question: FlowDialogQuestion): string[] {
+    const values = (question.options || []).map(option => option.value);
+    return offersOther(question) && !values.includes(otherEntry()) ? [...values, otherEntry()] : values;
+}
+
+/** Replaces the "Other" entry of each choice answer with the text asked for it. */
+async function askTypedValues(questions: FlowDialogQuestion[], values: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const picked = (value: unknown): boolean => Array.isArray(value) ? value.map(String).includes(otherEntry()) : value === otherEntry();
+    const others = questions.filter(question => offersOther(question) && picked(values[question.key]) && !(question.options || []).some(option => option.value === otherEntry()));
+    if (!others.length) return values;
+    const texts = await asker(others.map(question => ({
+        name: question.key, required: true, hasDefault: false, widget: 'text' as const,
+        schema: { type: 'string', title: t('dialog.terminal.otherText', { label: question.label }) }
+    })), {});
+    const next = { ...values };
+    for (const question of others) {
+        const text = typeof texts[question.key] === 'string' ? (texts[question.key] as string).trim() : '';
+        const value = values[question.key];
+        next[question.key] = Array.isArray(value) ? value.map(String).map(item => item === otherEntry() ? text : item) : text;
+    }
+    return next;
+}
+
 function fieldOf(question: FlowDialogQuestion): FlowStudioInputField {
     const initial = question.initial;
     const base = { name: question.key, required: question.required, hasDefault: initial !== undefined };
@@ -24,11 +52,15 @@ function fieldOf(question: FlowDialogQuestion): FlowStudioInputField {
         case 'confirm':
             return { ...base, widget: 'boolean', schema: { type: 'boolean', title, ...(typeof initial === 'boolean' ? { default: initial } : {}) } };
         case 'select': {
+            const entries = entriesOf(question);
             const first = Array.isArray(initial) ? initial[0] : undefined;
-            return { ...base, widget: 'select', schema: { type: 'string', title, enum: (question.options || []).map(option => option.value), ...(first !== undefined ? { default: first } : {}) } };
+            return { ...base, widget: 'select', schema: { type: 'string', title, enum: entries, ...(first !== undefined && entries.includes(String(first)) ? { default: first } : {}) } };
         }
-        case 'multiselect':
-            return { ...base, widget: 'multiselect', schema: { type: 'array', title, items: { enum: (question.options || []).map(option => option.value) }, ...(Array.isArray(initial) && initial.length ? { default: initial } : {}) } };
+        case 'multiselect': {
+            const entries = entriesOf(question);
+            const listed = Array.isArray(initial) ? initial.filter(item => entries.includes(String(item))) : [];
+            return { ...base, widget: 'multiselect', schema: { type: 'array', title, items: { enum: entries }, ...(listed.length ? { default: listed } : {}) } };
+        }
         case 'slider':
         case 'number':
             return { ...base, widget: 'number', schema: { type: 'number', title, ...(question.min !== undefined ? { description: `${question.min}-${question.max}` } : {}), ...(typeof initial === 'number' || (typeof initial === 'string' && initial) ? { default: initial } : {}) } };
@@ -77,7 +109,7 @@ export async function askDialogInTerminal(open: FlowOpenDialog, write: (line: st
             const hint = hintOf(question);
             if (hint) hints[question.key] = hint;
         }
-        const values = await asker([...pending.map(fieldOf), actionField], hints);
+        const values = await askTypedValues(pending, await asker([...pending.map(fieldOf), actionField], hints));
         for (const question of pending) {
             if (values[question.key] !== undefined) data = applyQuestionAnswer(data, question, values[question.key]);
         }

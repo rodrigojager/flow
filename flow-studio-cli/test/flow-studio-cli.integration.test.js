@@ -24,7 +24,7 @@ const BODY_LIMIT_BYTES = 2 * 1024 * 1024;
 test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_000 }, async t => {
     const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'flow-studio-cli-test-'));
     const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'flow-studio-cli-outside-'));
-    const graphPath = path.join(workspace, 'flow-studio.graph.json');
+    const graphPath = path.join(workspace, 'flow.graph.json');
     const token = `test-${process.pid}-${Date.now()}`;
     await writeJson(graphPath, simpleGraph('boot'));
     await writeJson(path.join(outside, 'secret.json'), { secret: 'FLOW_STUDIO_MUST_NOT_DISCLOSE_THIS' });
@@ -53,7 +53,8 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         assert.equal(accepted.status, 200);
         const payload = await accepted.json();
         assert.equal(payload.status, 'ok');
-        assert.equal(payload.version, 'flow-studio/v2');
+        assert.equal(payload.format, 'flow');
+        assert.equal(payload.version, require(path.join(PACKAGE_ROOT, 'package.json')).version);
     });
 
     await t.test('rejects untrusted browser origins and accepts its exact local origin', async () => {
@@ -75,17 +76,18 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         assert.equal(malformed.status, 400);
     });
 
-    await t.test('validates GraphSpec v2 and rejects the obsolete schema', async () => {
+    await t.test('validates a graph in the current format and rejects any other marker', async () => {
         const validResponse = await request(server, '/api/validate', {
             method: 'POST',
-            json: { graph: simpleGraph('valid-v2') }
+            json: { graph: simpleGraph('valid-format') }
         });
         assert.equal(validResponse.status, 200);
         const valid = await validResponse.json();
         assert.equal(valid.valid, true);
         assert.deepEqual(valid.errors, []);
 
-        const obsolete = { ...simpleGraph('obsolete'), version: 'flow-studio/v1' };
+        const { format: _format, ...unmarked } = simpleGraph('obsolete');
+        const obsolete = { ...unmarked, version: 'flow-studio' + '/v2' };
         const obsoleteResponse = await request(server, '/api/validate', {
             method: 'POST',
             json: { graph: obsolete }
@@ -93,7 +95,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         assert.equal(obsoleteResponse.status, 400);
         const invalid = await obsoleteResponse.json();
         assert.equal(invalid.valid, false);
-        assert.ok(invalid.errors.some(issue => issue.code === 'graph.version'));
+        assert.deepEqual(invalid.errors.map(issue => issue.code), ['graph.format']);
     });
 
     await t.test('blocks lexical read and write traversal outside the configured workspace', async () => {
@@ -194,7 +196,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         );
         server = await startCliServer({ workspace, graphPath, token, extraArgs: ['--allow-graph-tools', '--allow-command', 'node*'] });
         const graph = {
-            version: 'flow-studio/v2', id: 'real-tool', name: 'Real tool', start: 'action',
+            format: 'flow', id: 'real-tool', name: 'Real tool', start: 'action',
             permissions: { allow: ['tool:command'], commandPatterns: ['node*'] },
             nodes: [
                 {
@@ -216,7 +218,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
 
     await t.test('rejects a graph command outside the independent host allowlist', async () => {
         const graph = {
-            version: 'flow-studio/v2', id: 'denied-host-tool', name: 'Denied host tool', start: 'action',
+            format: 'flow', id: 'denied-host-tool', name: 'Denied host tool', start: 'action',
             permissions: { allow: ['tool:command'], commandPatterns: ['*'] },
             nodes: [
                 { id: 'action', type: 'action', label: 'Action', tools: [{ id: 'denied', name: 'Denied', command: 'powershell.exe', args: ['-NoProfile'], effect: 'command', requiredPermissions: ['tool:command'], idempotencyKey: 'denied-once' }], next: 'end' },
@@ -233,7 +235,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         const nested = path.join(workspace, 'nested-tool-cwd');
         await fs.mkdir(nested, { recursive: true });
         const graph = {
-            version: 'flow-studio/v2', id: 'tool-workspace', name: 'Tool workspace', start: 'action',
+            format: 'flow', id: 'tool-workspace', name: 'Tool workspace', start: 'action',
             permissions: { allow: ['tool:command'], commandPatterns: ['node*'], fileRoots: ['.'] },
             nodes: [
                 {
@@ -263,7 +265,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
             extraArgs: ['--allow-graph-tools', '--allow-command', 'node*', '--playbook-exec', `quality=${JSON.stringify(process.execPath)} ${JSON.stringify(playbookScript)}`]
         });
         const graph = {
-            version: 'flow-studio/v2', id: 'restored-legacy-blocks', name: 'Restored legacy blocks', start: 'context',
+            format: 'flow', id: 'restored-legacy-blocks', name: 'Restored legacy blocks', start: 'context',
             permissions: {
                 allow: ['memory:read', 'memory:write', 'tool:read', 'playbook:run'],
                 commandPatterns: ['flow-studio:*', 'playbook:*', 'node*'],
@@ -322,7 +324,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         const old = new Date(Date.now() - 60_000);
         await fs.utimes(lockDirectory, old, old);
         const graph = {
-            version: 'flow-studio/v2', id: 'bounded-memory-store', name: 'Bounded memory store', start: 'memory',
+            format: 'flow', id: 'bounded-memory-store', name: 'Bounded memory store', start: 'memory',
             permissions: { allow: ['memory:write'] },
             nodes: [
                 { id: 'memory', type: 'memory_write', label: 'Memory', memoryWrite: { scope: 'workspace', candidatesFrom: 'memoryCandidates', policy: 'approved-only', onEmpty: 'fail', outputPath: 'memoryWrites', idempotencyKey: 'bounded-memory' }, next: 'end' },
@@ -356,7 +358,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
 
     await t.test('rejects an oversized local memory record before persistence', async () => {
         const graph = {
-            version: 'flow-studio/v2', id: 'oversized-memory-record', name: 'Oversized memory record', start: 'memory',
+            format: 'flow', id: 'oversized-memory-record', name: 'Oversized memory record', start: 'memory',
             permissions: { allow: ['memory:write'] },
             nodes: [
                 { id: 'memory', type: 'memory_write', label: 'Memory', memoryWrite: { scope: 'workspace', candidatesFrom: 'memoryCandidates', policy: 'approved-only', onEmpty: 'fail', outputPath: 'memoryWrites', idempotencyKey: 'oversized-memory' }, next: 'end' },
@@ -377,7 +379,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
     await t.test('uses the trusted memory-exec bridge for context and approved writes', async () => {
         const memoryScript = path.join(workspace, 'memory-adapter.cjs');
         const memoryLog = path.join(workspace, 'memory-adapter.jsonl');
-        await fs.writeFile(memoryScript, `'use strict';const fs=require('node:fs');let input='';process.stdin.on('data',c=>input+=c);process.stdin.on('end',()=>{const request=JSON.parse(input);fs.appendFileSync(${JSON.stringify(memoryLog)},JSON.stringify(request)+'\\n');if(request.operation==='loadContext'){process.stdout.write(JSON.stringify({pack:{summary:'CyberVinci Memory bridge',memories:[{source:'bridge'}]}}));return;}process.stdout.write(JSON.stringify({candidateId:request.candidate.id==='forged-bridge'?'different-candidate':request.candidate.id,revision:request.candidate.revision,scope:request.approval.scope,status:'written',digest:request.approval.candidateDigest,writtenAt:new Date().toISOString()}));});`, 'utf8');
+        await fs.writeFile(memoryScript, `'use strict';const fs=require('node:fs');let input='';process.stdin.on('data',c=>input+=c);process.stdin.on('end',()=>{const request=JSON.parse(input);fs.appendFileSync(${JSON.stringify(memoryLog)},JSON.stringify(request)+'\\n');if(request.operation==='loadContext'){process.stdout.write(JSON.stringify({pack:{summary:'Host memory bridge',memories:[{source:'bridge'}]}}));return;}process.stdout.write(JSON.stringify({candidateId:request.candidate.id==='forged-bridge'?'different-candidate':request.candidate.id,revision:request.candidate.revision,scope:request.approval.scope,status:'written',digest:request.approval.candidateDigest,writtenAt:new Date().toISOString()}));});`, 'utf8');
         await server.stop();
         server = await startCliServer({
             workspace,
@@ -386,7 +388,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
             extraArgs: ['--memory-exec', `${JSON.stringify(process.execPath)} ${JSON.stringify(memoryScript)}`, '--allow-graph-tools', '--allow-command', 'node*']
         });
         const graph = {
-            version: 'flow-studio/v2', id: 'memory-bridge', name: 'Memory bridge', start: 'context',
+            format: 'flow', id: 'memory-bridge', name: 'Memory bridge', start: 'context',
             permissions: { allow: ['memory:read', 'memory:write'] },
             nodes: [
                 { id: 'context', type: 'context', label: 'Context', context: { query: 'bridge', scopes: ['project'], required: true, outputPath: 'contextPack' }, next: 'memory' },
@@ -399,7 +401,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         const response = await request(server, '/api/run', { method: 'POST', json: { graph, input: { memoryCandidates: [candidate] }, memoryApprovals } });
         assert.equal(response.status, 200, await response.clone().text());
         const payload = await response.json();
-        assert.equal(payload.result.finalContext.contextPack.summary, 'CyberVinci Memory bridge');
+        assert.equal(payload.result.finalContext.contextPack.summary, 'Host memory bridge');
         assert.equal(payload.result.finalContext.memoryWrites[candidate.id].status, 'written');
         const operations = (await fs.readFile(memoryLog, 'utf8')).trim().split(/\r?\n/).map(line => JSON.parse(line));
         assert.deepEqual(operations.map(item => item.operation), ['loadContext', 'writeCandidate']);
@@ -416,7 +418,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         const candidate = { id: 'resume-decision', status: 'approved', revision: 2, scope: 'project', kind: 'decision', value: 'Approved at gate' };
         const approval = { id: candidate.id, revision: candidate.revision, scope: candidate.scope, graphId: 'resume-memory-approval', nodeId: 'memory', candidateDigest: flowStudioMemoryCandidateDigest(candidate, candidate.scope) };
         const graph = {
-            version: 'flow-studio/v2', id: 'resume-memory-approval', name: 'Resume memory approval', start: 'approval',
+            format: 'flow', id: 'resume-memory-approval', name: 'Resume memory approval', start: 'approval',
             permissions: { allow: ['memory:write'] },
             nodes: [
                 { id: 'approval', type: 'gate', label: 'Approve memory', gate: { kind: 'human', prompt: 'Approve?' }, gateDecisions: [{ id: 'approve', label: 'Approve', decision: 'continue', toNodeId: 'memory' }] },
@@ -440,7 +442,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
 
     await t.test('persists effect write-ahead and completion receipts before the node checkpoint', async () => {
         const graph = {
-            version: 'flow-studio/v2', id: 'effect-write-ahead-store', name: 'Effect receipts', start: 'action',
+            format: 'flow', id: 'effect-write-ahead-store', name: 'Effect receipts', start: 'action',
             permissions: { allow: ['tool:command'], commandPatterns: ['node*'] },
             nodes: [
                 { id: 'action', type: 'action', label: 'Action', tools: [{ id: 'slow-effect', name: 'Slow effect', command: 'node', args: ['-e', 'setTimeout(() => process.stdout.write(JSON.stringify({done:true})), 250)'], effect: 'command', requiredPermissions: ['tool:command'], idempotencyKey: 'slow-effect-once' }], next: 'end' },
@@ -490,7 +492,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
 
     await t.test('in-place resume rejects stale checkpoints while replay keeps historical checkpoints available', async () => {
         const graph = {
-            version: 'flow-studio/v2', id: 'authoritative-resume', name: 'Authoritative resume', start: 'wait',
+            format: 'flow', id: 'authoritative-resume', name: 'Authoritative resume', start: 'wait',
             nodes: [
                 { id: 'wait', type: 'wait', label: 'Wait', wait: { kind: 'event', eventName: 'ready', timeoutMs: 60_000, onTimeout: 'fail' }, next: 'end' },
                 { id: 'end', type: 'end', label: 'End' }
@@ -531,7 +533,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
 
     await t.test('resumes a Subgraph Gate through its child interaction envelope and reaches its Wait', async () => {
         const child = {
-            version: 'flow-studio/v2', id: 'cli-interaction-child', name: 'CLI interaction child', start: 'approval',
+            format: 'flow', id: 'cli-interaction-child', name: 'CLI interaction child', start: 'approval',
             nodes: [
                 {
                     id: 'approval', type: 'gate', label: 'Child approval',
@@ -543,7 +545,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
             ], edges: [], budget: { maxSteps: 20 }
         };
         const parent = {
-            version: 'flow-studio/v2', id: 'cli-interaction-parent', name: 'CLI interaction parent', start: 'child',
+            format: 'flow', id: 'cli-interaction-parent', name: 'CLI interaction parent', start: 'child',
             nodes: [
                 { id: 'child', type: 'subgraph', label: 'Child', subgraph: { inline: child }, next: 'end' },
                 { id: 'end', type: 'end', label: 'End' }
@@ -570,7 +572,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
 
     await t.test('resumes a human gate with its default declared decision and ignores a conflicting client action', async () => {
         const graph = {
-            version: 'flow-studio/v2', id: 'default-human-decisions', name: 'Default human decisions', start: 'gate',
+            format: 'flow', id: 'default-human-decisions', name: 'Default human decisions', start: 'gate',
             nodes: [
                 { id: 'gate', type: 'gate', label: 'Gate', gate: { kind: 'human', prompt: 'Continue?' }, next: 'end' },
                 { id: 'end', type: 'end', label: 'End' }
@@ -592,7 +594,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
 
     await t.test('binds an explicit Gate route to the selected decision before mutating the run', async () => {
         const graph = {
-            version: 'flow-studio/v2', id: 'gate-route-binding-cli', name: 'Gate route binding', start: 'gate',
+            format: 'flow', id: 'gate-route-binding-cli', name: 'Gate route binding', start: 'gate',
             nodes: [
                 {
                     id: 'gate', type: 'gate', label: 'Choose route', gate: { kind: 'human', prompt: 'Choose route' },
@@ -702,7 +704,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         const script = path.join(workspace, 'slow-effect.js');
         await fs.writeFile(script, `'use strict';const fs=require('node:fs');fs.appendFileSync(process.argv[2],'effect\\n');setTimeout(()=>process.stdout.write(JSON.stringify({ok:true})),350);\n`, 'utf8');
         const graph = {
-            version: 'flow-studio/v2', id: 'concurrent-resume', name: 'Concurrent resume', start: 'approval',
+            format: 'flow', id: 'concurrent-resume', name: 'Concurrent resume', start: 'approval',
             permissions: { allow: ['tool:write'], commandPatterns: ['node*'], fileRoots: ['.'] },
             nodes: [
                 { id: 'approval', type: 'gate', label: 'Approval', gate: { kind: 'human', prompt: 'Approve once?' }, gateDecisions: [{ id: 'approve', label: 'Approve', decision: 'continue', toNodeId: 'effect' }] },
@@ -729,7 +731,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         const activeRelease = path.join(workspace, 'cross-process-active.release');
         await fs.writeFile(activeScript, `'use strict';const fs=require('node:fs');const release=process.argv[2];const deadline=Date.now()+15000;const poll=()=>{if(fs.existsSync(release))return process.stdout.write(JSON.stringify({result:'active-finished'}));if(Date.now()>=deadline){process.stderr.write('release timeout');process.exitCode=1;return;}setTimeout(poll,25);};poll();\n`, 'utf8');
         const activeGraph = {
-            version: 'flow-studio/v2', id: 'cross-process-active', name: 'Cross process active', start: 'effect',
+            format: 'flow', id: 'cross-process-active', name: 'Cross process active', start: 'effect',
             permissions: { allow: ['tool:write'], commandPatterns: ['node*'], fileRoots: ['.'] },
             nodes: [
                 { id: 'effect', type: 'command', label: 'Slow active effect', command: { command: 'node', args: [activeScript, activeRelease], effect: 'write', requiredPermissions: ['tool:write'], idempotencyKey: 'cross-process-active' }, next: 'end' },
@@ -762,7 +764,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
             const effectScript = path.join(workspace, 'cross-process-resume.js');
             await fs.writeFile(effectScript, `'use strict';const fs=require('node:fs');fs.appendFileSync(process.argv[2],'effect\\n');setTimeout(()=>process.stdout.write(JSON.stringify({ok:true})),500);\n`, 'utf8');
             const graph = {
-                version: 'flow-studio/v2', id: 'cross-process-resume', name: 'Cross process resume', start: 'approval',
+                format: 'flow', id: 'cross-process-resume', name: 'Cross process resume', start: 'approval',
                 permissions: { allow: ['tool:write'], commandPatterns: ['node*'], fileRoots: ['.'] },
                 nodes: [
                     { id: 'approval', type: 'gate', label: 'Approval', gate: { kind: 'human', prompt: 'Approve once?' }, gateDecisions: [{ id: 'approve', label: 'Approve', decision: 'continue', toNodeId: 'effect' }] },
@@ -792,7 +794,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         const root = path.join(workspace, 'bounded-run-store');
         const store = new FlowStudioFileRunStore(root, { recordBytes: 4096, files: 2, totalBytes: 8192 });
         const record = (id, updatedAt, input = {}) => ({
-            version: 'flow-studio-run/v2', id, graph: simpleGraph(`graph-${id}`), input,
+            format: 'flow-run', id, graph: simpleGraph(`graph-${id}`), input,
             status: 'completed', createdAt: updatedAt, updatedAt, events: [], checkpoints: [], effects: []
         });
         await store.save(record('bounded-0001', '2026-01-01T00:00:00.000Z'));
@@ -814,7 +816,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         await fs.writeFile(path.join(root, 'oversized-history.json'), 'x'.repeat(5000), 'utf8');
         const now = new Date().toISOString();
         await store.save({
-            version: 'flow-studio-run/v2', id: 'recover-valid-run', graph: simpleGraph('recover-valid-run'), input: {},
+            format: 'flow-run', id: 'recover-valid-run', graph: simpleGraph('recover-valid-run'), input: {},
             status: 'running', createdAt: now, updatedAt: now, events: [], checkpoints: [], effects: []
         });
         const manager = new FlowStudioRunManager(store);
@@ -828,7 +830,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         const root = path.join(workspace, 'protected-run-store');
         const store = new FlowStudioFileRunStore(root, { recordBytes: 16_384, files: 2, totalBytes: 32_768 });
         const record = (id, status, updatedAt) => ({
-            version: 'flow-studio-run/v2', id, graph: simpleGraph(`graph-${id}`), input: {},
+            format: 'flow-run', id, graph: simpleGraph(`graph-${id}`), input: {},
             status, createdAt: updatedAt, updatedAt, events: [], checkpoints: [], effects: []
         });
         const waiting = record('protected-waiting', 'waiting', '2026-01-01T00:00:00.000Z');
@@ -871,7 +873,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         const root = path.join(workspace, 'concurrent-retention-store');
         const stores = Array.from({ length: 6 }, () => new FlowStudioFileRunStore(root, { recordBytes: 16_384, files: 2, totalBytes: 32_768 }));
         const record = (id, status) => ({
-            version: 'flow-studio-run/v2', id, graph: simpleGraph(`graph-${id}`), input: {}, status,
+            format: 'flow-run', id, graph: simpleGraph(`graph-${id}`), input: {}, status,
             createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), events: [], checkpoints: [], effects: []
         });
         await stores[0].save(record('concurrent-waiting', 'waiting'));
@@ -931,7 +933,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
             next: index === 3 ? 'end' : `agent-${index + 2}`
         }));
         const graph = {
-            version: 'flow-studio/v2', id: 'oversized-record', name: 'Oversized record', start: 'agent-1',
+            format: 'flow', id: 'oversized-record', name: 'Oversized record', start: 'agent-1',
             permissions: { allow: ['runner:invoke'] },
             nodes: [...nodes, { id: 'end', type: 'end', label: 'End' }], edges: [],
             budget: { maxSteps: 20, maxDurationMs: 30_000 }
@@ -972,13 +974,13 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         const graph = simpleGraph('non-replayable-context-checkpoint');
         const reason = 'Checkpoint de falha não reproduzível: o contexto excedeu o limite e o snapshot foi omitido.';
         const checkpoint = {
-            id: 'blocked-context', runId: 'blocked-run', graphId: graph.id, graphVersion: graph.version,
+            id: 'blocked-context', runId: 'blocked-run', graphId: graph.id, graphFormat: graph.format,
             graphDigest: 'not-used-before-selection', nodeId: 'end', reason: 'failure', context: {}, visited: ['end'], effects: [], artifacts: [],
             usage: { inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 10 }, createdAt: now,
             metadata: { replayable: false, replayBlockedReason: reason }
         };
         await store.save({
-            version: 'flow-studio-run/v2', id: 'blocked-run', graph, input: {}, status: 'failed', createdAt: now, updatedAt: now,
+            format: 'flow-run', id: 'blocked-run', graph, input: {}, status: 'failed', createdAt: now, updatedAt: now,
             events: [], checkpoints: [checkpoint], effects: [], error: 'Context too large'
         });
 
@@ -994,7 +996,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         const event = { kind: 'run.completed', runId: 'compact-result', message: 'done', step: 1, at: now };
         const effect = { id: 'effect-1', idempotencyKey: 'effect-1', runId: 'compact-result', nodeId: 'end', kind: 'write', status: 'completed', startedAt: now, finishedAt: now };
         const record = {
-            version: 'flow-studio-run/v2', id: 'compact-result', graph: simpleGraph('compact-result'), input: {},
+            format: 'flow-run', id: 'compact-result', graph: simpleGraph('compact-result'), input: {},
             status: 'completed', createdAt: now, updatedAt: now, events: [event], checkpoints: [], effects: [effect],
             result: {
                 runId: 'compact-result', status: 'completed', visited: ['start', 'end'], finalContext: { answer: 42 },
@@ -1059,7 +1061,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         const saved = await request(server, '/api/profiles', { method: 'POST', json: { profiles: [profile] } });
         assert.equal(saved.status, 200, await saved.clone().text());
         const graph = {
-            version: 'flow-studio/v2', id: 'catalog-run', name: 'Catalog run', start: 'agent',
+            format: 'flow', id: 'catalog-run', name: 'Catalog run', start: 'agent',
             permissions: { allow: ['runner:invoke'] },
             nodes: [
                 { id: 'agent', type: 'agent', label: 'Agent', prompt: 'Use catalog', provider: { providerId: 'catalog-provider', profileId: 'catalog-profile' }, outputs: { result: 'result' }, next: 'end' },
@@ -1076,14 +1078,14 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
 
     await t.test('resolves a graphRef inside the workspace and maps subgraph output', async () => {
         await writeJson(path.join(workspace, 'child.graph.json'), {
-            version: 'flow-studio/v2', id: 'child-file', name: 'Child file', start: 'transform',
+            format: 'flow', id: 'child-file', name: 'Child file', start: 'transform',
             nodes: [
                 { id: 'transform', type: 'transform', label: 'Transform', condition: '({ answer: Number(context.value) + 1 })', next: 'end' },
                 { id: 'end', type: 'end', label: 'End' }
             ], edges: []
         });
         const parent = {
-            version: 'flow-studio/v2', id: 'parent-file', name: 'Parent file', start: 'child',
+            format: 'flow', id: 'parent-file', name: 'Parent file', start: 'child',
             nodes: [
                 { id: 'child', type: 'subgraph', label: 'Child', subgraph: { graphRef: 'child.graph.json', input: { source: 'value' }, output: { answer: 'result.answer' }, isolated: true }, next: 'end' },
                 { id: 'end', type: 'end', label: 'End' }
@@ -1098,7 +1100,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         const marker = path.join(workspace, 'effect-marker.txt');
         const appendScript = `require('node:fs').appendFileSync(${JSON.stringify(marker)}, 'x')`;
         const graph = {
-            version: 'flow-studio/v2', id: 'replay-effects', name: 'Replay effects', start: 'one',
+            format: 'flow', id: 'replay-effects', name: 'Replay effects', start: 'one',
             permissions: { allow: ['tool:command'], commandPatterns: ['node*'] },
             nodes: [
                 { id: 'one', type: 'action', label: 'One', tools: [{ id: 'one-tool', name: 'One tool', command: 'node', args: ['-e', appendScript], effect: 'command', requiredPermissions: ['tool:command'], idempotencyKey: 'effect-one' }], next: 'two' },
@@ -1144,7 +1146,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
             await server.stop();
             server = await startCliServer({ workspace, graphPath, token, extraArgs: ['--allow-graph-runners', '--allow-runner-host', `${HOST}:${address.port}`] });
             const graph = {
-                version: 'flow-studio/v2', id: 'http-runner', name: 'HTTP runner', start: 'agent',
+                format: 'flow', id: 'http-runner', name: 'HTTP runner', start: 'agent',
                 permissions: { allow: ['runner:invoke'], networkHosts: [`${HOST}:${address.port}`] },
                 runners: [{ id: 'remote', name: 'Remote', kind: 'http', endpoint, capabilities: ['text', 'structured-output'] }],
                 nodes: [
@@ -1187,7 +1189,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         const interruptedId = 'interrupted-test-run';
         const now = new Date().toISOString();
         await writeJson(path.join(workspace, '.flow-studio', 'runs', `${interruptedId}.json`), {
-            version: 'flow-studio-run/v2', id: interruptedId, graph: simpleGraph('interrupted'), input: {}, status: 'running', createdAt: now, updatedAt: now, events: [], checkpoints: [], effects: []
+            format: 'flow-run', id: interruptedId, graph: simpleGraph('interrupted'), input: {}, status: 'running', createdAt: now, updatedAt: now, events: [], checkpoints: [], effects: []
         });
         server = await startCliServer({ workspace, graphPath, token, extraArgs: ['--allow-graph-tools', '--allow-command', 'node*'] });
         const recoveredResponse = await request(server, `/api/runs/${interruptedId}`);
@@ -1201,7 +1203,7 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
 
 function simpleGraph(id) {
     return {
-        version: 'flow-studio/v2',
+        format: 'flow',
         id,
         name: id,
         start: 'start',
@@ -1216,7 +1218,7 @@ function simpleGraph(id) {
 
 function simulatedAgentGraph(id) {
     return {
-        version: 'flow-studio/v2',
+        format: 'flow',
         id,
         name: id,
         start: 'agent',
@@ -1240,7 +1242,7 @@ function simulatedAgentGraph(id) {
 
 function humanGateGraph(id) {
     return {
-        version: 'flow-studio/v2',
+        format: 'flow',
         id,
         name: id,
         start: 'approval',
@@ -1272,7 +1274,7 @@ function longTransformGraph(id, count) {
     }));
     nodes.push({ id: 'end', type: 'end', label: 'End' });
     return {
-        version: 'flow-studio/v2',
+        format: 'flow',
         id,
         name: id,
         start: nodes[0].id,

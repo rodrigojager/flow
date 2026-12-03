@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FlowStudioGraph, FlowStudioTrigger } from '@cybervinci/flow-shared';
+import type { FlowStudioGraph, FlowStudioTrigger } from 'flow-studio-shared';
 import { ApiError, errorText, type GraphListing } from '../../api/client';
 import type { ScreenProps } from '../../app/routes';
 import { api } from '../../app/session';

@@ -10,7 +10,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const { runProductionQueue, retryProductionPreparation } = require('../lib/production-loop');
 const { FlowStudioFileRunStore } = require('../lib/run-store');
-const { validateFlowStudioGraph } = require('@cybervinci/flow-shared');
+const { validateFlowStudioGraph } = require('flow-studio-shared');
 
 const hash = text => createHash('sha256').update(text).digest('hex');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -34,7 +34,7 @@ function syntheticReview(role, args) {
 }
 
 async function fixture(t, overrides = {}) {
-    const parent = path.join(os.tmpdir(), 'cybervinci');
+    const parent = path.join(os.tmpdir(), 'flow-production-loop');
     await fs.mkdir(parent, { recursive: true });
     const root = await fs.mkdtemp(path.join(parent, 'production-loop-'));
     t.after(() => fs.rm(root, { recursive: true, force: true }));

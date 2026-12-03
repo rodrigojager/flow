@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import * as echarts from 'echarts';
-import { initWasm, Resvg } from '@resvg/resvg-wasm';
+import type * as Echarts from 'echarts';
+import type * as ResvgWasm from '@resvg/resvg-wasm';
 import { isSea } from '../../sea';
-import { t, type FlowStudioChartConfig, type FlowStudioChartFile, type FlowStudioChartPoint, type FlowStudioChartService } from '@cybervinci/flow-shared';
+import { t, type FlowStudioChartConfig, type FlowStudioChartFile, type FlowStudioChartPoint, type FlowStudioChartService } from 'flow-studio-shared';
 
 /** Colors of a chart; the values follow the Studio's light and dark tokens. */
 export interface FlowChartPalette { background: string; text: string; muted: string; grid: string; series: string[] }
@@ -51,12 +51,17 @@ export function readChartAsset(asset: ChartAsset): Promise<Buffer> {
     return cached;
 }
 
+/** resvg's WebAssembly bindings, loaded on the first render so that starting the CLI does not load them. */
+function resvgWasm(): typeof ResvgWasm {
+    return require('@resvg/resvg-wasm') as typeof ResvgWasm;
+}
+
 let wasmReady: Promise<void> | undefined;
 
 /** resvg's WebAssembly module may be initialized only once per process. */
 export function ensureWasm(): Promise<void> {
     if (!wasmReady) {
-        wasmReady = readChartAsset(FLOW_CHART_ASSETS.wasm).then(bytes => initWasm(new Uint8Array(bytes)));
+        wasmReady = readChartAsset(FLOW_CHART_ASSETS.wasm).then(bytes => resvgWasm().initWasm(new Uint8Array(bytes)));
         wasmReady.catch(() => { wasmReady = undefined; });
     }
     return wasmReady;
@@ -163,6 +168,7 @@ function tableSvg(spec: FlowStudioChartConfig, rows: unknown[], palette: FlowCha
 function chartSvg(spec: FlowStudioChartConfig, rows: unknown[], width: number, height: number): string {
     const palette = FLOW_CHART_PALETTES.light;
     if (spec.kind === 'table') return tableSvg(spec, rows, palette, width, height);
+    const echarts = require('echarts') as typeof Echarts;
     const chart = echarts.init(null, null, { renderer: 'svg', ssr: true, width, height });
     try {
         chart.setOption(themed(chartOption(spec, rows.filter(isPoint)), palette, CHART_FONT_FAMILY));
@@ -175,7 +181,7 @@ function chartSvg(spec: FlowStudioChartConfig, rows: unknown[], width: number, h
 async function chartPng(svg: string, width: number): Promise<Buffer> {
     await ensureWasm();
     const font = await readChartAsset(FLOW_CHART_ASSETS.font);
-    const resvg = new Resvg(svg, {
+    const resvg = new (resvgWasm().Resvg)(svg, {
         fitTo: { mode: 'width', value: width },
         font: { loadSystemFonts: false, fontBuffers: [new Uint8Array(font)], defaultFontFamily: CHART_FONT_FAMILY, sansSerifFamily: CHART_FONT_FAMILY }
     });

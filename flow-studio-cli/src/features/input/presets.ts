@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { t } from '@cybervinci/flow-shared';
+import { t } from 'flow-studio-shared';
 
 /** A saved input of one graph. Workspace data, not GraphSpec: it may hold personal content. */
 export interface FlowInputPreset {

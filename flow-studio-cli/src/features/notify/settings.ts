@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { t } from '@cybervinci/flow-shared';
+import { t } from 'flow-studio-shared';
 
 /** Telegram channel: `botSecret` names the vault secret with the bot token; only `chatId` is answered. */
 export interface FlowTelegramSettings {

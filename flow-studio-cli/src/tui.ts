@@ -1,11 +1,11 @@
-import { existsSync, promises as fs } from 'node:fs';
+import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import { emitKeypressEvents } from 'node:readline';
 import { createInterface } from 'node:readline/promises';
 import { spawn } from 'node:child_process';
 import {
     BLOCK_HANDLERS,
-    FLOW_STUDIO_DEFAULT_MODEL_PROFILES,
+    createFlowStudioDefaultModelProfiles,
     FLOW_STUDIO_NODE_TYPES,
     t,
     createFlowStudioTemplate,
@@ -18,7 +18,7 @@ import {
     type FlowStudioNode,
     type FlowStudioNodeType,
     type FlowStudioReasoningEffort
-} from '@cybervinci/flow-shared';
+} from 'flow-studio-shared';
 import './messages/tui';
 
 const NODE_TYPES: readonly FlowStudioNodeType[] = FLOW_STUDIO_NODE_TYPES;
@@ -82,16 +82,19 @@ export interface FlowStudioTuiHostOptions {
     'allow-graph-runners'?: boolean;
     'allow-command'?: string | string[];
     'allow-runner-host'?: string | string[];
-    'provider-host'?: 'flow' | 'cybervinci' | 'opencode';
+    'provider-host'?: 'flow' | 'opencode';
+}
+
+/** The graph `flow tui` opens: the given file, or `flow.graph.json` in the current folder. */
+export function tuiGraphPath(fileArg?: string): string {
+    return path.resolve(fileArg || 'flow.graph.json');
 }
 
 export async function runFlowStudioTui(fileArg?: string, hostOptions: FlowStudioTuiHostOptions = {}): Promise<void> {
     if (!process.stdin.isTTY || !process.stdout.isTTY || !process.stdin.setRawMode) {
         throw new Error(t('tui.error.interactiveRequired'));
     }
-    const preferred = path.resolve('flow.graph.json');
-    const legacy = path.resolve('flow-studio.graph.json');
-    const target = path.resolve(fileArg || (!existsSync(preferred) && existsSync(legacy) ? legacy : preferred));
+    const target = tuiGraphPath(fileArg);
     const graph = await loadOrCreate(target);
     const app = new FlowStudioTui(graph, target, hostOptions);
     await app.run();
@@ -696,7 +699,7 @@ class FlowStudioTui {
 
     private profiles(): FlowStudioModelProfile[] {
         const map = new Map<string, FlowStudioModelProfile>();
-        for (const profile of Object.values(FLOW_STUDIO_DEFAULT_MODEL_PROFILES)) map.set(profile.id, profile);
+        for (const profile of Object.values(createFlowStudioDefaultModelProfiles())) map.set(profile.id, profile);
         for (const profile of this.graph.modelProfiles || []) map.set(profile.id, profile);
         return [...map.values()];
     }
@@ -742,7 +745,7 @@ async function loadOrCreate(file: string): Promise<FlowStudioGraph> {
     try { return JSON.parse(await fs.readFile(file, 'utf-8')) as FlowStudioGraph; }
     catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        return createFlowStudioTemplate('Novo fluxo');
+        return createFlowStudioTemplate();
     }
 }
 
@@ -755,7 +758,7 @@ async function atomicWrite(file: string, graph: FlowStudioGraph): Promise<void> 
 
 function defaultNode(type: FlowStudioNodeType, id: string, label: string, index: number): FlowStudioNode {
     const node: FlowStudioNode = { id, type, label, position: { x: 100 + index * 220, y: 120 } };
-    if (type === 'agent' || type === 'report') { node.prompt = ''; node.provider = { runnerId: 'cybervinci', providerId: 'cybervinci', reasoningEffort: 'medium', fallbacks: [{ runnerId: 'opencode', providerId: 'opencode', reasoningEffort: 'medium' }] }; node.rag = {}; }
+    if (type === 'agent' || type === 'report') { node.prompt = ''; node.provider = { runnerId: 'codex', providerId: 'codex', reasoningEffort: 'medium', fallbacks: [{ runnerId: 'opencode', providerId: 'opencode', reasoningEffort: 'medium' }] }; node.rag = {}; }
     if (type === 'context') node.context = { statePaths: ['flow.request'], scopes: ['workspace', 'project', 'run'], maxItems: 20, maxBytes: 65_536, outputPath: 'contextPack' };
     if (type === 'command') {
         node.command = { command: 'node', args: ['--version'], cwd: '.', timeoutMs: 30_000, retries: 0, effect: 'read', requiredPermissions: ['tool:read'] };

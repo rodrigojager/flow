@@ -10,6 +10,9 @@ export const DIALOG_LAYOUT_COMPONENTS = ['Column', 'Row', 'Card', 'Divider', 'Te
 export const DIALOG_COMPONENTS: readonly string[] = [...DIALOG_LAYOUT_COMPONENTS, ...DIALOG_INPUT_COMPONENTS];
 export const DIALOG_CHECK_FUNCTIONS = ['required', 'regex', 'length', 'numeric', 'email', 'and', 'or', 'not', 'maxItems', 'minItems'] as const;
 
+/** Longest value a person may type in place of a listed option (code points). */
+export const DIALOG_TYPED_VALUE_MAX_LENGTH = 200;
+
 /** A2UI's regex dialect is limited to 256 code points. */
 const REGEX_MAX_LENGTH = 256;
 
@@ -32,6 +35,8 @@ export interface FlowDialogField {
     numeric?: boolean;
     options?: Array<{ label: string; value: string }>;
     multiple?: boolean;
+    /** ChoicePicker only: a value outside `options` is accepted as typed (Flow property, absent means true). */
+    acceptTypedValue?: boolean;
     min?: number;
     max?: number;
     steps?: number;
@@ -140,6 +145,7 @@ export function deriveChecks(surface: A2uiSurface): FlowDialogField[] {
             field.type = 'list';
             field.options = (Array.isArray(component.options) ? component.options : []).filter(isRecord).map(option => ({ label: textOf(option.label, String(option.value ?? '')), value: String(option.value ?? '') }));
             field.multiple = component.variant !== 'mutuallyExclusive';
+            field.acceptTypedValue = component.acceptTypedValue !== false;
         } else if (kind === 'Slider') {
             field.type = 'number';
             field.min = numberOf(component.min) ?? 0;

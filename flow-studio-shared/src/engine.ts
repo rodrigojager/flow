@@ -3,11 +3,12 @@ import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs, realpathSync } from 'node:fs';
 import * as path from 'node:path';
 import { context as otelContext, metrics, Span, SpanStatusCode, trace } from '@opentelemetry/api';
-import { FLOW_STUDIO_SCHEMA_VERSION } from './types';
+import { FLOW_GRAPH_FORMAT } from './formats';
 import { blockHandlerFor, FLOW_STUDIO_NODE_TYPES } from './blocks/index';
 import { hostMatchesPattern } from './blocks/common';
 import { t } from './i18n';
 import './messages/engine';
+import './messages/sample-flow';
 import { validateEntrySchema } from './input-schema';
 import { validateDialogAnswer, type FlowDialogFieldError } from './dialog/index';
 import { validateGraphTriggers } from './schedule';
@@ -73,8 +74,8 @@ export const FLOW_STUDIO_MAX_EVENT_TOTAL_BYTES = 32 * 1024 * 1024;
 export const FLOW_STUDIO_MAX_CHECKPOINTS = 4_096;
 export const FLOW_STUDIO_MAX_CHECKPOINT_TOTAL_BYTES = 128 * 1024 * 1024;
 const FLOW_STUDIO_MAX_DURATION_DEFAULT = 24 * 60 * 60 * 1_000;
-const FLOW_STUDIO_TRACER = trace.getTracer('@cybervinci/flow-engine', '1.75.0');
-const FLOW_STUDIO_METER = metrics.getMeter('@cybervinci/flow-engine', '1.75.0');
+const FLOW_STUDIO_TRACER = trace.getTracer('flow-studio-shared', '1.75.0');
+const FLOW_STUDIO_METER = metrics.getMeter('flow-studio-shared', '1.75.0');
 const FLOW_STUDIO_RUNS = FLOW_STUDIO_METER.createCounter('flow_studio.runs', { description: 'Flow Studio runs by terminal status.' });
 const FLOW_STUDIO_DURATION = FLOW_STUDIO_METER.createHistogram('flow_studio.run.duration', { unit: 'ms', description: 'End-to-end Flow Studio run duration.' });
 const FLOW_STUDIO_COST = FLOW_STUDIO_METER.createHistogram('flow_studio.run.cost', { unit: 'USD', description: 'Reported or estimated Flow Studio run cost.' });
@@ -94,185 +95,182 @@ function msg(key: string, params?: Record<string, unknown>): string {
     return t(`engine.${key}`, params && Object.fromEntries(Object.entries(params).map(([name, value]) => [name, String(value)])));
 }
 
-export const FLOW_STUDIO_DEFAULT_MODEL_PROFILES: Record<string, FlowStudioModelProfile> = {
-    'cybervinci/default': {
-        id: 'cybervinci/default',
-        name: 'CyberVinci · configuração atual',
-        providerId: 'cybervinci',
-        runnerId: 'cybervinci',
-        modelId: 'default',
-        description: 'Reutiliza o login, o modelo padrão e as sessões do CyberVinci CLI.',
-        tags: ['local', 'coding', 'reasoning', 'tools'],
-        capabilities: ['text', 'reasoning', 'tools', 'files', 'structured-output', 'sessions', 'subagents'],
-        reasonDefault: 'high'
-    },
-    'opencode/gpt-5.5': {
-        id: 'opencode/gpt-5.5',
-        name: 'OpenCode GPT-5.5',
-        providerId: 'opencode',
-        runnerId: 'opencode',
-        modelId: 'opencode/gpt-5.5',
-        description: 'Perfil de coordenação e raciocínio profundo.',
-        tags: ['coding', 'reasoning', 'default'],
-        capabilities: ['text', 'reasoning', 'tools', 'files', 'structured-output', 'sessions', 'subagents'],
-        reasonDefault: 'high'
-    },
-    'codex/gpt-5.5-codex': {
-        id: 'codex/gpt-5.5-codex',
-        name: 'Codex GPT-5.5',
-        providerId: 'codex',
-        runnerId: 'codex',
-        modelId: 'gpt-5.5-codex',
-        description: 'Perfil para execução de engenharia via Codex CLI.',
-        tags: ['coding', 'tools', 'reasoning'],
-        capabilities: ['text', 'reasoning', 'tools', 'files', 'structured-output', 'streaming', 'sessions', 'subagents'],
-        reasonDefault: 'high'
-    },
-    'opencode-go/minimax-m3': {
-        id: 'opencode-go/minimax-m3',
-        name: 'OpenCode Go MiniMax M3',
-        providerId: 'opencode-go',
-        runnerId: 'opencode',
-        modelId: 'opencode-go/minimax-m3',
-        description: 'Perfil rápido e econômico para execução principal.',
-        tags: ['fast', 'budget'],
-        capabilities: ['text', 'tools', 'structured-output'],
-        costPerMTokPrompt: 0.5,
-        costPerMTokOutput: 0.9,
-        reasonDefault: 'medium'
-    },
-    'opencode-go/deepseek-v4-flash': {
-        id: 'opencode-go/deepseek-v4-flash',
-        name: 'OpenCode Go DeepSeek Flash',
-        providerId: 'opencode-go',
-        runnerId: 'opencode',
-        modelId: 'opencode-go/deepseek-v4-flash',
-        description: 'Perfil barato para triagem, transformação e classificação.',
-        tags: ['fast', 'cheap'],
-        capabilities: ['text', 'structured-output'],
-        costPerMTokPrompt: 0.18,
-        costPerMTokOutput: 0.6,
-        reasonDefault: 'low'
-    }
-};
+/** Translates a `sampleFlow.*` message at call time, so the sample flow and profiles follow the active language. */
+function sampleText(key: string, params?: Record<string, unknown>): string {
+    return t(`sampleFlow.${key}`, params);
+}
+
+/** The default model profiles, with descriptions in the active language. */
+export function createFlowStudioDefaultModelProfiles(): Record<string, FlowStudioModelProfile> {
+    return {
+        'opencode/gpt-5.5': {
+            id: 'opencode/gpt-5.5',
+            name: 'OpenCode GPT-5.5',
+            providerId: 'opencode',
+            runnerId: 'opencode',
+            modelId: 'opencode/gpt-5.5',
+            description: sampleText('profile.opencodeGpt.description'),
+            tags: ['coding', 'reasoning', 'default'],
+            capabilities: ['text', 'reasoning', 'tools', 'files', 'structured-output', 'sessions', 'subagents'],
+            reasonDefault: 'high'
+        },
+        'codex/gpt-5.5-codex': {
+            id: 'codex/gpt-5.5-codex',
+            name: 'Codex GPT-5.5',
+            providerId: 'codex',
+            runnerId: 'codex',
+            modelId: 'gpt-5.5-codex',
+            description: sampleText('profile.codexGpt.description'),
+            tags: ['coding', 'tools', 'reasoning'],
+            capabilities: ['text', 'reasoning', 'tools', 'files', 'structured-output', 'streaming', 'sessions', 'subagents'],
+            reasonDefault: 'high'
+        },
+        'opencode-go/minimax-m3': {
+            id: 'opencode-go/minimax-m3',
+            name: 'OpenCode Go MiniMax M3',
+            providerId: 'opencode-go',
+            runnerId: 'opencode',
+            modelId: 'opencode-go/minimax-m3',
+            description: sampleText('profile.minimax.description'),
+            tags: ['fast', 'budget'],
+            capabilities: ['text', 'tools', 'structured-output'],
+            costPerMTokPrompt: 0.5,
+            costPerMTokOutput: 0.9,
+            reasonDefault: 'medium'
+        },
+        'opencode-go/deepseek-v4-flash': {
+            id: 'opencode-go/deepseek-v4-flash',
+            name: 'OpenCode Go DeepSeek Flash',
+            providerId: 'opencode-go',
+            runnerId: 'opencode',
+            modelId: 'opencode-go/deepseek-v4-flash',
+            description: sampleText('profile.deepseekFlash.description'),
+            tags: ['fast', 'cheap'],
+            capabilities: ['text', 'structured-output'],
+            costPerMTokPrompt: 0.18,
+            costPerMTokOutput: 0.6,
+            reasonDefault: 'low'
+        }
+    };
+}
 
 export interface FlowStudioTemplate { graph: FlowStudioGraph }
 
-export function createFlowStudioTemplate(name = 'Novo fluxo'): FlowStudioGraph {
+/** The sample multi-agent flow; every text is resolved now, in the active language, and stored as plain text. */
+export function createFlowStudioTemplate(name: string = sampleText('defaultName')): FlowStudioGraph {
     const reviewGraph: FlowStudioGraph = {
-        version: FLOW_STUDIO_SCHEMA_VERSION,
+        format: FLOW_GRAPH_FORMAT,
         id: 'subgraph-revisao',
-        name: 'Revisão independente',
+        name: sampleText('review.name'),
         start: 'revisor',
         nodes: [
             {
                 id: 'revisor',
                 type: 'agent',
-                label: 'Revisar evidências',
-                prompt: 'Revise o resultado em {{resultado}}. Retorne approved, blockers e summary.',
-                provider: { providerId: 'codex', reasoningEffort: 'high', fallbacks: [{ providerId: 'cybervinci', reasoningEffort: 'high' }, { providerId: 'opencode', reasoningEffort: 'high' }] },
+                label: sampleText('review.reviewer.label'),
+                prompt: sampleText('review.reviewer.prompt', { result: '{{resultado}}' }),
+                provider: { providerId: 'codex', reasoningEffort: 'high', fallbacks: [{ providerId: 'opencode', reasoningEffort: 'high' }] },
                 outputs: { approved: 'review.approved', blockers: 'review.blockers', summary: 'review.summary' },
                 next: 'fim-revisao'
             },
-            { id: 'fim-revisao', type: 'end', label: 'Fim da revisão' }
+            { id: 'fim-revisao', type: 'end', label: sampleText('review.end.label') }
         ],
         edges: [{ id: 'review-end', from: 'revisor', to: 'fim-revisao' }]
     };
 
     return {
-        version: FLOW_STUDIO_SCHEMA_VERSION,
+        format: FLOW_GRAPH_FORMAT,
         id: `flow-${Date.now()}`,
         name,
-        description: 'Fluxo multiagente com roteamento, paralelo, gate, loop seguro e revisão reutilizável.',
+        description: sampleText('description'),
         start: 'entrada',
         budget: { maxSteps: 500, maxDurationMs: 30 * 60_000, maxCostUsd: 10, maxParallelism: 4 },
         permissions: { allow: ['runner:invoke', 'tool:read'], requireApproval: ['tool:command', 'tool:write', 'tool:network'] },
         state: {
             strictWrites: false,
             namespaces: {
-                flow: { description: 'Estado principal', reducer: { kind: 'merge' } },
-                branches: { description: 'Resultados paralelos', reducer: { kind: 'merge' } },
-                review: { description: 'Revisão independente', reducer: { kind: 'merge' } }
+                flow: { description: sampleText('state.flow'), reducer: { kind: 'merge' } },
+                branches: { description: sampleText('state.branches'), reducer: { kind: 'merge' } },
+                review: { description: sampleText('state.review'), reducer: { kind: 'merge' } }
             }
         },
-        modelProfiles: Object.values(FLOW_STUDIO_DEFAULT_MODEL_PROFILES),
+        modelProfiles: Object.values(createFlowStudioDefaultModelProfiles()),
         subgraphs: { review: reviewGraph },
         runners: [
             { id: 'flow', name: 'Flow standalone', kind: 'flow', providerId: 'flow', capabilities: ['text', 'reasoning', 'tools', 'files', 'structured-output', 'streaming', 'sessions'] },
-            { id: 'cybervinci', name: 'CyberVinci', kind: 'cybervinci', providerId: 'cybervinci', capabilities: ['text', 'reasoning', 'tools', 'files', 'structured-output', 'sessions', 'subagents'] },
             { id: 'opencode', name: 'OpenCode', kind: 'opencode', providerId: 'opencode', capabilities: ['text', 'reasoning', 'tools', 'files', 'structured-output', 'sessions', 'subagents'] },
             { id: 'codex', name: 'Codex CLI', kind: 'codex', providerId: 'codex', capabilities: ['text', 'reasoning', 'tools', 'files', 'structured-output', 'streaming', 'sessions', 'subagents'] }
         ],
         nodes: [
             {
-                id: 'entrada', type: 'input', label: 'Pedido', next: 'planejador',
+                id: 'entrada', type: 'input', label: sampleText('node.request.label'), next: 'planejador',
                 outputs: { prompt: 'flow.request' }, position: { x: 40, y: 100 }
             },
             {
-                id: 'planejador', type: 'agent', label: 'Planejar',
-                prompt: 'Crie um plano verificável para: {{flow.request}}',
-                provider: { runnerId: 'codex', providerId: 'codex', reasoningEffort: 'high', fallbacks: [{ runnerId: 'cybervinci', providerId: 'cybervinci', reasoningEffort: 'high' }, { runnerId: 'opencode', providerId: 'opencode', reasoningEffort: 'high' }] },
+                id: 'planejador', type: 'agent', label: sampleText('node.planner.label'),
+                prompt: sampleText('node.planner.prompt', { request: '{{flow.request}}' }),
+                provider: { runnerId: 'codex', providerId: 'codex', reasoningEffort: 'high', fallbacks: [{ runnerId: 'opencode', providerId: 'opencode', reasoningEffort: 'high' }] },
                 outputs: { plan: 'flow.plan', risk: 'flow.risk' }, next: 'rotear-risco', position: { x: 290, y: 100 }
             },
             {
-                id: 'rotear-risco', type: 'router', label: 'Risco aceitável?',
+                id: 'rotear-risco', type: 'router', label: sampleText('node.riskRouter.label'),
                 condition: 'Boolean(context.flow?.plan) && context.flow?.risk !== "high"', position: { x: 540, y: 100 }
             },
             {
-                id: 'gate-risco', type: 'gate', label: 'Aprovar risco',
-                gate: { kind: 'human', prompt: 'O plano de risco alto pode prosseguir?', requireEvidence: true },
+                id: 'gate-risco', type: 'gate', label: sampleText('node.riskGate.label'),
+                gate: { kind: 'human', prompt: sampleText('node.riskGate.prompt'), requireEvidence: true },
                 gateDecisions: [
-                    { id: 'aprovar', label: 'Aprovar', decision: 'continue', toNodeId: 'executar-paralelo' },
-                    { id: 'aguardar', label: 'Aguardar', decision: 'wait' },
-                    { id: 'rejeitar', label: 'Rejeitar', decision: 'fail' }
+                    { id: 'aprovar', label: sampleText('node.riskGate.approve'), decision: 'continue', toNodeId: 'executar-paralelo' },
+                    { id: 'aguardar', label: sampleText('node.riskGate.wait'), decision: 'wait' },
+                    { id: 'rejeitar', label: sampleText('node.riskGate.reject'), decision: 'fail' }
                 ], position: { x: 540, y: 300 }
             },
             {
-                id: 'executar-paralelo', type: 'fork', label: 'Executar em paralelo',
+                id: 'executar-paralelo', type: 'fork', label: sampleText('node.parallel.label'),
                 fork: { branches: ['executor', 'pesquisador'], join: 'consolidar', maxConcurrency: 2 }, position: { x: 790, y: 100 }
             },
             {
-                id: 'executor', type: 'agent', label: 'Executar', prompt: 'Execute o plano {{flow.plan}} e devolva resultado e evidências.',
-                provider: { runnerId: 'codex', providerId: 'codex', reasoningEffort: 'high', fallbacks: [{ runnerId: 'cybervinci', providerId: 'cybervinci', reasoningEffort: 'high' }, { runnerId: 'opencode', providerId: 'opencode', reasoningEffort: 'high' }] },
+                id: 'executor', type: 'agent', label: sampleText('node.executor.label'), prompt: sampleText('node.executor.prompt', { plan: '{{flow.plan}}' }),
+                provider: { runnerId: 'codex', providerId: 'codex', reasoningEffort: 'high', fallbacks: [{ runnerId: 'opencode', providerId: 'opencode', reasoningEffort: 'high' }] },
                 outputs: { result: 'branches.execution', evidence: 'branches.executionEvidence' }, next: 'consolidar', position: { x: 1040, y: 20 }
             },
             {
-                id: 'pesquisador', type: 'agent', label: 'Pesquisar', prompt: 'Pesquise riscos e alternativas para {{flow.plan}}.',
-                provider: { runnerId: 'codex', providerId: 'codex', reasoningEffort: 'low', fallbacks: [{ runnerId: 'cybervinci', providerId: 'cybervinci', reasoningEffort: 'low' }, { runnerId: 'opencode', providerId: 'opencode', reasoningEffort: 'low' }] },
+                id: 'pesquisador', type: 'agent', label: sampleText('node.researcher.label'), prompt: sampleText('node.researcher.prompt', { plan: '{{flow.plan}}' }),
+                provider: { runnerId: 'codex', providerId: 'codex', reasoningEffort: 'low', fallbacks: [{ runnerId: 'opencode', providerId: 'opencode', reasoningEffort: 'low' }] },
                 outputs: { result: 'branches.research' }, next: 'consolidar', position: { x: 1040, y: 180 }
             },
             {
-                id: 'consolidar', type: 'join', label: 'Consolidar', join: { strategy: 'all', reducer: 'branches' },
+                id: 'consolidar', type: 'join', label: sampleText('node.consolidate.label'), join: { strategy: 'all', reducer: 'branches' },
                 next: 'revisar', position: { x: 1290, y: 100 }
             },
             {
-                id: 'revisar', type: 'subgraph', label: 'Revisão independente',
+                id: 'revisar', type: 'subgraph', label: sampleText('node.review.label'),
                 subgraph: { graphId: 'review', input: { 'branches.execution': 'resultado' }, output: { 'review.approved': 'review.approved', 'review.blockers': 'review.blockers' } },
                 next: 'corrigir', position: { x: 1540, y: 100 }
             },
             {
-                id: 'corrigir', type: 'loop', label: 'Corrigir blockers',
+                id: 'corrigir', type: 'loop', label: sampleText('node.fixLoop.label'),
                 loop: { bodyStart: 'correcao', condition: 'context.review?.approved === false', maxIterations: 3, breakWhen: 'context.review?.approved === true' },
                 next: 'relatorio', position: { x: 1790, y: 100 }
             },
             {
-                id: 'correcao', type: 'agent', label: 'Aplicar correções',
-                prompt: 'Corrija os blockers: {{review.blockers}}', provider: { runnerId: 'codex', providerId: 'codex', reasoningEffort: 'high', fallbacks: [{ runnerId: 'cybervinci', providerId: 'cybervinci', reasoningEffort: 'high' }, { runnerId: 'opencode', providerId: 'opencode', reasoningEffort: 'high' }] },
+                id: 'correcao', type: 'agent', label: sampleText('node.fix.label'),
+                prompt: sampleText('node.fix.prompt', { blockers: '{{review.blockers}}' }), provider: { runnerId: 'codex', providerId: 'codex', reasoningEffort: 'high', fallbacks: [{ runnerId: 'opencode', providerId: 'opencode', reasoningEffort: 'high' }] },
                 outputs: { result: 'branches.execution', approved: 'review.approved' }, next: 'corrigir', position: { x: 1790, y: 300 }
             },
             {
-                id: 'relatorio', type: 'report', label: 'Relatório final',
-                prompt: 'Produza um relatório curto com resultado, evidências e revisão.',
-                provider: { runnerId: 'codex', providerId: 'codex', reasoningEffort: 'medium', fallbacks: [{ runnerId: 'cybervinci', providerId: 'cybervinci', reasoningEffort: 'medium' }, { runnerId: 'opencode', providerId: 'opencode', reasoningEffort: 'medium' }] },
+                id: 'relatorio', type: 'report', label: sampleText('node.report.label'),
+                prompt: sampleText('node.report.prompt'),
+                provider: { runnerId: 'codex', providerId: 'codex', reasoningEffort: 'medium', fallbacks: [{ runnerId: 'opencode', providerId: 'opencode', reasoningEffort: 'medium' }] },
                 outputs: { report: 'flow.report' }, next: 'final', position: { x: 2040, y: 100 }
             },
-            { id: 'final', type: 'end', label: 'Concluído', position: { x: 2290, y: 100 } }
+            { id: 'final', type: 'end', label: sampleText('node.end.label'), position: { x: 2290, y: 100 } }
         ],
         edges: [
             { id: 'entrada-planejador', from: 'entrada', to: 'planejador' },
             { id: 'planejador-router', from: 'planejador', to: 'rotear-risco' },
-            { id: 'risco-ok', from: 'rotear-risco', to: 'executar-paralelo', guard: 'condition === true', label: 'sim', priority: 0 },
-            { id: 'risco-gate', from: 'rotear-risco', to: 'gate-risco', guard: 'condition === false', label: 'revisar', priority: 1 },
+            { id: 'risco-ok', from: 'rotear-risco', to: 'executar-paralelo', guard: 'condition === true', label: sampleText('edge.riskOk.label'), priority: 0 },
+            { id: 'risco-gate', from: 'rotear-risco', to: 'gate-risco', guard: 'condition === false', label: sampleText('edge.riskGate.label'), priority: 1 },
             { id: 'gate-fork', from: 'gate-risco', to: 'executar-paralelo' },
             { id: 'fork-executor', from: 'executar-paralelo', to: 'executor' },
             { id: 'fork-pesquisa', from: 'executar-paralelo', to: 'pesquisador' },
@@ -307,11 +305,13 @@ function validateFlowStudioGraphInternal(graph: FlowStudioGraph, seen: Set<FlowS
         return { valid: false, errors: [{ kind: 'error', code: 'graph.recursive-object', message: msg('validation.graphRecursive'), path: 'root' }], warnings: [] };
     }
     seen.add(graph);
+    if (graph.format !== FLOW_GRAPH_FORMAT) {
+        // A file without the current marker is not a Flow graph: report only that, not every field it differs in.
+        error('graph.format', msg('validation.graphFormat', { format: FLOW_GRAPH_FORMAT }), 'format', msg('validation.graphFormatHint'));
+        return { valid: false, errors: issues, warnings: [] };
+    }
     for (const issue of validateGraphSpecSchema(graph)) {
         error('schema.invalid', issue.message, issue.path);
-    }
-    if (graph.version !== FLOW_STUDIO_SCHEMA_VERSION) {
-        error('graph.version', msg('validation.graphVersion', { version: FLOW_STUDIO_SCHEMA_VERSION }), 'version', msg('validation.graphVersionHint'));
     }
     if (!graph.id?.trim()) error('graph.id', msg('validation.graphId'), 'id');
     if (!graph.name?.trim()) error('graph.name', msg('validation.graphName'), 'name');
@@ -757,7 +757,7 @@ class FlowStudioRuntime {
         this.runSpan = FLOW_STUDIO_TRACER.startSpan('flow.run', { attributes: {
             'flow.run.id': this.runId,
             'flow.graph.id': this.graph.id,
-            'flow.graph.version': this.graph.version,
+            'flow.graph.format': this.graph.format,
             'flow.graph.name': this.graph.name
         } });
         this.concurrencyLimiter = request.concurrencyLimiter || new RunConcurrencyLimiter(this.graph.budget?.maxParallelism || Number.POSITIVE_INFINITY);
@@ -781,8 +781,8 @@ class FlowStudioRuntime {
         if (!(this.request as InternalFlowStudioRunRequest)[INTERNAL_RUN_REQUEST]) assertNoReservedRoot(this.request.input, msg('label.runInput'));
 
         const resume = this.request.resume;
-        if (resume && (resume.checkpoint.graphId !== this.graph.id || resume.checkpoint.graphVersion !== this.graph.version || resume.checkpoint.graphDigest !== this.graphDigest)) {
-            throw new Error(msg('error.checkpointIncompatible', { graphId: this.graph.id, graphVersion: this.graph.version, checkpointGraphId: resume.checkpoint.graphId, checkpointGraphVersion: resume.checkpoint.graphVersion }));
+        if (resume && (resume.checkpoint.graphId !== this.graph.id || resume.checkpoint.graphFormat !== this.graph.format || resume.checkpoint.graphDigest !== this.graphDigest)) {
+            throw new Error(msg('error.checkpointIncompatible', { graphId: this.graph.id, graphFormat: this.graph.format, checkpointGraphId: resume.checkpoint.graphId, checkpointGraphFormat: resume.checkpoint.graphFormat }));
         }
         if (resume?.checkpoint.metadata?.replayable === false) {
             throw new Error(typeof resume.checkpoint.metadata.replayBlockedReason === 'string'
@@ -2262,7 +2262,8 @@ class FlowStudioRuntime {
     }
 
     /**
-     * Records a valid answer `{ action, data, by, at, channel }` at the dialog's `outputPath` and as an evidence
+     * Records a valid answer `{ action, data, by, at, channel, typed? }` (`typed` derived here, never taken from the
+     * client) at the dialog's `outputPath` and as an evidence
      * artifact, emits `dialog.answered` (and `dialog.timeout`), tells the dialog service, then routes by the action:
      * `decision: 'fail'` fails the run, `next` names the next node, otherwise the node's edges decide (guards see
      * `decision` as the action id).
@@ -2271,7 +2272,8 @@ class FlowStudioRuntime {
         const node = this.nodeById.get(checkpoint.nodeId) as FlowStudioNode;
         const dialog = node.dialog as FlowStudioDialogConfig;
         const action = dialog.actions.find(item => item.id === answer.action) as FlowStudioDialogConfig['actions'][number];
-        const recorded: FlowStudioDialogAnswer = { action: action.id, data: clone(answer.data || {}), by: answer.by, at: answer.at, channel: answer.channel };
+        const typed = answer.channel === 'timeout' ? undefined : validateDialogAnswer(dialog, answer).typed;
+        const recorded: FlowStudioDialogAnswer = { action: action.id, data: clone(answer.data || {}), by: answer.by, at: answer.at, channel: answer.channel, ...(typed ? { typed } : {}) };
         const title = typeof (checkpoint.metadata?.dialog as { title?: unknown } | undefined)?.title === 'string' ? String((checkpoint.metadata?.dialog as { title: string }).title) : dialog.title;
         assertNoReservedRoot(writeAt({}, dialog.outputPath, recorded), t('engine.blockOutputLabel', { nodeId: node.id }));
         const next = writeAt(context, dialog.outputPath, recorded);
@@ -2570,7 +2572,7 @@ class FlowStudioRuntime {
                 ? { replayable: false, replayBlockedReason: msg('error.internalCheckpoint', { nodeLabel: node.label }) }
                 : {};
         const checkpoint: FlowStudioCheckpoint = {
-            id: randomHex(), runId: this.runId, graphId: this.graph.id, graphVersion: this.graph.version, graphDigest: this.graphDigest,
+            id: randomHex(), runId: this.runId, graphId: this.graph.id, graphFormat: this.graph.format, graphDigest: this.graphDigest,
             nodeId: node.id, nextNodeId, reason, context: contextWithinLimit ? clone(context) : {}, visited: [...this.visited], effects: clone(this.effects),
             artifacts: clone(this.artifacts), usage: { ...this.usage, durationMs: this.activeDurationMs() }, createdAt: new Date().toISOString(), wait,
             metadata: {
@@ -2776,7 +2778,7 @@ function resolveModel(binding: FlowStudioRunnerBinding, available: Record<string
 }
 
 function resolveModelProfiles(graph: FlowStudioGraph, override: Record<string, FlowStudioModelProfile> | undefined): Record<string, FlowStudioModelProfile> {
-    const result = { ...FLOW_STUDIO_DEFAULT_MODEL_PROFILES };
+    const result = createFlowStudioDefaultModelProfiles();
     for (const profile of graph.modelProfiles || []) if (profile?.id) result[profile.id] = profile;
     return { ...result, ...(override || {}) };
 }
@@ -2815,7 +2817,7 @@ function isEmbeddedJudge(node: FlowStudioNode): boolean {
 
 function judgeVisibleGraph(graph: FlowStudioGraph, judge: FlowStudioNode, workspaceRoot?: string): FlowStudioGraph {
     return {
-        version: graph.version,
+        format: graph.format,
         id: graph.id,
         name: graph.name,
         description: 'Tournament judge execution surface.',

@@ -1,6 +1,6 @@
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
-import { compileSchedule, nextRuns, type FlowStudioGraph, type FlowStudioTrigger } from '@cybervinci/flow-shared';
+import { compileSchedule, nextRuns, type FlowStudioGraph, type FlowStudioTrigger } from 'flow-studio-shared';
 import { defaultFlowConfigRoot } from '../../standalone-provider';
 import { findGraphFiles } from '../input/graphs';
 

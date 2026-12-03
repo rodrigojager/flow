@@ -1,9 +1,9 @@
-# @cybervinci/flow-shared
+# flow-studio-shared
 
-GraphSpec v2, JSON Schema, autoria por IA e runtime compartilhado do CyberVinci Flow Studio.
+GraphSpec v2, JSON Schema, autoria por IA e runtime compartilhado do Flow.
 
 ```ts
-import { createFlowStudioTemplate, validateFlowStudioGraph, runFlowStudioGraph } from '@cybervinci/flow-shared';
+import { createFlowStudioTemplate, validateFlowStudioGraph, runFlowStudioGraph } from 'flow-studio-shared';
 
 const graph = createFlowStudioTemplate('Meu fluxo');
 const validation = validateFlowStudioGraph(graph);

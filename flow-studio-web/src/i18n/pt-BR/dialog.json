@@ -22,6 +22,13 @@
         "surfaceProblems": "Parte deste diálogo não pôde ser exibida:",
         "filePlaceholder": "Caminho de um arquivo na área de trabalho"
     },
+    "input": {
+        "selectAll": "Selecionar todos",
+        "other": "Outro",
+        "otherLabel": "{label}: seu próprio valor",
+        "otherPlaceholder": "Digite um valor",
+        "sliderNumber": "Valor exato"
+    },
     "viewer": {
         "kinds": {
             "text": "Texto",

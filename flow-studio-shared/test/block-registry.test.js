@@ -8,7 +8,7 @@ const {
     FLOW_STUDIO_CORE_NODE_TYPES,
     FLOW_STUDIO_GRAPH_SCHEMA,
     FLOW_STUDIO_NODE_TYPES,
-    FLOW_STUDIO_SCHEMA_VERSION,
+    FLOW_GRAPH_FORMAT,
     blockHandlerFor,
     nextRuns,
     registeredMessages,
@@ -46,7 +46,7 @@ function allBlocksGraph(overrides = {}) {
         next: index + 1 < BLOCK_TYPES.length ? `block-${BLOCK_TYPES[index + 1]}` : 'end'
     }));
     return {
-        version: FLOW_STUDIO_SCHEMA_VERSION,
+        format: FLOW_GRAPH_FORMAT,
         id: 'all-blocks',
         name: 'All blocks',
         start: 'start',

@@ -1,5 +1,6 @@
 import { createInstance, type i18n as I18nInstance } from 'i18next';
 import ICU from 'i18next-icu';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 /** Languages every bundle must provide (ADR-0004: English source, complete pt-BR catalog). */
 export const FLOW_LOCALES = ['en', 'pt-BR'] as const;
@@ -12,12 +13,13 @@ export type FlowMessageBundles = Record<FlowLocale, FlowMessageBundle>;
 const registry = new Map<string, FlowMessageBundles>();
 let instance: I18nInstance | undefined;
 let currentLocale: FlowLocale | undefined;
+const requestLocale = new AsyncLocalStorage<FlowLocale>();
 
 function engine(): I18nInstance {
     if (instance) return instance;
     const created = createInstance();
     created.use(ICU).init({
-        lng: locale(),
+        lng: processLocale(),
         fallbackLng: 'en',
         supportedLngs: [...FLOW_LOCALES],
         resources: {},
@@ -64,18 +66,47 @@ export function t(key: string, params?: Record<string, unknown>): string {
     const local = key.slice(separator + 1);
     const target = engine();
     if (!target.exists(local, { ns: namespace })) return key;
-    return String(target.t(local, { ...(params || {}), ns: namespace, interpolation: { escapeValue: false } }));
+    return String(target.t(local, { ...(params || {}), lng: locale(), ns: namespace, interpolation: { escapeValue: false } }));
 }
 
+/** Sets the process language, used whenever no request language is active. */
 export function setLocale(value: string): FlowLocale {
     currentLocale = normalizeLocale(value);
     if (instance) instance.changeLanguage(currentLocale);
     return currentLocale;
 }
 
+/** Runs `fn` with `value` as the language of every message it produces, including in its async continuations. */
+export function withLocale<T>(value: string, fn: () => T): T {
+    return requestLocale.run(normalizeLocale(value), fn);
+}
+
+/** The language of the current request or run when one is active, else the process language. */
 export function locale(): FlowLocale {
+    return requestLocale.getStore() ?? processLocale();
+}
+
+/** The process language only (`FLOW_LOCALE`, `LANG`, `LC_ALL` or `setLocale`), ignoring any request language. */
+export function processLocale(): FlowLocale {
     currentLocale ??= detectLocale();
     return currentLocale;
+}
+
+/** The first supported language of an `Accept-Language` header, by quality then order; undefined when none matches. */
+export function localeFromAcceptLanguage(header: string | undefined): FlowLocale | undefined {
+    if (!header) return undefined;
+    const ranges = header.split(',').map((part, index) => {
+        const [tag, ...parameters] = part.trim().split(';');
+        const quality = parameters.map(parameter => parameter.trim()).find(parameter => parameter.startsWith('q='));
+        const weight = quality ? Number(quality.slice(2)) : 1;
+        return { tag: tag.trim(), weight: Number.isFinite(weight) ? weight : 0, index };
+    }).filter(range => range.tag && range.weight > 0);
+    ranges.sort((left, right) => right.weight - left.weight || left.index - right.index);
+    for (const range of ranges) {
+        const matched = matchLocale(range.tag);
+        if (matched) return matched;
+    }
+    return undefined;
 }
 
 /** `FLOW_LOCALE`, then `LANG` and `LC_ALL`, then `Intl`; English when nothing matches. */

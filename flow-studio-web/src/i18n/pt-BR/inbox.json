@@ -1,4 +1,39 @@
 {
     "title": "Precisa de você",
-    "summary": "Diálogos e portões aguardando a sua resposta."
+    "summary": "Formulários, revisões e portões aguardando a sua resposta, em todos os flows. Responda aqui ou abra a execução para ver o contexto.",
+    "waiting": "{count, plural, one {# aguardando} other {# aguardando}}",
+    "loading": "Carregando o que precisa de você…",
+    "loadFailed": "Não foi possível carregar o que precisa de você: {error}",
+    "counter": "{count, plural, one {# item precisa de você} other {# itens precisam de você}}",
+    "kind": {
+        "form": "Formulário",
+        "review": "Revisão",
+        "gate": "Portão"
+    },
+    "waited": {
+        "now": "agora",
+        "minutes": "{count} min",
+        "hours": "{count} h",
+        "days": "{count} d"
+    },
+    "due": {
+        "in": "Vence em {time}",
+        "overdue": "Vencido"
+    },
+    "list": {
+        "label": "Itens aguardando você",
+        "where": "{flow} › {step}"
+    },
+    "panel": {
+        "label": "Responder: {title}",
+        "loading": "Carregando o item…",
+        "openRun": "Abrir execução",
+        "gone": "Este item não está mais aguardando.",
+        "alreadyDecided": "Já respondido em outro lugar: {detail}",
+        "failed": "Não foi possível enviar a decisão: {detail}"
+    },
+    "empty": {
+        "title": "Nada precisa de você agora",
+        "text": "Formulários, revisões e portões dos seus flows aparecem aqui quando aguardam você."
+    }
 }

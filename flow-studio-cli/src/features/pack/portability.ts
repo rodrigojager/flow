@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { t, type FlowStudioGraph, type FlowStudioNode, type FlowStudioRunnerBinding } from '@cybervinci/flow-shared';
+import { t, type FlowStudioGraph, type FlowStudioNode, type FlowStudioRunnerBinding } from 'flow-studio-shared';
 import type { FlowMcpWorkspaceConfig } from '../mcp/mcp-service';
 
 /** One finding of the portability report: something that works here but needs a program on the target computer. */
@@ -17,11 +17,11 @@ export interface FlowPackPortabilityReport {
     items: FlowPackPortabilityItem[];
 }
 
-const NATIVE_RUNNERS = ['codex', 'cybervinci', 'opencode'];
+const NATIVE_RUNNERS = ['codex', 'opencode'];
 const MODEL_NODE_TYPES = new Set(['agent', 'report']);
 const SCRIPT_RUNTIMES: Record<string, 'node' | 'python'> = { npx: 'node', node: 'node', npm: 'node', pnpm: 'node', bunx: 'node', uvx: 'python', uv: 'python', python: 'python', python3: 'python', pip: 'python', pipx: 'python' };
 
-/** A runner or provider id that names a program installed on this computer (Codex, CyberVinci, OpenCode). */
+/** A runner or provider id that names a program installed on this computer (Codex, OpenCode). */
 export function isNativeRunner(id: string | undefined): boolean {
     const value = (id || '').toLowerCase();
     return NATIVE_RUNNERS.some(name => value === name || value.startsWith(`${name}-`) || value.startsWith(`${name}/`));
@@ -84,7 +84,7 @@ function mcpItem(server: string, command: string): FlowPackPortabilityItem {
 
 /**
  * Lists what this graph needs that only this computer may have: runners that are installed programs (Codex,
- * CyberVinci, OpenCode, commands), the default runner of model nodes without a profile, and MCP servers launched by
+ * OpenCode, commands), the default runner of model nodes without a profile, and MCP servers launched by
  * a program (`npx`, `uvx`...). A report without warnings means the app runs on any Windows computer.
  */
 export function portabilityReport(graph: FlowStudioGraph, mcpServers: FlowMcpWorkspaceConfig['servers'] = {}): FlowPackPortabilityReport {

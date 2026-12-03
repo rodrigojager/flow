@@ -1,6 +1,6 @@
 import { registerMessages, t } from '../i18n';
 import type { FlowStudioDialogAction, FlowStudioDialogAnswer, FlowStudioDialogConfig } from '../types';
-import { deriveChecks, evaluateCheck, FlowDialogSurfaceError, readPointer, type FlowDialogField, type FlowDialogFieldError } from './checks';
+import { deriveChecks, DIALOG_TYPED_VALUE_MAX_LENGTH, evaluateCheck, FlowDialogSurfaceError, readPointer, type FlowDialogField, type FlowDialogFieldError } from './checks';
 
 registerMessages('dialog', {
     en: {
@@ -15,6 +15,8 @@ registerMessages('dialog', {
         'check.step': '"{label}" is not on a slider step.',
         'check.list': '"{label}" expects a list of options.',
         'check.option': '"{label}" has an option that does not exist: {value}.',
+        'check.typedEmpty': '"{label}" has a typed value that is empty.',
+        'check.typedTooLong': '"{label}" has a typed value longer than {max} characters.',
         'check.single': '"{label}" accepts only one option.',
         'check.duplicate': '"{label}" repeats an option.',
         'check.datetime': '"{label}" expects a date and time (ISO 8601).',
@@ -41,6 +43,8 @@ registerMessages('dialog', {
         'check.step': '"{label}" não está em um passo do controle deslizante.',
         'check.list': '"{label}" espera uma lista de opções.',
         'check.option': '"{label}" tem uma opção que não existe: {value}.',
+        'check.typedEmpty': '"{label}" tem um valor digitado vazio.',
+        'check.typedTooLong': '"{label}" tem um valor digitado com mais de {max} caracteres.',
         'check.single': '"{label}" aceita só uma opção.',
         'check.duplicate': '"{label}" repete uma opção.',
         'check.datetime': '"{label}" espera uma data e hora (ISO 8601).',
@@ -63,12 +67,15 @@ export interface FlowDialogValidation {
     /** The answer's data model, unchanged when valid. */
     data: Record<string, unknown>;
     action?: FlowStudioDialogAction;
+    /** Data-model key of each choice field → the values typed instead of picked from its options (valid answers only). */
+    typed?: Record<string, string[]>;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const isEmpty = (value: unknown): boolean => value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
 
-function typeErrors(field: FlowDialogField, value: unknown): FlowDialogFieldError[] {
+/** Type errors of one bound value; values of a choice field outside its options are added to `typed` when accepted. */
+function typeErrors(field: FlowDialogField, value: unknown, typed: Record<string, string[]>): FlowDialogFieldError[] {
     const error = (code: string, params: Record<string, unknown> = {}): FlowDialogFieldError => ({ field: field.key, component: field.id, code, message: t(`dialog.check.${code}`, { label: field.label, ...params }) });
     if (isEmpty(value)) return [];
     if (field.type === 'string') return typeof value === 'string' ? [] : [error('text')];
@@ -87,8 +94,11 @@ function typeErrors(field: FlowDialogField, value: unknown): FlowDialogFieldErro
     if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) return [error('list')];
     const errors: FlowDialogFieldError[] = [];
     const allowed = new Set((field.options || []).map(option => option.value));
-    const unknown = (value as string[]).find(item => !allowed.has(item));
-    if (unknown !== undefined) errors.push(error('option', { value: unknown }));
+    const outside = (value as string[]).filter(item => !allowed.has(item));
+    if (outside.length && field.acceptTypedValue === false) errors.push(error('option', { value: outside[0] }));
+    else if (outside.some(item => !item.trim())) errors.push(error('typedEmpty'));
+    else if (outside.some(item => [...item].length > DIALOG_TYPED_VALUE_MAX_LENGTH)) errors.push(error('typedTooLong', { max: DIALOG_TYPED_VALUE_MAX_LENGTH }));
+    else if (outside.length) typed[field.key] = outside;
     if (!field.multiple && value.length > 1) errors.push(error('single'));
     if (new Set(value).size !== value.length) errors.push(error('duplicate'));
     return errors;
@@ -113,13 +123,14 @@ export function validateDialogAnswer(dialog: FlowStudioDialogConfig, answer: Pic
         return { valid: false, data, action, errors: [{ field: '', code: 'surface', message: t('dialog.check.surface', { detail }) }] };
     }
     const errors: FlowDialogFieldError[] = [];
+    const typed: Record<string, string[]> = {};
     const roots = new Set(fields.map(field => field.key.split('/')[0]));
     for (const key of Object.keys(data)) {
         if (!roots.has(key)) errors.push({ field: key, code: 'unknown', message: t('dialog.check.unknownField', { field: key }) });
     }
     for (const field of fields) {
         const value = readPointer(data, field.pointer);
-        errors.push(...typeErrors(field, value));
+        errors.push(...typeErrors(field, value, typed));
         for (const check of field.checks) {
             let passed = false;
             try { passed = evaluateCheck(check.condition, data); } catch { passed = false; }
@@ -129,11 +140,12 @@ export function validateDialogAnswer(dialog: FlowStudioDialogConfig, answer: Pic
             errors.push({ field: field.key, component: field.id, code: name || 'check', message });
         }
     }
-    return { valid: errors.length === 0, errors, data, action };
+    const valid = errors.length === 0;
+    return { valid, errors, data, action, ...(valid && Object.keys(typed).length ? { typed } : {}) };
 }
 
 export {
-    deriveChecks, evaluateCheck, lintSurface, readPointer, writePointer, regexProblem, pointerOf,
+    deriveChecks, evaluateCheck, lintSurface, readPointer, writePointer, regexProblem, pointerOf, DIALOG_TYPED_VALUE_MAX_LENGTH,
     DIALOG_COMPONENTS, DIALOG_INPUT_COMPONENTS, DIALOG_LAYOUT_COMPONENTS, DIALOG_CHECK_FUNCTIONS, FlowDialogSurfaceError
 } from './checks';
 export type { FlowDialogCheck, FlowDialogField, FlowDialogFieldError, FlowDialogFieldType } from './checks';

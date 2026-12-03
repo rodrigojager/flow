@@ -2,7 +2,7 @@
  * Pure edits of a GraphSpec made by the editor. Each returns a new graph and never touches fields outside
  * PLAN-graphspec.md.
  */
-import type { FlowStudioEdge, FlowStudioGraph, FlowStudioNode, FlowStudioTrigger } from '@cybervinci/flow-shared';
+import type { FlowStudioEdge, FlowStudioGraph, FlowStudioNode, FlowStudioTrigger } from 'flow-studio-shared';
 import { edgeKeys, findFreePosition, GRID, type GraphSelection, type XY } from '../../graph';
 import { uniqueNodeId } from './blocks';
 
@@ -80,12 +80,15 @@ export function connect(graph: FlowStudioGraph, from: string, to: string): { gra
     return { graph: next, key: edgeKeys(next.edges).at(-1) };
 }
 
+/** The graph marker; the Studio imports only types from the shared package, so it keeps its own copy. */
+const GRAPH_FORMAT = 'flow';
+
 /** Problems that keep a JSON text from being a GraphSpec; empty when it is one. */
 export function graphStructureProblems(value: unknown): string[] {
     const problems: string[] = [];
     if (!value || typeof value !== 'object' || Array.isArray(value)) return ['object'];
     const graph = value as Record<string, unknown>;
-    if (graph.version !== 'flow-studio/v2') problems.push('version');
+    if (graph.format !== GRAPH_FORMAT) problems.push('format');
     if (typeof graph.id !== 'string' || !graph.id) problems.push('id');
     if (typeof graph.start !== 'string') problems.push('start');
     if (!Array.isArray(graph.nodes) || graph.nodes.some(node => !node || typeof node !== 'object' || typeof (node as FlowStudioNode).id !== 'string' || typeof (node as FlowStudioNode).type !== 'string')) problems.push('nodes');

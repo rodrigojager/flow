@@ -1,4 +1,117 @@
 {
     "title": "Templates",
-    "summary": "Ready-made flows you can start from."
+    "summary": "Ready-made flows to start from. Using a template opens a copy in the editor; nothing runs until you save it.",
+    "search": "Search templates",
+    "loading": "Loading…",
+    "loadFailed": "Could not load the templates: {error}",
+    "use": "Use template",
+    "cancel": "Cancel",
+    "shipped": "Shipped with Flow",
+    "mine": "My templates",
+    "mineEmpty": "You have no templates of your own yet.",
+    "saveHint": "Any flow can be saved as a template: open it in the editor and choose Save as template.",
+    "noResult": "No template matches your search.",
+    "useFailed": "Could not use “{name}”: {error}",
+    "exported": "“{name}” was exported.",
+    "exportFailed": "Could not export “{name}”: {error}",
+    "renamed": "Renamed to “{name}”.",
+    "renameFailed": "Could not rename the template: {error}",
+    "deleted": "“{name}” was deleted.",
+    "deleteFailed": "Could not delete “{name}”: {error}",
+    "import": {
+        "button": "Import",
+        "title": "Import a template",
+        "lead": "Choose a .flow-template.zip file, paste an https link, or drop a file anywhere on this screen. Importing only adds the template to My templates: nothing runs and nothing is written into the workspace.",
+        "file": "Choose a file",
+        "link": "Link to a template package",
+        "linkPlaceholder": "https://…/name.flow-template.zip",
+        "fromLink": "Import from link",
+        "drop": "Drop the template package to import it",
+        "done": "“{name}” was imported. Read what it contains before you use it.",
+        "refused": "The import was refused: {error}"
+    },
+    "origin": {
+        "shipped": "Shipped with Flow · {steps, plural, one {# step} other {# steps}}",
+        "savedFrom": "Saved from “{source}” · {date}",
+        "saved": "Saved · {date}",
+        "imported": "Imported from {source} · {date}"
+    },
+    "needs": {
+        "aria": "What it needs",
+        "nothing": "Needs nothing",
+        "schedule": "Schedule"
+    },
+    "card": {
+        "menu": "More actions for {name}",
+        "rename": "Rename",
+        "export": "Export",
+        "delete": "Delete",
+        "newName": "New name",
+        "renameSave": "Rename",
+        "confirmDelete": "Delete “{name}” from My templates?",
+        "deleteYes": "Delete",
+        "notInspected": "Not inspected yet",
+        "preview": "Preview",
+        "previewNamed": "Preview {name}",
+        "useNamed": "Use template {name}"
+    },
+    "graph": {
+        "aria": "Flow graph with {count, plural, one {# step} other {# steps}}"
+    },
+    "inspection": {
+        "none": "None",
+        "commands": "Commands it would run",
+        "hosts": "Hosts it would call",
+        "connectors": "Connectors and the command that starts each",
+        "secrets": "Secrets it asks for",
+        "files": "Files it brings",
+        "schedule": "Schedule",
+        "failed": "Could not read the inspection: {error}"
+    },
+    "preview": {
+        "close": "Close",
+        "firstUseTitle": "Read this before the first use",
+        "firstUseText": "This template was imported. Check every command, host, connector, secret and file it brings before you use it.",
+        "graph": "Graph",
+        "asks": "What it asks on the first run",
+        "asksNothing": "It asks for no input and no secret.",
+        "required": "Required",
+        "optional": "Optional",
+        "inVault": "In Vault",
+        "missing": "Missing",
+        "needs": "Needs",
+        "inspection": "Inspection",
+        "confirmUse": "I have read this, use it"
+    },
+    "save": {
+        "title": "Save as template",
+        "lead": "Saves this flow, with the files, presets and connectors you choose, under My templates. Secret values never go into a template.",
+        "name": "Name",
+        "description": "Description",
+        "tags": "Tags",
+        "tagsHelp": "Separated by commas.",
+        "icon": "Icon",
+        "files": "Workspace files to include",
+        "presets": "Input presets to include",
+        "connectors": "Connectors to include",
+        "referenced": "{file} (used by the flow)",
+        "noneAvailable": "None available.",
+        "submit": "Save template",
+        "close": "Close",
+        "openLibrary": "Open My templates",
+        "done": "“{name}” is now under My templates."
+    },
+    "editor": {
+        "saveAs": "Save as template",
+        "filesWritten": "{count, plural, one {# template file was} other {# template files were}} written into the workspace.",
+        "filesFailed": "The template files were not written: {error}",
+        "conflictsTitle": "Some template files already exist",
+        "conflictsLead": "Choose, for each file, whether to keep the workspace copy or replace it with the template copy.",
+        "keep": "Keep",
+        "replace": "Replace",
+        "apply": "Apply"
+    },
+    "home": {
+        "browse": "Browse all templates"
+    }
 }

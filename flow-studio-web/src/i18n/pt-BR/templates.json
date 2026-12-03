@@ -1,4 +1,117 @@
 {
-    "title": "Modelos",
-    "summary": "Fluxos prontos para você começar."
+    "title": "Templates",
+    "summary": "Fluxos prontos para começar. Usar um template abre uma cópia no editor; nada é executado até você salvar.",
+    "search": "Buscar templates",
+    "loading": "Carregando…",
+    "loadFailed": "Não foi possível carregar os templates: {error}",
+    "use": "Usar template",
+    "cancel": "Cancelar",
+    "shipped": "Incluídos no Flow",
+    "mine": "Meus templates",
+    "mineEmpty": "Você ainda não tem templates próprios.",
+    "saveHint": "Qualquer fluxo pode virar um template: abra-o no editor e escolha Salvar como template.",
+    "noResult": "Nenhum template corresponde à busca.",
+    "useFailed": "Não foi possível usar “{name}”: {error}",
+    "exported": "“{name}” foi exportado.",
+    "exportFailed": "Não foi possível exportar “{name}”: {error}",
+    "renamed": "Renomeado para “{name}”.",
+    "renameFailed": "Não foi possível renomear o template: {error}",
+    "deleted": "“{name}” foi excluído.",
+    "deleteFailed": "Não foi possível excluir “{name}”: {error}",
+    "import": {
+        "button": "Importar",
+        "title": "Importar um template",
+        "lead": "Escolha um arquivo .flow-template.zip, cole um link https ou solte um arquivo em qualquer lugar desta tela. Importar só adiciona o template a Meus templates: nada é executado e nada é gravado no workspace.",
+        "file": "Escolher um arquivo",
+        "link": "Link de um pacote de template",
+        "linkPlaceholder": "https://…/nome.flow-template.zip",
+        "fromLink": "Importar do link",
+        "drop": "Solte o pacote do template para importá-lo",
+        "done": "“{name}” foi importado. Leia o que ele contém antes de usá-lo.",
+        "refused": "A importação foi recusada: {error}"
+    },
+    "origin": {
+        "shipped": "Incluído no Flow · {steps, plural, one {# etapa} other {# etapas}}",
+        "savedFrom": "Salvo de “{source}” · {date}",
+        "saved": "Salvo · {date}",
+        "imported": "Importado de {source} · {date}"
+    },
+    "needs": {
+        "aria": "Do que ele precisa",
+        "nothing": "Não precisa de nada",
+        "schedule": "Agendamento"
+    },
+    "card": {
+        "menu": "Mais ações de {name}",
+        "rename": "Renomear",
+        "export": "Exportar",
+        "delete": "Excluir",
+        "newName": "Novo nome",
+        "renameSave": "Renomear",
+        "confirmDelete": "Excluir “{name}” de Meus templates?",
+        "deleteYes": "Excluir",
+        "notInspected": "Ainda não inspecionado",
+        "preview": "Visualizar",
+        "previewNamed": "Visualizar {name}",
+        "useNamed": "Usar template {name}"
+    },
+    "graph": {
+        "aria": "Grafo do fluxo com {count, plural, one {# etapa} other {# etapas}}"
+    },
+    "inspection": {
+        "none": "Nenhum",
+        "commands": "Comandos que ele executaria",
+        "hosts": "Hosts que ele chamaria",
+        "connectors": "Conectores e o comando que inicia cada um",
+        "secrets": "Segredos que ele pede",
+        "files": "Arquivos que ele traz",
+        "schedule": "Agendamento",
+        "failed": "Não foi possível ler a inspeção: {error}"
+    },
+    "preview": {
+        "close": "Fechar",
+        "firstUseTitle": "Leia isto antes do primeiro uso",
+        "firstUseText": "Este template foi importado. Confira cada comando, host, conector, segredo e arquivo que ele traz antes de usá-lo.",
+        "graph": "Grafo",
+        "asks": "O que ele pede na primeira execução",
+        "asksNothing": "Ele não pede nenhuma entrada nem segredo.",
+        "required": "Obrigatório",
+        "optional": "Opcional",
+        "inVault": "No Cofre",
+        "missing": "Ausente",
+        "needs": "Precisa de",
+        "inspection": "Inspeção",
+        "confirmUse": "Li tudo isso, usar"
+    },
+    "save": {
+        "title": "Salvar como template",
+        "lead": "Salva este fluxo, com os arquivos, predefinições e conectores que você escolher, em Meus templates. Valores de segredos nunca entram num template.",
+        "name": "Nome",
+        "description": "Descrição",
+        "tags": "Tags",
+        "tagsHelp": "Separadas por vírgulas.",
+        "icon": "Ícone",
+        "files": "Arquivos do workspace a incluir",
+        "presets": "Predefinições de entrada a incluir",
+        "connectors": "Conectores a incluir",
+        "referenced": "{file} (usado pelo fluxo)",
+        "noneAvailable": "Nenhum disponível.",
+        "submit": "Salvar template",
+        "close": "Fechar",
+        "openLibrary": "Abrir Meus templates",
+        "done": "“{name}” agora está em Meus templates."
+    },
+    "editor": {
+        "saveAs": "Salvar como template",
+        "filesWritten": "{count, plural, one {# arquivo do template foi gravado} other {# arquivos do template foram gravados}} no workspace.",
+        "filesFailed": "Os arquivos do template não foram gravados: {error}",
+        "conflictsTitle": "Alguns arquivos do template já existem",
+        "conflictsLead": "Escolha, para cada arquivo, se mantém a cópia do workspace ou a substitui pela cópia do template.",
+        "keep": "Manter",
+        "replace": "Substituir",
+        "apply": "Aplicar"
+    },
+    "home": {
+        "browse": "Ver todos os templates"
+    }
 }

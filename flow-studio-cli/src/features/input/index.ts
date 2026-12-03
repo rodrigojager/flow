@@ -8,7 +8,7 @@ import {
     validateFlowStudioInput,
     type FlowStudioGraph,
     type FlowStudioInputFieldError
-} from '@cybervinci/flow-shared';
+} from 'flow-studio-shared';
 import { FlowStudioRunRequestError } from '../../run-manager';
 import type { FlowFeature, FlowFeatureContext, FlowRouteHandler } from '../types';
 import { findGraphFiles, listWorkspaceGraphs } from './graphs';

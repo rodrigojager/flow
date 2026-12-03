@@ -56,7 +56,7 @@ function reviewDialog(extra = {}) {
 
 function graph(dialog = reviewDialog()) {
     return {
-        version: 'flow-studio/v2',
+        format: 'flow',
         id: 'dialog-feature',
         name: 'Dialog feature',
         start: 'start',
@@ -322,6 +322,110 @@ test('flow run in an interactive terminal asks the dialog questions, asks again 
     assert.equal(result.status, 'completed', result.error);
     assert.deepEqual(result.finalContext.review.answer.data, { slug: 'weekly-50', channel: ['blog'] });
     assert.equal(result.finalContext.review.answer.channel, 'cli');
+});
+
+/** A dialog whose channel picker turns typed values off. */
+function closedChannelDialog(extra = {}) {
+    const dialog = reviewDialog(extra);
+    dialog.surface.components.find(component => component.id === 'channel').acceptTypedValue = false;
+    return dialog;
+}
+
+test('flow answer --data --json stores and prints typed values; where typed values are off it exits non-zero with the field error', { timeout: 120_000 }, async t => {
+    const workspace = await tempDir(t, 'flow-dialog-data-');
+    const configDir = await tempDir(t, 'flow-dialog-data-config-');
+    await fs.writeFile(path.join(workspace, 'flow.graph.json'), JSON.stringify(graph()), 'utf8');
+    const store = new FlowStudioFileRunStore(path.join(workspace, '.flow-studio', 'runs'));
+    await store.initialize();
+    const manager = new FlowStudioRunManager(store);
+    const ctx = { workspaceRoot: workspace, options: {}, secrets: { get: async () => undefined, set: async () => undefined } };
+    const local = { manager, launch: { build: async (g, body) => ({ graph: g, input: body?.input || {}, simulationMode: true, workspaceRoot: workspace, services: createBlockServices(ctx) }) } };
+    const cli = args => runCli(['answer', ...args, '--workspace', workspace], { cwd: workspace, env: { FLOW_CONFIG_DIR: configDir } });
+
+    const open = await startWaitingRun(local, reviewDialog());
+    const answered = await cli([open.id, '--action', 'approve', '--data', JSON.stringify({ slug: 'weekly-51', channel: ['Podcast'] }), '--json']);
+    assert.equal(answered.code, 0, answered.stderr);
+    const printed = JSON.parse(answered.stdout);
+    assert.deepEqual(Object.keys(printed).sort(), ['answer', 'runId', 'status']);
+    assert.equal(printed.status, 'completed');
+    assert.deepEqual(printed.answer.typed, { channel: ['Podcast'] });
+    const stored = await manager.status(open.id);
+    assert.deepEqual(stored.result.finalContext.review.answer.typed, { channel: ['Podcast'] });
+    assert.deepEqual(stored.result.finalContext.review.answer.data, { slug: 'weekly-51', channel: ['Podcast'] });
+
+    const dataFile = path.join(workspace, 'data.json');
+    await fs.writeFile(dataFile, JSON.stringify({ slug: 'weekly-52', channel: ['blog'] }), 'utf8');
+    const listed = await startWaitingRun(local, reviewDialog());
+    const fromFile = await cli([listed.id, '--action', 'approve', '--data', `@${dataFile}`, '--json']);
+    assert.equal(fromFile.code, 0, fromFile.stderr);
+    assert.equal(Object.hasOwn(JSON.parse(fromFile.stdout).answer, 'typed'), false, 'listed values are not typed');
+
+    const closed = await startWaitingRun(local, closedChannelDialog());
+    const refused = await cli([closed.id, '--action', 'approve', '--data', JSON.stringify({ slug: 'weekly-53', channel: ['Podcast'] }), '--json']);
+    assert.notEqual(refused.code, 0);
+    const errors = JSON.parse(refused.stdout);
+    assert.equal(errors.status, 'invalid');
+    assert.deepEqual(errors.errors.map(error => `${error.field}:${error.code}`), ['channel:option']);
+    assert.match(refused.stderr, /channel: "Channel" has an option that does not exist: Podcast/);
+    assert.equal((await manager.status(closed.id)).status, 'waiting');
+});
+
+test('Telegram: "Other…" asks for a reply that becomes a typed value; a picker with typed values off has no "Other…"', { timeout: 60_000 }, async t => {
+    const server = await inProcessServer(t);
+    const telegram = await telegramFixture(t, server);
+    const waiting = await startWaitingRun(server, reviewDialog({ channels: ['studio', 'telegram'] }));
+    const { key, reply, buttons } = await telegramDialog(telegram);
+    const channelButtons = sentMessages(telegram).find(message => message.text === 'Channel').markup.inline_keyboard.flat();
+    assert.deepEqual(channelButtons.map(button => button.text), ['Blog', 'Newsletter', 'Other…']);
+    const other = pressButton(telegram, `o:${key}:1`);
+    await until(() => callbackAnswer(telegram, other), 15_000, 'the "Other…" press');
+    const ask = await until(() => sentMessages(telegram).find(message => /Channel: reply to this message with your own value/.test(message.text)), 15_000, 'the typed-value request');
+    assert.ok(ask.markup.force_reply);
+    telegram.pushUpdate({ message: { message_id: 901, date: 1, chat, from: ana, text: 'Podcast', reply_to_message: { message_id: ask.id, date: 1, chat } } });
+    await until(() => sentMessages(telegram).some(message => message.text === 'Saved: Channel.'), 15_000, 'the typed value');
+    telegram.pushUpdate({ message: { message_id: 902, date: 1, chat, from: ana, text: 'weekly-60', reply_to_message: { message_id: reply.id, date: 1, chat } } });
+    await until(() => sentMessages(telegram).some(message => message.text === 'Saved: Slug.'), 15_000, 'the slug reply');
+    const approve = pressButton(telegram, buttons[0]);
+    await until(() => callbackAnswer(telegram, approve), 15_000, 'the action press');
+    const done = await until(async () => { const record = await server.manager.status(waiting.id); return record.status === 'completed' ? record : undefined; }, 15_000, 'completion');
+    assert.deepEqual(done.result.finalContext.review.answer.data, { slug: 'weekly-60', channel: ['Podcast'] });
+    assert.deepEqual(done.result.finalContext.review.answer.typed, { channel: ['Podcast'] });
+
+    const before = sentMessages(telegram).length;
+    await startWaitingRun(server, closedChannelDialog({ channels: ['studio', 'telegram'] }));
+    const closedButtons = await until(() => sentMessages(telegram).slice(before).find(message => message.text === 'Channel'), 15_000, 'the second dialog');
+    assert.deepEqual(closedButtons.markup.inline_keyboard.flat().map(button => button.text), ['Blog', 'Newsletter']);
+});
+
+test('the interactive terminal offers an "Other" entry that asks for the text; listed options answer as before', { timeout: 60_000 }, async t => {
+    const workspace = await tempDir(t, 'flow-dialog-other-');
+    const graphPath = path.join(workspace, 'flow.graph.json');
+    await fs.writeFile(graphPath, JSON.stringify(graph()), 'utf8');
+    const rounds = [];
+    setDialogAsker(async fields => {
+        rounds.push(fields.map(field => `${field.name}:${field.widget}:${(field.schema.enum || []).join('|')}`));
+        return rounds.length === 1 ? { slug: 'weekly-61', channel: 'Other…', __action: 'approve' } : { channel: '  Podcast ' };
+    });
+    const saved = { stdin: process.stdin.isTTY, stdout: process.stdout.isTTY, write: process.stdout.write, errWrite: process.stderr.write };
+    let printed = '';
+    process.stdin.isTTY = true;
+    process.stdout.isTTY = true;
+    process.stdout.write = chunk => { printed += String(chunk); return true; };
+    process.stderr.write = () => true;
+    try {
+        await createFlowStudioCli(['run', graphPath, '--simulate', '--input', JSON.stringify(INPUT)]);
+    } finally {
+        process.stdin.isTTY = saved.stdin;
+        process.stdout.isTTY = saved.stdout;
+        process.stdout.write = saved.write;
+        process.stderr.write = saved.errWrite;
+        setDialogAsker();
+    }
+    assert.deepEqual(rounds, [['slug:text:', 'channel:select:blog|newsletter|Other…', '__action:select:approve|later'], ['channel:text:']]);
+    const result = JSON.parse(printed);
+    assert.equal(result.status, 'completed', result.error);
+    assert.deepEqual(result.finalContext.review.answer.data, { slug: 'weekly-61', channel: ['Podcast'] });
+    assert.deepEqual(result.finalContext.review.answer.typed, { channel: ['Podcast'] });
 });
 
 function childEnv(extra = {}) {
