@@ -4,6 +4,18 @@ What each delivery changed and why, newest first. One entry per approved deliver
 
 ## Unreleased
 
+### jgenui 0.4.0 (2026-12-04)
+
+- **What changed:**
+  - The vendored jgenui open packages come from jgenui commit ecb0de7: kit, catalog, react and generator are 0.4.0;
+    core and text stay 0.3.0 (rebuilt: their manifests gained repository metadata, their code is unchanged). The
+    `file:` dependencies, the lock file, the vendor README and the vendor test (now one version per package) follow.
+  - What Flow gets from it: a full pie for `ChartPanel` kind `pie` (the ring is now kind `donut`) and horizontal bars
+    (`barh`); the kit's toolbar, colour picker, swatch strip and choropleth chart; a combobox whose open button has an
+    accessible name; the generator's `createReplayModel` takes a `from` offset.
+- **Why:** to stay on jgenui's current open packages; nothing in Flow's code needed a change, and every suite passes
+  (shared 709, web 87, cli 423, opencode 64, web e2e 130).
+
 ### jgenui 0.3.0 (2026-12-04)
 
 - **What changed:**
