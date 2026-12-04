@@ -1,6 +1,6 @@
 'use strict';
 
-// The jgenui archives in vendor/jgenui/ (ADR-0016): the packages load in Node, carry version 0.2.0, and the lock file
+// The jgenui archives in vendor/jgenui/ (ADR-0016): the packages load in Node, carry version 0.3.0, and the lock file
 // resolves every @jgenui entry from the archives, never from a registry and never a closed package.
 
 const test = require('node:test');
@@ -233,13 +233,13 @@ function dialogRecipe(core, catalog) {
     };
 }
 
-test('core, catalog, text and generator load with require, each at version 0.2.0', () => {
+test('core, catalog, text and generator load with require, each at version 0.3.0', () => {
     for (const name of ['core', 'catalog', 'text', 'generator']) {
         const loaded = require(`@jgenui/${name}`);
         assert.ok(loaded && typeof loaded === 'object', name);
         const entry = require.resolve(`@jgenui/${name}`);
         const manifest = JSON.parse(fs.readFileSync(path.join(entry.slice(0, entry.lastIndexOf(`${path.sep}dist${path.sep}`)), 'package.json'), 'utf8'));
-        assert.equal(manifest.version, '0.2.0', name);
+        assert.equal(manifest.version, '0.3.0', name);
     }
 });
 
@@ -259,13 +259,13 @@ test('the base catalog is jgenui-base@0.1.0 and the Flow dialog fixture validate
     assert.deepEqual(core.validateRecipe(dialogRecipe(core, catalog), { catalog: catalog.baseCatalog }), []);
 });
 
-test('vendor/jgenui holds the six 0.2.0 archives only', () => {
+test('vendor/jgenui holds the six 0.3.0 archives only', () => {
     const archives = fs.readdirSync(VENDOR).filter(file => file.endsWith('.tgz')).sort();
-    assert.deepEqual(archives, OPEN_PACKAGES.map(name => `jgenui-${name}-0.2.0.tgz`).sort());
+    assert.deepEqual(archives, OPEN_PACKAGES.map(name => `jgenui-${name}-0.3.0.tgz`).sort());
     assert.ok(!archives.some(file => file.includes('0.1.0')));
 });
 
-test('every @jgenui entry of the lock file is 0.2.0 from vendor/jgenui, and no closed package is locked', () => {
+test('every @jgenui entry of the lock file is 0.3.0 from vendor/jgenui, and no closed package is locked', () => {
     const lock = JSON.parse(fs.readFileSync(path.join(REPOSITORY, 'package-lock.json'), 'utf8'));
     const entries = Object.entries(lock.packages).filter(([key]) => /(^|\/)node_modules\/@jgenui\/[^/]+$/.test(key));
     assert.ok(entries.length >= OPEN_PACKAGES.length, 'every open package is locked');
@@ -273,8 +273,8 @@ test('every @jgenui entry of the lock file is 0.2.0 from vendor/jgenui, and no c
     for (const [key, entry] of entries) {
         const name = key.slice(key.lastIndexOf('@jgenui/') + '@jgenui/'.length);
         locked.add(name);
-        assert.equal(entry.version, '0.2.0', key);
-        assert.equal(entry.resolved, `file:vendor/jgenui/jgenui-${name}-0.2.0.tgz`, key);
+        assert.equal(entry.version, '0.3.0', key);
+        assert.equal(entry.resolved, `file:vendor/jgenui/jgenui-${name}-0.3.0.tgz`, key);
     }
     assert.deepEqual([...locked].sort(), [...OPEN_PACKAGES].sort());
     for (const name of CLOSED_PACKAGES) {

@@ -1,9 +1,9 @@
 # jgenui archives
 
 The six open (MIT) jgenui packages Flow depends on, as npm archives: `@jgenui/core`, `@jgenui/catalog`,
-`@jgenui/text`, `@jgenui/kit`, `@jgenui/react` and `@jgenui/generator`, version 0.2.0.
+`@jgenui/text`, `@jgenui/kit`, `@jgenui/react` and `@jgenui/generator`, version 0.3.0.
 
-- Source: the jgenui repository at commit 2a2dbfe, built with `pnpm pack:open`, which writes
+- Source: the jgenui repository at commit e007138, built with `pnpm pack:open`, which writes
   `jgenui-<name>-<version>.tgz` into its `packs/` folder.
 - Consumers: `flow-studio-shared` (core, catalog), `flow-studio-cli` (core, catalog, text, generator) and
   `flow-studio-web` (core, catalog, kit, react), each with a `file:../vendor/jgenui/jgenui-<name>-<version>.tgz`

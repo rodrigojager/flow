@@ -2,6 +2,22 @@
 
 What each delivery changed and why, newest first. One entry per approved delivery, not per commit.
 
+## Unreleased
+
+### jgenui 0.3.0 (2026-12-04)
+
+- **What changed:**
+  - The vendored jgenui open packages are 0.3.0 (jgenui commit e007138): the six archives in `vendor/jgenui/`, the
+    `file:` dependencies of the shared, CLI and web packages, the lock file and the vendor test.
+  - What Flow gets from it: the kit's own texts (close buttons, the spinner, pagination, the questionnaire's buttons)
+    follow the `lang` Flow already passes to `RecipeView`, so screen readers hear Portuguese on pt-BR screens; the
+    format functions a recipe calls write in that language (`R$ 1.234,56`); the generator writes a generated screen's
+    text in the host's language and binds dialog inputs only with `{ "@path" }`; charts take the theme's chart colours
+    and, past the fifth category, colours between them instead of repeating one, with a short value axis and pie
+    percentages by default.
+- **Why:** jgenui 0.3.0 fixes the English texts of the kit on Portuguese screens and a generator instruction that could
+  produce dialogs whose inputs never reached the answer; its other changes are compatible with Flow's use.
+
 ## 2.2.0
 
 ### jgenui dialogs and panels, generated screens, native tool calling, app home screen, document and data blocks (2026-12-04)
