@@ -29,7 +29,7 @@
     "@clack/prompts": "1.9.0",
     "@jgenui/catalog": "file:../vendor/jgenui/jgenui-catalog-0.4.0.tgz",
     "@jgenui/core": "file:../vendor/jgenui/jgenui-core-0.3.0.tgz",
-    "@jgenui/generator": "file:../vendor/jgenui/jgenui-generator-0.4.0.tgz",
+    "@jgenui/generator": "file:../vendor/jgenui/jgenui-generator-0.5.0.tgz",
     "@jgenui/text": "file:../vendor/jgenui/jgenui-text-0.3.0.tgz",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@pdf-lib/fontkit": "1.1.1",

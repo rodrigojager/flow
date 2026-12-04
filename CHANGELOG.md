@@ -4,6 +4,16 @@ What each delivery changed and why, newest first. One entry per approved deliver
 
 ## Unreleased
 
+### jgenui generator 0.5.0 (2026-12-04)
+
+- **What changed:** the vendored `@jgenui/generator` is 0.5.0 (jgenui commit 670d59f); the other open packages are
+  unchanged. The CLI's dependency, the lock file, the vendor README and the vendor test follow.
+- **What Flow gets from it:** `createOpenAICompatibleModel` and `createModel` (OpenAI, Azure OpenAI, DeepSeek and local
+  OpenAI-compatible servers behind the same model interface), a system text that stays the same across requests so
+  the provider's prompt cache holds, and cached input tokens in the model usage.
+- **Why:** to stay on jgenui's current generator; nothing in Flow's code needed a change, and every suite passes
+  (shared 709, web 87, cli 423, opencode 64).
+
 ### jgenui 0.4.0 (2026-12-04)
 
 - **What changed:**

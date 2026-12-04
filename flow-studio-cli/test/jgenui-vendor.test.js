@@ -11,8 +11,8 @@ const path = require('node:path');
 const REPOSITORY = path.resolve(__dirname, '../..');
 const VENDOR = path.join(REPOSITORY, 'vendor', 'jgenui');
 const OPEN_PACKAGES = ['core', 'catalog', 'text', 'kit', 'react', 'generator'];
-/** The vendored version of each open package (jgenui commit ecb0de7). */
-const VERSIONS = { core: '0.3.0', catalog: '0.4.0', text: '0.3.0', kit: '0.4.0', react: '0.4.0', generator: '0.4.0' };
+/** The vendored version of each open package (jgenui commit 670d59f). */
+const VERSIONS = { core: '0.3.0', catalog: '0.4.0', text: '0.3.0', kit: '0.4.0', react: '0.4.0', generator: '0.5.0' };
 const CLOSED_PACKAGES = ['engine', 'server', 'host', 'elements'];
 
 /** jgenui's Flow dialog fixture (packages/open/core/tests/fixtures/flow-dialog.json at commit 2a2dbfe), copied. */
