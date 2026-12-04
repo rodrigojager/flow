@@ -1,6 +1,7 @@
 import type { ChangeEvent } from 'react';
 import { Field, Icon, Segmented } from '../../design';
 import { t } from '../../i18n';
+import { HomeScreenPreview } from '../app';
 import { AppIcon } from './WindowsPreview';
 import { ICON_SIZES, LIBRARY_ICONS, PACK_SHAPES, type PackForm } from './model';
 
@@ -16,7 +17,10 @@ export interface NameStepProps {
     sanitizing: boolean;
 }
 
-/** Step 1: the app's name and icon (library icon, color and shape, or an uploaded SVG) and the icon at each size. */
+/**
+ * Step 1: the app's name and icon (library icon, color and shape, or an uploaded SVG), the icon at each size, and the
+ * home screen when one was chosen.
+ */
 export function NameStep({ form, change, gradients, iconUrl, sanitizing }: NameStepProps) {
     const upload = (event: ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
@@ -109,6 +113,14 @@ export function NameStep({ form, change, gradients, iconUrl, sanitizing }: NameS
                     ))}
                 </div>
             </div>
+
+            {form.homeScreen ? (
+                <div className="fs-field" data-testid="pack-name-home">
+                    <span className="fs-field__label">{t('pack.name.homePreview')}</span>
+                    <span className="fs-field__help">{t('pack.name.homeHelp')}</span>
+                    <HomeScreenPreview recipe={form.homeScreen} testId="pack-name-home-preview" />
+                </div>
+            ) : null}
         </div>
     );
 }

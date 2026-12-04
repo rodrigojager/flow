@@ -1,4 +1,7 @@
-import { isRecord, t, validateDialogAnswer, type FlowDialogFieldError, type FlowDialogViewer, type FlowStudioDialogAnswer, type FlowStudioDialogConfig } from 'flow-studio-shared';
+import {
+    isRecord, t, validateDialogAnswer,
+    type FlowDialogFieldError, type FlowDialogViewer, type FlowStudioDialogAnswer, type FlowStudioDialogConfig, type FlowStudioDialogSource
+} from 'flow-studio-shared';
 import type { FlowLaunchBuilder } from '../../launch';
 import type { FlowStudioRunManager } from '../../run-manager';
 import type { FlowStudioRunRecord } from '../../run-store';
@@ -11,7 +14,10 @@ export interface FlowDialogServer {
     launch: FlowLaunchBuilder;
 }
 
-/** The dialog a waiting run shows: `dialog` is resolved (placeholders filled), `config` is the graph's own. */
+/**
+ * The dialog a waiting run shows: `dialog` is resolved (placeholders filled); `config` is what answers are validated
+ * against: the graph's own for a Dialog node, the wait's resolved dialog for a dialog of another source.
+ */
 export interface FlowOpenDialog {
     runId: string;
     nodeId: string;
@@ -20,25 +26,34 @@ export interface FlowOpenDialog {
     dialog: FlowStudioDialogConfig;
     config: FlowStudioDialogConfig;
     show: FlowDialogViewer[];
+    /** Who opened it: a Dialog node (also when the wait names no source), a tool call or a block. */
+    source: FlowStudioDialogSource;
     openedAt?: string;
     dueAt?: string;
 }
 
+const isDialogConfig = (value: unknown): value is FlowStudioDialogConfig => isRecord(value) && isRecord(value.surface) && Array.isArray(value.actions);
 
-/** The open dialog of a run that waits on a Dialog node; undefined otherwise. */
+/** The open dialog of a run that waits on a dialog (a Dialog node, a tool call or a block); undefined otherwise. */
 export function openDialogOf(record: FlowStudioRunRecord): FlowOpenDialog | undefined {
     const waiting = record.result?.waiting;
     if (record.status !== 'waiting' || waiting?.kind !== 'dialog') return undefined;
-    const config = record.graph.nodes.find(node => node.id === waiting.nodeId)?.dialog;
-    if (!config) return undefined;
     const detail = waiting.detail || {};
+    const source: FlowStudioDialogSource = isRecord(detail.source) && typeof detail.source.kind === 'string'
+        ? detail.source as unknown as FlowStudioDialogSource
+        : { kind: 'node' };
+    const config = source.kind === 'node'
+        ? record.graph.nodes.find(node => node.id === waiting.nodeId)?.dialog
+        : isDialogConfig(detail.dialog) ? detail.dialog : undefined;
+    if (!config) return undefined;
     return {
         runId: record.id,
         nodeId: waiting.nodeId,
         checkpointId: waiting.checkpointId,
         graphId: record.graph.id,
-        dialog: isRecord(detail.dialog) ? detail.dialog as unknown as FlowStudioDialogConfig : config,
+        dialog: isDialogConfig(detail.dialog) ? detail.dialog : config,
         config,
+        source,
         show: Array.isArray(detail.show) ? detail.show as FlowDialogViewer[] : [],
         ...(typeof detail.openedAt === 'string' ? { openedAt: detail.openedAt } : {}),
         ...(typeof detail.dueAt === 'string' ? { dueAt: detail.dueAt } : {})

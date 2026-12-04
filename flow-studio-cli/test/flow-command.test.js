@@ -20,7 +20,7 @@ test('the public package exposes only the short flow executable', () => {
 test('the public CLI identifies itself as flow and prints only short commands', () => {
     const version = runFlow(['--version']);
     assert.equal(version.status, 0, version.stderr);
-    assert.equal(version.stdout.trim(), 'flow 2.1.0');
+    assert.equal(version.stdout.trim(), 'flow 2.2.0');
 
     const help = runFlow(['--help']);
     assert.equal(help.status, 0, help.stderr);

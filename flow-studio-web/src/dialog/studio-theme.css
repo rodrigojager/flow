@@ -1,0 +1,52 @@
+/*
+ * The "studio" theme (ADR-0003): every --jgenui-* token of the kit's tokens.css set from a Studio token of
+ * design/tokens.css, on the one [data-jgenui] root a ThemedScope renders. The rule is unlayered, so it wins over the
+ * kit's layered light and dark values in both modes; it reads the Studio's tokens with var(), so dialogs, panels and
+ * app screens follow the Studio's dark and light mode and any token the host IDE overrides. No :root rule: the
+ * Studio's own screens keep their look. The kit's own theme files stay unused.
+ */
+[data-jgenui] {
+    --jgenui-background: var(--panel);
+    --jgenui-foreground: var(--tx);
+    --jgenui-card: var(--panel2);
+    --jgenui-card-foreground: var(--tx);
+    --jgenui-popover: var(--raise);
+    --jgenui-popover-foreground: var(--tx);
+    --jgenui-primary: var(--primary-from);
+    --jgenui-primary-foreground: var(--on-primary);
+    --jgenui-secondary: var(--panel2);
+    --jgenui-secondary-foreground: var(--tx);
+    --jgenui-muted: var(--panel2);
+    --jgenui-muted-foreground: var(--tx3);
+    --jgenui-accent: var(--raise);
+    --jgenui-accent-foreground: var(--tx);
+    --jgenui-destructive: var(--rose);
+    --jgenui-destructive-foreground: var(--on-primary);
+    --jgenui-positive: var(--green);
+    --jgenui-negative: var(--rose);
+    --jgenui-border: var(--line2);
+    --jgenui-input: var(--line2);
+    --jgenui-ring: var(--focus);
+    --jgenui-overlay: color-mix(in srgb, var(--bg) 60%, transparent);
+    --jgenui-chart-1: var(--blue);
+    --jgenui-chart-2: var(--green);
+    --jgenui-chart-3: var(--amber);
+    --jgenui-chart-4: var(--violet);
+    --jgenui-chart-5: var(--rose);
+    --jgenui-sidebar: var(--bg2);
+    --jgenui-sidebar-foreground: var(--tx);
+    --jgenui-sidebar-primary: var(--primary-from);
+    --jgenui-sidebar-primary-foreground: var(--on-primary);
+    --jgenui-sidebar-accent: var(--raise);
+    --jgenui-sidebar-accent-foreground: var(--tx);
+    --jgenui-sidebar-border: var(--line);
+    --jgenui-sidebar-ring: var(--focus);
+    --jgenui-radius: var(--radius);
+    --jgenui-font: var(--font-sans);
+    --jgenui-font-heading: var(--font-sans);
+    --jgenui-font-mono: var(--font-mono);
+    --jgenui-shadow-xs: 0 1px 2px 0 color-mix(in srgb, var(--bg) 30%, transparent);
+    --jgenui-shadow-sm: 0 1px 3px 0 color-mix(in srgb, var(--bg) 35%, transparent);
+    --jgenui-shadow-md: 0 4px 12px -2px color-mix(in srgb, var(--bg) 45%, transparent);
+    --jgenui-shadow-lg: 0 12px 28px -6px color-mix(in srgb, var(--bg) 55%, transparent);
+}

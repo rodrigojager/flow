@@ -1,7 +1,8 @@
 /**
  * The run view (W4, use cases 29 to 32 and 37 to 40, PAR-13 to PAR-15): run header with live numbers, the canvas
  * with each block's state and animated active edges, "follow the run", and the panel tabs Live (what needs you,
- * what runs, timeline), Result (artifacts, state, compare), Checkpoints (replay from here), Effects and History.
+ * what runs, timeline), Result (artifacts, state, compare), Checkpoints (replay from here), Effects and History, and
+ * Panels when the run showed panels (G3).
  * Cancel, replay and resume go through the run API; dialogs are answered with `POST /api/runs/{id}/answer`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
@@ -15,12 +16,15 @@ import { t } from '../../i18n';
 import { InteractionCard } from './Interaction';
 import { CheckpointsPanel, EffectsPanel, HistoryPanel, LivePanel, ResultPanel } from './Panels';
 import { RunHeader } from './RunHeader';
+import { RunPanels, runPanels } from './RunPanels';
 import { focusNode, openInteraction, runGraphState, runMetrics } from './runState';
 import { useRun } from './useRun';
 import './run.css';
 
 const TABS = ['live', 'result', 'checkpoints', 'effects', 'history'] as const;
-type Tab = (typeof TABS)[number];
+/** Shown after the other tabs, only when the run showed a panel. */
+const PANELS_TAB = 'panels';
+type Tab = (typeof TABS)[number] | typeof PANELS_TAB;
 const HISTORY_LIMIT = 30;
 
 function useClock(active: boolean): number {
@@ -52,6 +56,8 @@ export default function RunScreen({ params }: ScreenProps) {
     const running = useMemo(() => Object.entries(graphState?.nodes ?? {}).filter(([, state]) => state === 'running').map(([id]) => id), [graphState]);
     const focus = record && graphState ? focusNode(record, graphState.nodes) : undefined;
     const graphId = record?.graph.id;
+    const hasPanels = useMemo(() => (record ? runPanels(record.events).length > 0 : false), [record]);
+    const tabs: readonly Tab[] = hasPanels ? [...TABS, PANELS_TAB] : TABS;
 
     const loadHistory = useCallback(async () => {
         try {
@@ -70,6 +76,10 @@ export default function RunScreen({ params }: ScreenProps) {
     useEffect(() => {
         if (follow && focus) controls.current?.centerOn(focus);
     }, [follow, focus]);
+
+    useEffect(() => {
+        if (!hasPanels && tab === PANELS_TAB) setTab('live');
+    }, [hasPanels, tab]);
 
     // A run that starts waiting brings its question forward.
     useEffect(() => {
@@ -112,14 +122,14 @@ export default function RunScreen({ params }: ScreenProps) {
     }, [interaction]);
 
     const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
-        const index = TABS.indexOf(tab);
-        const next = event.key === 'ArrowRight' ? (index + 1) % TABS.length
-            : event.key === 'ArrowLeft' ? (index - 1 + TABS.length) % TABS.length
-                : event.key === 'Home' ? 0 : event.key === 'End' ? TABS.length - 1 : -1;
+        const index = tabs.indexOf(tab);
+        const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length
+            : event.key === 'ArrowLeft' ? (index - 1 + tabs.length) % tabs.length
+                : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
         if (next < 0) return;
         event.preventDefault();
-        setTab(TABS[next]);
-        tabList.current?.querySelector<HTMLButtonElement>(`#run-tab-${TABS[next]}`)?.focus();
+        setTab(tabs[next]);
+        tabList.current?.querySelector<HTMLButtonElement>(`#run-tab-${tabs[next]}`)?.focus();
     };
 
     const title = <h1 id="screen-run-title" className="fs-screen__title">{t('run.title', { runId })}</h1>;
@@ -173,7 +183,7 @@ export default function RunScreen({ params }: ScreenProps) {
                 <aside className="fs-run-panel" aria-label={t('run.tabs.aria')}>
                     {interaction ? <InteractionCard record={record} interaction={interaction} resume={resume} busy={busy} onChanged={onAnswered} /> : null}
                     <div className="fs-run-tabs" role="tablist" aria-label={t('run.tabs.aria')} ref={tabList} onKeyDown={onTabKey}>
-                        {TABS.map(id => (
+                        {tabs.map(id => (
                             <button
                                 key={id}
                                 id={`run-tab-${id}`}
@@ -196,6 +206,7 @@ export default function RunScreen({ params }: ScreenProps) {
                         {tab === 'checkpoints' ? <CheckpointsPanel record={record} busy={busy} onReplay={id => void replay(id)} /> : null}
                         {tab === 'effects' ? <EffectsPanel record={record} /> : null}
                         {tab === 'history' ? <HistoryPanel record={record} history={history} /> : null}
+                        {tab === PANELS_TAB ? <RunPanels record={record} /> : null}
                     </div>
                     {record.status === 'waiting' && !interaction ? <Pill tone="amber">{t('run.status.waiting')}</Pill> : null}
                 </aside>

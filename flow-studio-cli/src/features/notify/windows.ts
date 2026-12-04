@@ -67,8 +67,8 @@ export interface FlowHostNotification {
     tag: string;
 }
 
-/** Posts to the host bridge (`/notify`, `/dialog-open`); the host answers 204. */
-export async function postToHost(host: FlowHostEndpoint, route: '/notify' | '/dialog-open', payload: unknown): Promise<void> {
+/** Posts to the host bridge (`/notify`, `/dialog-open`, `/panel-open`); the host answers 204. */
+export async function postToHost(host: FlowHostEndpoint, route: '/notify' | '/dialog-open' | '/panel-open', payload: unknown): Promise<void> {
     const response = await fetch(`${host.endpoint}${route}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', [HOST_TOKEN_HEADER]: host.token },

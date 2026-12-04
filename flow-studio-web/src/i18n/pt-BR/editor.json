@@ -139,6 +139,30 @@
                 "label": "Ferramenta MCP",
                 "description": "Usa qualquer conector MCP instalado."
             },
+            "panel": {
+                "label": "Painel",
+                "description": "Mostra um painel de resultados na execução e no app, sem esperar."
+            },
+            "documents": {
+                "label": "Documentos",
+                "description": "Lê um arquivo PDF, Word, Excel ou de texto, ou o converte."
+            },
+            "extract": {
+                "label": "Extrair",
+                "description": "Encontra num texto os campos que você descreve e pergunta a uma pessoa quando houver dúvida."
+            },
+            "generate_document": {
+                "label": "Gerar documento",
+                "description": "Gera um arquivo PDF, Word, Excel ou PowerPoint."
+            },
+            "knowledge": {
+                "label": "Conhecimento",
+                "description": "Indexa uma pasta de documentos e encontra os trechos que respondem a uma pergunta."
+            },
+            "database": {
+                "label": "Banco de dados",
+                "description": "Executa uma consulta em SQLite, PostgreSQL, SQL Server ou MySQL."
+            },
             "summarize": {
                 "label": "Resumir",
                 "description": "Um agente que resume a entrada em “summary”, no tamanho que você escolher."
@@ -177,7 +201,9 @@
         "reviewTitle": "Revise o resultado",
         "approve": "Aprovar",
         "redo": "Refazer",
-        "discard": "Descartar"
+        "discard": "Descartar",
+        "panelTitle": "Resultados",
+        "documentHeading": "Relatório"
     },
     "inspector": {
         "title": "Inspetor",
@@ -220,7 +246,9 @@
         "response": "Resposta",
         "reviewer": "Revisor",
         "tools": "Ferramentas",
-        "onError": "Em caso de erro"
+        "onError": "Em caso de erro",
+        "connection": "Conexão",
+        "statement": "Comando"
     },
     "fields": {
         "label": "Nome",
@@ -241,6 +269,8 @@
         "rules": "Regras",
         "tools": "Ferramentas",
         "toolExecMode": "Execução das ferramentas",
+        "agentTools": "Ferramentas que o modelo pode chamar (JSON)",
+        "maxToolCalls": "Máximo de chamadas de ferramentas",
         "gateDecisions": "Decisões",
         "provider_profileId": "Perfil de modelo",
         "provider_providerId": "Provedor",
@@ -435,6 +465,55 @@
         "mcp_args": "Argumentos",
         "mcp_permission": "Permissão",
         "mcp_outputPath": "Salvar em",
+        "panel_id": "Id do painel",
+        "panel_title": "Título",
+        "panel_surface": "Tela (componentes jgenui)",
+        "panel_data": "Dados (entrada → caminho no estado)",
+        "panel_channels": "Mostrar em",
+        "documents_operation": "Operação",
+        "documents_path": "Arquivo",
+        "documents_to": "Converter para",
+        "documents_target": "Arquivo de destino",
+        "documents_sheet": "Planilha",
+        "documents_outputPath": "Salvar em",
+        "extract_schema": "Campos (JSON Schema)",
+        "extract_from": "Texto de",
+        "extract_threshold": "Limite de confiança",
+        "extract_instructions": "Instruções",
+        "extract_review": "Pedir revisão a uma pessoa",
+        "extract_channels": "Revisar em",
+        "extract_provider_profileId": "Perfil de modelo",
+        "extract_provider_providerId": "Provedor",
+        "extract_provider_modelId": "Modelo",
+        "extract_outputPath": "Salvar em",
+        "generateDocument_format": "Formato",
+        "generateDocument_template": "Modelo (Markdown)",
+        "generateDocument_templatePath": "Arquivo de modelo",
+        "generateDocument_sheets": "Planilhas (JSON)",
+        "generateDocument_target": "Arquivo de destino",
+        "generateDocument_outputPath": "Salvar em",
+        "knowledge_operation": "Operação",
+        "knowledge_index": "Nome do índice",
+        "knowledge_folder": "Pasta",
+        "knowledge_patterns": "Padrões de arquivo",
+        "knowledge_question": "Pergunta",
+        "knowledge_limit": "Trechos",
+        "knowledge_embeddings_providerId": "Provedor de embeddings",
+        "knowledge_embeddings_modelId": "Modelo de embeddings",
+        "knowledge_outputPath": "Salvar em",
+        "database_engine": "Banco",
+        "database_connection_file": "Arquivo do banco",
+        "database_connection_host": "Servidor",
+        "database_connection_port": "Porta",
+        "database_connection_database": "Banco de dados",
+        "database_connection_user": "Usuário",
+        "database_connection_passwordSecret": "Senha (nome do segredo)",
+        "database_connection_ssl": "Usar SSL",
+        "database_statement": "Comando",
+        "database_params": "Parâmetros (nome → caminho no estado)",
+        "database_rowLimit": "Limite de linhas",
+        "database_changesData": "Altera dados",
+        "database_outputPath": "Salvar em",
         "trigger_enabled": "Ligada",
         "trigger_schedule_every": "A cada (30m, 1h, 1d)",
         "trigger_schedule_cron": "Cron",

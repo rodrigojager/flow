@@ -22,6 +22,7 @@ One row per folder (and relevant subfolder) of this repository. Keep it portable
 | `flow-studio-cli/scripts/` | scripts the CLI package needs (provider catalog update) |
 | `flow-studio-cli/test/` | CLI, server and integration tests |
 | `flow-studio-opencode-controller/` | OpenCode plugin `flow-studio-opencode` (source in `src/`, tests in `test/`) |
+| `vendor/jgenui/` | the six open jgenui package archives (core, catalog, text, kit, react, generator) the packages depend on with `file:` paths; `README.md` says their source and how to update them |
 | `examples/` | example graphs (`primeiro-flow/flow.graph.json`) |
 
 ## Allowed Markdown files
@@ -30,5 +31,7 @@ One row per folder (and relevant subfolder) of this repository. Keep it portable
 - `CODING-STANDARDS.md` (root only): the rules a review checks in this code
 - `AGENTS.md` (root, and folders with their own rules, up to the second level)
 - `WORKSPACE.md` (root only)
+- `flow-studio-cli/test/fixtures/documents/notes.md` and `flow-studio-cli/test/fixtures/knowledge/handbook.md`: input
+  documents of the Documents and Knowledge block tests
 
 AI working artifacts live outside this repository, in the container's `_work/` folder.

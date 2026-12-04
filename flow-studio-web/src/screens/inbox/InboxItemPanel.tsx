@@ -6,6 +6,7 @@ import { Icon } from '../../design';
 import { DialogView, type DialogData } from '../../dialog';
 import { t } from '../../i18n';
 import { InteractionCard } from '../run/Interaction';
+import { KeepScreenButton } from '../run/KeepScreenButton';
 import { openInteraction, type Interaction } from '../run/runState';
 import { dueText, inboxKindPill } from './InboxList';
 import type { InboxItem } from './inbox-api';
@@ -27,7 +28,18 @@ function DialogItem({ item, onDone }: { item: InboxItem; onDone(): void }) {
     const onAnswered = useCallback((run: RunRecord | undefined) => { if (run) onDone(); }, [onDone]);
     if (error) return <p className="fs-inbox-note fs-inbox-note--error" role="alert">{error}</p>;
     if (!dialog) return <p className="fs-inbox-note">{t('inbox.panel.loading')}</p>;
-    return <DialogView dialog={dialog} channel="studio" onAnswered={onAnswered} headingLevel={2} />;
+    const source = dialog.source;
+    return (
+        <>
+            {source?.kind === 'tool' ? (
+                <>
+                    <p className="fs-inbox-note" data-testid="inbox-generated-hint">{t('inbox.panel.generatedHint')}</p>
+                    <KeepScreenButton runId={item.runId} useId={source.useId} />
+                </>
+            ) : null}
+            <DialogView dialog={dialog} channel="studio" onAnswered={onAnswered} headingLevel={2} />
+        </>
+    );
 }
 
 /** A gate: the run view's gate card, resumed through the run's resume route. */

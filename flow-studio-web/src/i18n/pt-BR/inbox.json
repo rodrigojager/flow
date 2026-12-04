@@ -30,7 +30,8 @@
         "openRun": "Abrir execução",
         "gone": "Este item não está mais aguardando.",
         "alreadyDecided": "Já respondido em outro lugar: {detail}",
-        "failed": "Não foi possível enviar a decisão: {detail}"
+        "failed": "Não foi possível enviar a decisão: {detail}",
+        "generatedHint": "Um passo de agente escreveu esta pergunta. Mantenha-a para torná-la um passo do fluxo."
     },
     "empty": {
         "title": "Nada precisa de você agora",

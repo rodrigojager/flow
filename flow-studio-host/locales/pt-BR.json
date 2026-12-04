@@ -38,6 +38,8 @@
   "run.status.invalid": "fluxo inválido",
   "notify.needsYou": "{app} precisa de você",
   "notify.answer": "Responder",
+  "notify.panel": "{app} tem um novo painel",
+  "notify.openPanel": "Abrir painel",
   "window.dialog": "{app}: precisa de você",
   "window.setup": "Configurar {app}",
   "setup.title": "Configurar {app}",

@@ -131,7 +131,7 @@ test('with the daemon and flow serve announcing a Telegram dialog, only the daem
 
     const started = await cliRequest(server, '/api/runs', { method: 'POST', body: { graph: dialogGraph(), input: {} } });
     assert.ok(started.status < 300, JSON.stringify(started.body));
-    const actions = await until('the dialog announced by flow serve', () => telegram.calls('sendMessage').find(call => /^Answer "/.test(call.params.text)));
+    const actions = await until('the dialog announced by flow serve', () => telegram.calls('sendMessage').find(call => call.params.reply_markup?.inline_keyboard?.length));
     // Several poll rounds of one second, plus re-checks of the owner every 200 ms.
     await new Promise(resolve => setTimeout(resolve, 2500));
     assert.equal(telegram.maxConcurrentPolls, 1);

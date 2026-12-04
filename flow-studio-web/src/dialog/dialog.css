@@ -1,47 +1,19 @@
-/* Dialog renderer (W4): the Review card of the run view and the /dialog/<runId> page share these styles. */
+/*
+ * Flow's markup around a dialog (W4): the run view's Review card, Needs you and the /dialog/<runId> page share these
+ * styles. The recipe itself is drawn by jgenui inside a ThemedScope (studio-theme.css), never styled here.
+ */
 .fs-dialog { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.fs-dialog__head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; justify-content: space-between; }
 .fs-dialog__title { margin: 0; font-size: 15px; font-weight: 650; }
-.fs-dialog__due { font-size: 12px; color: var(--amber); }
-.fs-dialog__message { margin: 0; color: var(--tx2); font-size: 13px; white-space: pre-wrap; }
+.fs-dialog__due { margin: 0; font-size: 12px; color: var(--amber); }
 .fs-dialog__viewers { display: flex; flex-direction: column; gap: 10px; }
-.fs-dialog__surface { display: flex; flex-direction: column; gap: 10px; }
+.fs-dialog__scope { min-width: 0; }
 .fs-dialog__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.fs-dialog__hint { font-size: 12px; color: var(--tx3); }
 .fs-dialog__outcome { margin: 0; font-size: 13px; }
 .fs-dialog__outcome--ok { color: var(--green); }
-.fs-dialog__outcome--error, .fs-dialog__errors, .fs-dialog__problems { color: var(--rose); font-size: 13px; }
-.fs-dialog__errors, .fs-dialog__problems ul { margin: 0; padding-left: 18px; }
+.fs-dialog__outcome--error { color: var(--rose); }
 
-/* A2UI components of the Flow catalog */
-.fs-dlg-column { display: flex; flex-direction: column; gap: 10px; }
-.fs-dlg-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
-.fs-dlg-row > * { flex: 1 1 160px; min-width: 0; }
-.fs-dlg-card { border: 1px solid var(--line2); border-radius: var(--radius); padding: 12px; background: var(--panel2); }
-.fs-dlg-text { margin: 0; font-size: 13px; }
-.fs-dlg-text--caption { color: var(--tx3); font-size: 12px; }
-.fs-dlg-image { max-width: 100%; border-radius: var(--radius); }
-.fs-dlg-divider { border: 0; border-top: 1px solid var(--line2); margin: 2px 0; width: 100%; }
-.fs-dlg-field { display: flex; flex-direction: column; gap: 5px; border: 0; margin: 0; padding: 0; min-width: 0; }
-.fs-dlg-field__label { font-size: 12px; color: var(--tx2); padding: 0; display: flex; gap: 6px; align-items: baseline; }
-.fs-dlg-field__error { font-size: 12px; color: var(--rose); min-height: 0; }
-.fs-dlg-field__error:empty { display: none; }
-.fs-dlg-field.is-invalid .fs-input { border-color: var(--rose); }
+/* The yes/no box of a gate decision in the run view. */
 .fs-dlg-check { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; cursor: pointer; }
-.fs-dlg-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.fs-dlg-chip {
-    border: 1px solid var(--line2); background: var(--panel2); color: var(--tx); border-radius: 999px;
-    padding: 4px 11px; font: inherit; font-size: 12px; cursor: pointer;
-}
-.fs-dlg-chip.is-on { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 18%, var(--panel2)); }
-.fs-dlg-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.fs-dlg-slider { width: 100%; accent-color: var(--blue); }
-.fs-dlg-slider-row { display: flex; gap: 10px; align-items: center; }
-.fs-dlg-slider-row .fs-dlg-slider { flex: 1 1 auto; min-width: 0; }
-.fs-dlg-slider__number { flex: 0 0 auto; width: 88px; }
-.fs-dlg-selectall { font-size: 12px; color: var(--tx2); }
-.fs-dlg-chip[data-other] { border-style: dashed; }
-.fs-dlg-other { max-width: 360px; }
 
 /* Viewers */
 .fs-viewer { margin: 0; border: 1px solid var(--line2); border-radius: var(--radius); background: var(--bg2); overflow: hidden; min-width: 0; }

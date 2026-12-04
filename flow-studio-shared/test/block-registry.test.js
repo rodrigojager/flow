@@ -19,7 +19,10 @@ const {
     validateFlowStudioInput
 } = require('../lib');
 
-const BLOCK_TYPES = ['http', 'rss', 'store', 'chart', 'notify', 'dialog', 'mcp'];
+const BLOCK_TYPES = ['http', 'rss', 'store', 'chart', 'notify', 'dialog', 'mcp', 'panel', 'documents', 'extract', 'generate_document', 'knowledge', 'database'];
+
+/** The node field of each block's config: the type, except generate_document. */
+const CONFIG_KEYS = Object.fromEntries(BLOCK_TYPES.map(type => [type, type === 'generate_document' ? 'generateDocument' : type]));
 
 const BLOCK_CONFIGS = {
     http: { method: 'GET', url: 'https://api.example.test/items?q={{input.query}}', responseAs: 'json', outputPath: 'http.items' },
@@ -29,12 +32,22 @@ const BLOCK_CONFIGS = {
     notify: { channels: ['windows'], title: 'News', body: '{{news.summary}}', when: 'changes', changesFrom: 'news.fresh' },
     dialog: {
         title: 'Approve?',
-        surface: { catalogId: 'https://flow.local/catalogs/dialog/v1.json', components: [{ id: 'root', component: 'Column' }], dataModel: {} },
+        surface: { components: [{ id: 'root', component: 'Column', children: [] }], dataModel: {} },
         actions: [{ id: 'approve', label: 'Approve', style: 'primary', decision: 'continue' }, { id: 'discard', label: 'Discard', decision: 'fail' }],
         channels: ['app', 'studio'],
         outputPath: 'review.answer'
     },
-    mcp: { server: 'fetch', tool: 'fetch', args: { url: '{{input.url}}' }, permission: 'network', outputPath: 'mcp.result' }
+    mcp: { server: 'fetch', tool: 'fetch', args: { url: '{{input.url}}' }, permission: 'network', outputPath: 'mcp.result' },
+    panel: {
+        id: 'news', title: 'News by source',
+        surface: { components: [{ id: 'root', component: 'DataTable', data: 'items' }], dataModel: {} },
+        data: { items: 'news.fresh' }, channels: ['studio', 'app']
+    },
+    documents: { operation: 'read', path: 'inbox/invoice.pdf', outputPath: 'document' },
+    extract: { schema: { type: 'object', properties: { number: { type: 'string' }, total: { type: 'number' } } }, from: 'document', threshold: 0.8, outputPath: 'invoice' },
+    generate_document: { format: 'xlsx', sheets: [{ name: 'Invoices', from: 'invoices', columns: [{ key: 'number', label: 'Number' }] }], target: 'reports/invoices.xlsx', outputPath: 'report' },
+    knowledge: { operation: 'ask', index: 'manuals', question: '{{input.query}}', limit: 5, outputPath: 'passages' },
+    database: { engine: 'sqlite', connection: { file: 'data/sales.sqlite' }, statement: 'select * from orders where id = :id', params: { id: 'invoice.fields.number' }, outputPath: 'orders' }
 };
 
 function allBlocksGraph(overrides = {}) {
@@ -42,7 +55,7 @@ function allBlocksGraph(overrides = {}) {
         id: `block-${type}`,
         type,
         label: `Block ${type}`,
-        [type]: BLOCK_CONFIGS[type],
+        [CONFIG_KEYS[type]]: BLOCK_CONFIGS[type],
         next: index + 1 < BLOCK_TYPES.length ? `block-${BLOCK_TYPES[index + 1]}` : 'end'
     }));
     return {
@@ -63,11 +76,11 @@ function allBlocksGraph(overrides = {}) {
     };
 }
 
-test('the registry lists the seven block types after the core types', () => {
+test('the registry lists the thirteen block types after the core types', () => {
     assert.deepEqual(BLOCK_HANDLERS.map(handler => handler.type), BLOCK_TYPES);
     assert.deepEqual(FLOW_STUDIO_NODE_TYPES, [...FLOW_STUDIO_CORE_NODE_TYPES, ...BLOCK_TYPES]);
     for (const handler of BLOCK_HANDLERS) {
-        assert.equal(handler.configKey, handler.type);
+        assert.equal(handler.configKey, CONFIG_KEYS[handler.type]);
         assert.equal(blockHandlerFor(handler.type), handler);
         assert.ok(handler.authoring.summary.length > 0);
     }
@@ -75,13 +88,13 @@ test('the registry lists the seven block types after the core types', () => {
     const nodeSchema = FLOW_STUDIO_GRAPH_SCHEMA.$defs.node;
     for (const type of BLOCK_TYPES) {
         assert.ok(nodeSchema.properties.type.enum.includes(type), `schema type enum has ${type}`);
-        assert.equal(nodeSchema.properties[type], blockHandlerFor(type).configSchema);
+        assert.equal(nodeSchema.properties[CONFIG_KEYS[type]], blockHandlerFor(type).configSchema);
     }
     assert.ok(nodeSchema.properties.rules && nodeSchema.properties.input, 'rules and input are node fields');
     assert.ok(FLOW_STUDIO_GRAPH_SCHEMA.properties.triggers, 'triggers is a graph field');
 });
 
-test('a graph using all seven new types with valid configs validates', () => {
+test('a graph using every block type with valid configs validates', () => {
     const result = validateFlowStudioGraph(allBlocksGraph());
     assert.deepEqual(result.errors, []);
     assert.equal(result.valid, true);

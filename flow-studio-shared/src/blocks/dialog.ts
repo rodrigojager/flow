@@ -1,5 +1,5 @@
 import { registerMessages, t } from '../i18n';
-import { lintSurface } from '../dialog/index';
+import { dialogSurfaceProblems } from '../dialog/index';
 import type {
     FlowStudioBlockHandler,
     FlowStudioBlockRuntime,
@@ -53,7 +53,6 @@ export const DIALOG_CONFIG_SCHEMA: Record<string, unknown> = {
         surface: {
             type: 'object', additionalProperties: false, required: ['components'],
             properties: {
-                catalogId: { type: 'string', minLength: 1 },
                 components: { type: 'array', items: { type: 'object' } },
                 dataModel: { type: 'object' }
             }
@@ -173,15 +172,19 @@ export const dialogBlock: FlowStudioBlockHandler = {
     configSchema: DIALOG_CONFIG_SCHEMA,
     effect: 'none',
     authoring: {
-        summary: 'Dialog: pauses the run and asks a person through an A2UI form (surface.components bound to surface.dataModel with {"@path": "/field"}; checks in "@checks"; a ChoicePicker also accepts a value typed by the person unless it sets "acceptTypedValue": false); actions route with "next" or fail with decision "fail"; the answer { action, data, by, at, channel, typed? } goes to outputPath, "typed" mapping a field key to its typed values; channels app, studio, telegram, cli; timeoutMs with onTimeout naming an action.',
+        summary: 'Dialog: pauses the run and asks a person through an A2UI form on the jgenui base catalog (one "root" component reaching every other; inputs bound only with {"@path": "/field"} to a key declared in surface.dataModel, functions only as {"@call": "name", "args": {...}}; checks in "@checks"; every ChoicePicker declares "variant": "mutuallyExclusive" for one option or "multipleSelection" for several; a ChoicePicker also accepts a value typed by the person unless it sets "acceptTypedValue": false); actions route with "next" or fail with decision "fail"; the answer { action, data, by, at, channel, typed? } goes to outputPath, "typed" mapping a field key to its typed values; channels app, studio, telegram, cli; timeoutMs with onTimeout naming an action.',
         example: {
             title: 'Approve the bulletin?',
             surface: {
                 components: [
-                    { id: 'root', component: 'Column', children: ['comment'] },
+                    { id: 'root', component: 'Column', children: ['channel', 'comment'] },
+                    {
+                        id: 'channel', component: 'ChoicePicker', label: 'Channel', variant: 'mutuallyExclusive', value: { '@path': '/channel' },
+                        options: [{ label: 'Blog', value: 'blog' }, { label: 'Newsletter', value: 'newsletter' }]
+                    },
                     { id: 'comment', component: 'TextField', label: 'Comment', value: { '@path': '/comment' } }
                 ],
-                dataModel: { comment: '' }
+                dataModel: { channel: [], comment: '' }
             },
             actions: [{ id: 'approve', label: 'Approve', style: 'primary', decision: 'continue' }, { id: 'discard', label: 'Discard', style: 'danger', decision: 'fail' }],
             channels: ['app', 'studio'],
@@ -203,8 +206,8 @@ export const dialogBlock: FlowStudioBlockHandler = {
         if (config.onTimeout && !ids.has(config.onTimeout)) issue('error', 'dialog.onTimeout', t('blocks.dialog.onTimeoutUnknown', { nodeId: node.id, action: config.onTimeout }), 'dialog.onTimeout');
         if (config.timeoutMs && !config.onTimeout) issue('warning', 'dialog.onTimeout', t('blocks.dialog.onTimeoutMissing', { nodeId: node.id }), 'dialog.onTimeout');
         if (isRecord(config.surface) && Array.isArray(config.surface.components)) {
-            for (const problem of lintSurface(config.surface)) {
-                issue('error', 'dialog.surface', t('blocks.dialog.surface', { nodeId: node.id, component: problem.component, problem: problem.problem }), 'dialog.surface');
+            for (const problem of dialogSurfaceProblems(config as Pick<FlowStudioDialogConfig, 'surface'>)) {
+                issue('error', 'dialog.surface', t('blocks.dialog.surface', { nodeId: node.id, component: problem.path, problem: problem.message }), `dialog.${problem.path}`);
             }
         }
     },

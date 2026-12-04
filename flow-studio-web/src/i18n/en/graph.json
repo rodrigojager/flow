@@ -25,7 +25,13 @@
         "memory_write": "Write memory",
         "action": "Action",
         "command": "Command",
-        "mcp": "MCP tool"
+        "mcp": "MCP tool",
+        "panel": "Panel",
+        "documents": "Documents",
+        "extract": "Extract",
+        "generate_document": "Generate document",
+        "knowledge": "Knowledge",
+        "database": "Database"
     },
     "nodeAria": "{type}: {name}",
     "edgeAria": "Edge from {from} to {to}",

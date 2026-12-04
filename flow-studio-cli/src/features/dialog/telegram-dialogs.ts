@@ -1,35 +1,34 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {
-    applyQuestionAnswer, initialDialogData, processLocale, readPointer, t, toActionChoices, toQuestions, withLocale,
-    type FlowDialogActionChoice, type FlowDialogQuestion, type FlowStudioDialogAnswer, type FlowStudioDialogRequest
-} from 'flow-studio-shared';
+import type { Lang, Script, ScriptStep } from '@jgenui/core';
+import type { TelegramPayload } from '@jgenui/text';
+import { processLocale, t, withLocale, type FlowStudioDialogAnswer, type FlowStudioDialogRequest } from 'flow-studio-shared';
+import { jgenuiText } from '../../jgenui';
 import type { FlowTelegramButton, FlowTelegramCallback, FlowTelegramGateway, FlowTelegramMessage, FlowTelegramPolling } from '../notify/telegram';
 import type { FlowDialogSubmitResult } from './answer';
+import { dialogScript } from './terminal';
 
-/** A slider is asked with buttons when it has at most this many positions. */
-const MAX_SLIDER_BUTTONS = 11;
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp']);
+
+type AskStep = Extract<ScriptStep, { kind: 'ask' }>;
 
 interface TelegramDialogSession {
     key: string;
     runId: string;
     nodeId: string;
     title: string;
-    questions: FlowDialogQuestion[];
-    actions: FlowDialogActionChoice[];
-    data: Record<string, unknown>;
-    /** Message id of each question's buttons, by question index. */
+    lang: Lang;
+    script: Script;
+    /** The value of each answered step, by step id; unanswered steps keep their default. */
+    values: Record<string, unknown>;
+    /** Message id of each step's buttons, by step index. */
     buttonMessages: Map<number, number>;
-    /** Question index of each force-reply message, by message id. */
+    /** Step index of each force-reply message, by message id. */
     replies: Map<number, number>;
-    /** Question index of each "Other…" force-reply message (its reply is a typed choice value), by message id. */
+    /** Step index of each "Other…" force-reply message (its reply is a typed choice value), by message id. */
     typedReplies: Map<number, number>;
 }
-
-/** A choice question offers "Other…" unless its input turned typed values off. */
-const offersOther = (question: FlowDialogQuestion): boolean => (question.kind === 'select' || question.kind === 'multiselect') && question.acceptTypedValue !== false;
 
 export type FlowTelegramDialogSubmit = (runId: string, nodeId: string, action: string, data: Record<string, unknown>, by: string) => Promise<FlowDialogSubmitResult>;
 
@@ -41,21 +40,33 @@ export interface FlowTelegramDialogsOptions {
     pollTimeoutSeconds?: number;
 }
 
-const sliderPositions = (question: FlowDialogQuestion): number[] => {
-    if (!question.step || question.min === undefined || question.max === undefined) return [];
-    const count = Math.round((question.max - question.min) / question.step) + 1;
-    if (count > MAX_SLIDER_BUTTONS) return [];
-    return Array.from({ length: count }, (_, index) => Number((question.min! + index * question.step!).toFixed(10)));
-};
-
-const shown = (value: unknown): string => Array.isArray(value) ? value.join(', ') : value === undefined || value === '' ? '-' : String(value);
+const isAsk = (step: ScriptStep | undefined): step is AskStep => step?.kind === 'ask';
 
 /**
- * Telegram channel of declared dialogs (PLAN-interaction.md). One message with the title, message and text viewers,
- * then one message per field (buttons for choices, yes/no and short sliders; a forced reply for text; the default
- * value and "adjust on the computer" for date-time, file and long sliders), then the actions keyboard.
- * Button presses and replies fold into the dialog's data model; an action submits it for server validation.
- * Callback data is `<kind>:<session>:<index>[:<option>]`, well under Telegram's 64 bytes.
+ * jgenui's callback data (`o:<step id>:<index>`, `y:<step id>:<0|1>`, `t:<step id>`, `n:<step id>`, `a:<index>`) as
+ * Flow's `<kind>:<session>:<step index>[:<index>]`: short whatever the step ids, and it names the dialog it belongs to.
+ */
+function flowCallbackData(data: string, session: string, stepIndex: number): string {
+    const parts = data.split(':');
+    const kind = parts[0];
+    const index = kind === 'a' ? parts[1] : kind === 'o' || kind === 'y' ? parts[parts.length - 1] : undefined;
+    return [kind, session, String(stepIndex), ...(index !== undefined ? [index] : [])].join(':');
+}
+
+/** The inline keyboard of a payload, its callback data rewritten; undefined when the payload has none. */
+function keyboardOf(payload: TelegramPayload, session: string, stepIndex: number): FlowTelegramButton[][] | undefined {
+    const markup = payload.reply_markup;
+    if (!markup || !('inline_keyboard' in markup)) return undefined;
+    return markup.inline_keyboard.map(row => row.map(button => ({ text: button.text, data: flowCallbackData(button.callback_data, session, stepIndex) })));
+}
+
+/**
+ * Telegram channel of dialogs (PLAN-interaction.md) on jgenui's text channel. One message with the title, message and
+ * text viewers, then each step of the dialog's script as `formatTelegram` payloads: buttons for choices, yes or no and
+ * short sliders, a forced reply for typed answers, "Other…" (callback kind `t`) asking for a typed value with
+ * `formatTelegramTyped`, and the actions keyboard. Presses and replies (read with `parseReply` and `parseTypedValue`)
+ * fold into the step values; an action submits the answer `collectAnswer` builds, which the server validates.
+ * The chat keeps the server's language.
  */
 export class FlowTelegramDialogs {
     private readonly sessions = new Map<string, TelegramDialogSession>();
@@ -70,10 +81,11 @@ export class FlowTelegramDialogs {
         return withLocale(processLocale(), async () => {
             const gateway = await this.gateway();
             for (const session of this.sessions.values()) if (session.runId === request.runId && session.nodeId === request.nodeId) this.sessions.delete(session.key);
+            const lang = processLocale();
             const session: TelegramDialogSession = {
                 key: randomBytes(4).toString('base64url'),
-                runId: request.runId, nodeId: request.nodeId, title: request.resolved.title,
-                questions: toQuestions(request.dialog), actions: toActionChoices(request.dialog), data: initialDialogData(request.dialog),
+                runId: request.runId, nodeId: request.nodeId, title: request.resolved.title, lang,
+                script: dialogScript(request.dialog, lang), values: {},
                 buttonMessages: new Map(), replies: new Map(), typedReplies: new Map()
             };
             this.sessions.set(session.key, session);
@@ -85,10 +97,8 @@ export class FlowTelegramDialogs {
                     await gateway.sendPhoto(file, viewer.title);
                 }
             }
-            for (const [index, question] of session.questions.entries()) await this.sendQuestion(gateway, session, index, question);
-            await gateway.sendMessage(t('dialog.telegram.actions', { title: session.title }), {
-                buttons: [session.actions.map((action, index) => ({ text: action.label, data: `a:${session.key}:${index}` }))]
-            });
+            // The intro above carries the title and message; the script starts after them.
+            for (let index = 0; index < session.script.steps.length; index += 1) await this.sendStep(gateway, session, index);
         });
     }
 
@@ -134,54 +144,51 @@ export class FlowTelegramDialogs {
         return lines.join('\n');
     }
 
-    private buttonsFor(session: TelegramDialogSession, index: number, question: FlowDialogQuestion): FlowTelegramButton[][] {
-        const value = readPointer(session.data, question.pointer);
-        const mark = (chosen: boolean, label: string): string => chosen ? `✓ ${label}` : label;
-        if (question.kind === 'confirm') {
-            return [[{ text: mark(value === true, t('dialog.telegram.yes')), data: `f:${session.key}:${index}:1` }, { text: mark(value === false, t('dialog.telegram.no')), data: `f:${session.key}:${index}:0` }]];
-        }
-        if (question.kind === 'select' || question.kind === 'multiselect') {
-            const chosen = Array.isArray(value) ? value.map(String) : [];
-            const rows: FlowTelegramButton[][] = (question.options || []).map((option, optionIndex) => [{ text: mark(chosen.includes(option.value), option.label), data: `f:${session.key}:${index}:${optionIndex}` }]);
-            if (offersOther(question)) {
-                const listed = new Set((question.options || []).map(option => option.value));
-                const typed = chosen.filter(item => !listed.has(item));
-                rows.push([{ text: mark(typed.length > 0, typed.length ? `${t('dialog.telegram.other')} (${typed.join(', ')})` : t('dialog.telegram.other')), data: `o:${session.key}:${index}` }]);
-            }
-            if (question.kind === 'multiselect') rows.push([{ text: t('dialog.telegram.done'), data: `d:${session.key}:${index}` }]);
-            return rows;
-        }
-        return [sliderPositions(question).map((position, optionIndex) => ({ text: mark(value === position, String(position)), data: `f:${session.key}:${index}:${optionIndex}` }))];
+    /** The value of a step so far: what was answered, else the step's default. */
+    private valueOf(session: TelegramDialogSession, step: AskStep): unknown {
+        return Object.prototype.hasOwnProperty.call(session.values, step.id) ? session.values[step.id] : step.default;
     }
 
-    private async sendQuestion(gateway: FlowTelegramGateway, session: TelegramDialogSession, index: number, question: FlowDialogQuestion): Promise<void> {
-        const label = question.required ? `${question.label} *` : question.label;
-        const withButtons = question.kind === 'confirm' || question.kind === 'select' || question.kind === 'multiselect' || (question.kind === 'slider' && sliderPositions(question).length > 0);
-        if (withButtons) {
-            const sent = await gateway.sendMessage(label, { buttons: this.buttonsFor(session, index, question) });
-            session.buttonMessages.set(index, sent.messageId);
-        } else if (question.kind === 'text' || question.kind === 'multiline' || question.kind === 'number') {
-            const sent = await gateway.sendMessage(t('dialog.telegram.reply', { label }), { forceReply: true });
-            session.replies.set(sent.messageId, index);
-        } else {
-            await gateway.sendMessage(t('dialog.telegram.adjustOnComputer', { label, value: shown(question.initial) }));
+    /** Sends one step as its payloads; buttons and forced replies are remembered for the presses and replies to come. */
+    private async sendStep(gateway: FlowTelegramGateway, session: TelegramDialogSession, index: number): Promise<void> {
+        const step = session.script.steps[index];
+        const selected = isAsk(step) ? this.valueOf(session, step) : undefined;
+        for (const payload of jgenuiText().formatTelegram(step, selected, { lang: session.lang })) {
+            const buttons = keyboardOf(payload, session.key, index);
+            const forceReply = Boolean(payload.reply_markup && 'force_reply' in payload.reply_markup);
+            const sent = await gateway.sendMessage(payload.text, { html: true, ...(buttons ? { buttons } : {}), ...(forceReply ? { forceReply } : {}) });
+            if (buttons) session.buttonMessages.set(index, sent.messageId);
+            if (forceReply) session.replies.set(sent.messageId, index);
         }
+    }
+
+    /** Redraws a step's buttons after a press, with the chosen ones marked. */
+    private async redraw(gateway: FlowTelegramGateway, session: TelegramDialogSession, index: number, fallbackMessageId?: number): Promise<void> {
+        const step = session.script.steps[index];
+        if (!isAsk(step)) return;
+        const messageId = session.buttonMessages.get(index) ?? fallbackMessageId;
+        const payload = jgenuiText().formatTelegram(step, this.valueOf(session, step), { lang: session.lang }).at(-1);
+        const buttons = payload ? keyboardOf(payload, session.key, index) : undefined;
+        if (messageId !== undefined && buttons) await gateway.editButtons(messageId, buttons).catch(() => undefined);
     }
 
     private async onCallback(callback: FlowTelegramCallback): Promise<void> {
-        const [kind, key, rawIndex, rawOption] = callback.data.split(':');
+        const [kind, key, rawStep, rawIndex] = callback.data.split(':');
         const session = this.sessions.get(key);
         const gateway = await this.gateway();
         if (!session) {
             await gateway.answerCallback(callback.id, t('dialog.telegram.expired'));
             return;
         }
-        const index = Number(rawIndex);
+        const index = Number(rawStep);
+        const step = session.script.steps[index];
+        const option = Number(rawIndex);
         if (kind === 'a') {
-            const action = session.actions[index];
+            const action = step?.kind === 'actions' ? step.actions[option] : undefined;
             if (!action) return gateway.answerCallback(callback.id);
             const by = callback.from.username ? `@${callback.from.username}` : callback.from.name;
-            const result = await this.options.submit(session.runId, session.nodeId, action.id, session.data, by).catch(error => ({ status: 'conflict' as const, message: error instanceof Error ? error.message : String(error) }));
+            const answer = jgenuiText().collectAnswer(session.script, session.values, action.id);
+            const result = await this.options.submit(session.runId, session.nodeId, action.id, answer.data, by).catch(error => ({ status: 'conflict' as const, message: error instanceof Error ? error.message : String(error) }));
             if (result.status === 'accepted') {
                 this.sessions.delete(session.key);
                 await gateway.answerCallback(callback.id, t('dialog.telegram.recorded', { action: action.label }));
@@ -195,68 +202,67 @@ export class FlowTelegramDialogs {
             }
             return;
         }
-        const question = session.questions[index];
-        if (!question) return gateway.answerCallback(callback.id);
-        if (kind === 'd') {
-            await gateway.answerCallback(callback.id, t('dialog.telegram.saved', { label: question.label }));
+        if (!isAsk(step)) return gateway.answerCallback(callback.id);
+        if (kind === 'n') {
+            await gateway.answerCallback(callback.id, t('dialog.telegram.saved', { label: step.label }));
             return;
         }
-        if (kind === 'o') {
-            if (!offersOther(question)) return gateway.answerCallback(callback.id);
+        if (kind === 't') {
+            if (step.acceptTypedValue === false) return gateway.answerCallback(callback.id);
             await gateway.answerCallback(callback.id);
-            const sent = await gateway.sendMessage(t('dialog.telegram.otherReply', { label: question.label }), { forceReply: true });
-            session.typedReplies.set(sent.messageId, index);
+            await this.askTyped(gateway, session, index);
             return;
         }
-        const option = Number(rawOption);
-        if (question.kind === 'confirm') session.data = applyQuestionAnswer(session.data, question, option === 1);
-        else if (question.kind === 'select') session.data = applyQuestionAnswer(session.data, question, question.options?.[option]?.value);
-        else if (question.kind === 'multiselect') {
-            const value = question.options?.[option]?.value;
-            const current = readPointer(session.data, question.pointer);
-            const chosen = Array.isArray(current) ? current.map(String) : [];
-            const next = value === undefined ? chosen : chosen.includes(value) ? chosen.filter(item => item !== value) : [...chosen, value];
-            session.data = applyQuestionAnswer(session.data, question, next);
-        } else if (question.kind === 'slider') session.data = applyQuestionAnswer(session.data, question, sliderPositions(question)[option]);
-        await gateway.answerCallback(callback.id, t('dialog.telegram.saved', { label: question.label }));
-        const messageId = session.buttonMessages.get(index) ?? callback.messageId;
-        if (messageId !== undefined) await gateway.editButtons(messageId, this.buttonsFor(session, index, question)).catch(() => undefined);
+        if (kind === 'y') session.values[step.id] = option === 1;
+        else if (kind === 'o') {
+            const value = step.options?.[option]?.value;
+            if (value === undefined) return gateway.answerCallback(callback.id);
+            if (step.type === 'many') {
+                const current = this.valueOf(session, step);
+                const chosen = Array.isArray(current) ? current.map(String) : [];
+                session.values[step.id] = chosen.includes(value) ? chosen.filter(item => item !== value) : [...chosen, value];
+            } else if (step.type === 'number') session.values[step.id] = Number(value);
+            else session.values[step.id] = [value];
+        } else return gateway.answerCallback(callback.id);
+        await gateway.answerCallback(callback.id, t('dialog.telegram.saved', { label: step.label }));
+        await this.redraw(gateway, session, index, callback.messageId);
+    }
+
+    /** "Other…": a forced reply whose answer is the person's own value for a choice. */
+    private async askTyped(gateway: FlowTelegramGateway, session: TelegramDialogSession, index: number): Promise<void> {
+        const payload = jgenuiText().formatTelegramTyped(session.script.steps[index], { lang: session.lang });
+        const sent = await gateway.sendMessage(payload.text, { html: true, forceReply: true });
+        session.typedReplies.set(sent.messageId, index);
     }
 
     private async onMessage(message: FlowTelegramMessage): Promise<void> {
         if (message.replyToMessageId === undefined) return;
         for (const session of this.sessions.values()) {
             const typedIndex = session.typedReplies.get(message.replyToMessageId);
-            if (typedIndex !== undefined) {
-                await this.applyTypedValue(session, typedIndex, message.text.trim());
+            const index = typedIndex ?? session.replies.get(message.replyToMessageId);
+            if (index === undefined) continue;
+            const step = session.script.steps[index];
+            if (!isAsk(step)) return;
+            const gateway = await this.gateway();
+            const options = { lang: session.lang };
+            const reply = typedIndex !== undefined
+                ? jgenuiText().parseTypedValue(step, message.text, this.valueOf(session, step), options)
+                : jgenuiText().parseReply(step, message.text, options);
+            if (!reply.ok) {
+                await gateway.sendMessage(reply.message);
+                if (typedIndex !== undefined) await this.askTyped(gateway, session, index);
+                else await this.sendStep(gateway, session, index);
                 return;
             }
-            const index = session.replies.get(message.replyToMessageId);
-            if (index === undefined) continue;
-            const question = session.questions[index];
-            session.data = applyQuestionAnswer(session.data, question, question.kind === 'number' ? message.text.trim() : message.text);
-            const gateway = await this.gateway();
-            await gateway.sendMessage(t('dialog.telegram.saved', { label: question.label }));
+            if (reply.askTyped) {
+                session.values[step.id] = reply.value;
+                await this.askTyped(gateway, session, index);
+                return;
+            }
+            session.values[step.id] = reply.value;
+            await gateway.sendMessage(t('dialog.telegram.saved', { label: step.label }));
+            if (typedIndex !== undefined) await this.redraw(gateway, session, index);
             return;
         }
-    }
-
-    /**
-     * The reply to "Other…" becomes a typed value of a choice question: it replaces a single choice, it is added to a
-     * multiple choice (replacing an earlier typed value). The server checks it when an action submits the answer.
-     */
-    private async applyTypedValue(session: TelegramDialogSession, index: number, text: string): Promise<void> {
-        const question = session.questions[index];
-        const listed = new Set((question.options || []).map(option => option.value));
-        if (question.kind === 'select') session.data = applyQuestionAnswer(session.data, question, [text]);
-        else {
-            const current = readPointer(session.data, question.pointer);
-            const chosen = (Array.isArray(current) ? current.map(String) : []).filter(item => listed.has(item));
-            session.data = applyQuestionAnswer(session.data, question, [...chosen, text]);
-        }
-        const gateway = await this.gateway();
-        await gateway.sendMessage(t('dialog.telegram.saved', { label: question.label }));
-        const messageId = session.buttonMessages.get(index);
-        if (messageId !== undefined) await gateway.editButtons(messageId, this.buttonsFor(session, index, question)).catch(() => undefined);
     }
 }

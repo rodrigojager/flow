@@ -1,0 +1,20 @@
+{
+    "title": "Home",
+    "loading": "Loading the home screen…",
+    "loadFailed": "The home screen could not be loaded: {error}",
+    "run": "Run",
+    "running": "Running…",
+    "runStatus": "Run {status}",
+    "runFailed": "The run failed: {error}",
+    "lastRun": "Last run finished {time}",
+    "noRun": "No run has finished yet.",
+    "status": {
+        "running": "running",
+        "waiting": "waiting for an answer",
+        "completed": "completed",
+        "failed": "failed",
+        "cancelled": "cancelled"
+    },
+    "panels": "Panels of the last run",
+    "openStudio": "Open the Studio"
+}

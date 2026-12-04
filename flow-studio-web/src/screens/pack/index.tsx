@@ -7,6 +7,7 @@ import { Button, CodeBox } from '../../design';
 import { t } from '../../i18n';
 import { CargoStep } from './CargoStep';
 import { GenerateStep, type ActionNotice } from './GenerateStep';
+import { HomeStep } from './HomeStep';
 import { NameStep } from './NameStep';
 import { packApi } from './pack-api';
 import { WindowsPreview } from './WindowsPreview';
@@ -20,7 +21,7 @@ import './pack.css';
 /** Wait after the last change before the options are checked with the server (dry run). */
 const CHECK_DELAY_MS = 250;
 
-const STEPS = ['name', 'cargo', 'windows', 'generate'] as const;
+const STEPS = ['name', 'home', 'cargo', 'windows', 'generate'] as const;
 
 /** The dry run of the current options: its result, or the server's refusal. */
 interface Check { key: string; result?: PackResult; error?: string }
@@ -32,7 +33,8 @@ function timeOf(iso: string | null | undefined): string | undefined {
 }
 
 /**
- * Pack wizard (P3): name and icon, what goes along, Windows options and Generate, next to a live Windows preview.
+ * Pack wizard (P3, G6): name and icon, the home screen (the Pack assistant), what goes along, Windows options and
+ * Generate, next to a live Windows preview.
  * Every change is checked with `POST /api/pack` as a dry run, which also returns the equivalent `flow pack` command
  * and the sanitized copy of an uploaded SVG (never previewed before the server cleaned it). Generate calls the same
  * route for real, so the wizard and `flow pack` produce the same files. Deep link: `/pack?graph=<workspace path>`.
@@ -48,6 +50,7 @@ export default function PackScreen({ query }: ScreenProps) {
     const [form, setForm] = useState<PackForm>(DEFAULT_PACK_FORM);
     const nameTouched = useRef(false);
     const [step, setStep] = useState(0);
+    const stepId = STEPS[step];
     const [check, setCheck] = useState<Check>();
     const [paused, setPaused] = useState(false);
     const [elapsed, setElapsed] = useState<number>();
@@ -203,7 +206,7 @@ export default function PackScreen({ query }: ScreenProps) {
                 {graphs === undefined ? <p role="status">{t('pack.loading')}</p> : (
                     <label className="fs-field">
                         <span className="fs-field__label">{t('pack.flow')}</span>
-                        <select className="fs-input" data-testid="pack-flow" value={path ?? ''} onChange={event => { setPath(event.target.value); setProduced(undefined); }}>
+                        <select className="fs-input" data-testid="pack-flow" value={path ?? ''} onChange={event => { setPath(event.target.value); setProduced(undefined); setForm(current => ({ ...current, homeScreen: undefined })); }}>
                             {graphs.map(item => <option key={item.path} value={item.path}>{`${item.name} (${item.path})`}</option>)}
                         </select>
                     </label>
@@ -231,10 +234,11 @@ export default function PackScreen({ query }: ScreenProps) {
                 {current?.error ? <p className="fs-field__error" role="alert" data-testid="pack-check-error">{current.error}</p> : null}
                 {!current && path ? <p className="fs-pack-checking" role="status" data-testid="pack-checking">{t('pack.checking')}</p> : null}
 
-                {step === 0 ? <NameStep form={form} change={change} gradients={gradients} iconUrl={iconUrl} sanitizing={sanitizing} /> : null}
-                {step === 1 && path ? <CargoStep form={form} change={change} graphPath={path} graph={graph} result={lastResult} profiles={profiles} busy={busy} onSwitch={(nodeId, profile) => void switchProfile(nodeId, profile)} /> : null}
-                {step === 2 ? <WindowsStep form={form} change={change} name={name} scheduleCount={activeTriggers} fileEntry={fileEntry} /> : null}
-                {step === 3 ? (
+                {stepId === 'name' ? <NameStep form={form} change={change} gradients={gradients} iconUrl={iconUrl} sanitizing={sanitizing} /> : null}
+                {stepId === 'home' && path ? <HomeStep key={path} form={form} change={change} graphPath={path} profiles={profiles} /> : null}
+                {stepId === 'cargo' && path ? <CargoStep form={form} change={change} graphPath={path} graph={graph} result={lastResult} profiles={profiles} busy={busy} onSwitch={(nodeId, profile) => void switchProfile(nodeId, profile)} /> : null}
+                {stepId === 'windows' ? <WindowsStep form={form} change={change} name={name} scheduleCount={activeTriggers} fileEntry={fileEntry} /> : null}
+                {stepId === 'generate' ? (
                     <GenerateStep
                         form={form}
                         change={change}
@@ -251,7 +255,7 @@ export default function PackScreen({ query }: ScreenProps) {
                         onTest={() => void selfTest()}
                     />
                 ) : null}
-                {step !== 3 && action ? <p className="fs-pack-action" role="status" data-tone={action.tone} data-testid="pack-action">{action.text}</p> : null}
+                {stepId !== 'generate' && action ? <p className="fs-pack-action" role="status" data-tone={action.tone} data-testid="pack-action">{action.text}</p> : null}
 
                 <div className="fs-pack-nav">
                     {step > 0 ? <Button data-testid="pack-back" onClick={() => setStep(step - 1)}>{t('pack.steps.back')}</Button> : null}

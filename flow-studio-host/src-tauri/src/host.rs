@@ -11,7 +11,7 @@ use windows::UI::Notifications::ToastNotification;
 
 use crate::app::{AppContext, Prefs};
 use crate::files::{now_ms, read_json, random_token};
-use crate::manifest::{Output, PanelMode};
+use crate::manifest::{AppOptions, Output, PanelMode};
 use crate::registrations as reg;
 use crate::runtime::RuntimeHandle;
 use crate::serve_api::{free_port, Serve};
@@ -461,12 +461,27 @@ impl Host {
         self.notify("dialog", &title, &text, None, vec![("open-dialog".to_string(), i18n::t("notify.answer", &[]))], run_id);
     }
 
+    /// `POST /panel-open` from the runtime: `{ runId, panelId, title }` becomes a notification whose action opens the
+    /// panel window on that run's panels. The runtime sends it once per run and panel id.
+    pub fn on_panel_open(&self, body: &Value) {
+        let run_id = body["runId"].as_str().unwrap_or("");
+        let title = i18n::t("notify.panel", &[("app", self.name())]);
+        let text = body["title"].as_str().unwrap_or("").to_string();
+        self.notify("panel", &title, &text, None, vec![(OPEN_PANEL_RUN.to_string(), i18n::t("notify.openPanel", &[]))], run_id);
+    }
+
     /// A click on a notification or one of its buttons (`action=<id>&tag=<tag>`).
     pub fn on_activation(&self, arguments: &str, source: &str) {
         let (action, tag) = toast::parse_arguments(arguments);
         logbook::line(format!("notification action {action} from {source}"));
         push_capped(&self.activations, json!({ "source": source, "arguments": arguments, "action": action, "tag": tag, "at": now_ms() }));
-        let result = if action == "open-dialog" && !tag.is_empty() { self.open_dialog(tag.split(':').next().unwrap_or(&tag)) } else { self.open_panel() };
+        let result = if action == "open-dialog" && !tag.is_empty() {
+            self.open_dialog(tag.split(':').next().unwrap_or(&tag))
+        } else if action == OPEN_PANEL_RUN && !tag.is_empty() {
+            self.open_panel_run(&tag)
+        } else {
+            self.open_panel()
+        };
         if let Err(e) = result {
             logbook::line(format!("could not open the window: {e}"));
         }
@@ -516,15 +531,19 @@ impl Host {
 
     pub fn open_panel(&self) -> Result<(), String> {
         self.ensure_serve()?;
-        let follow = if self.ctx.manifest().options.panel == PanelMode::Follow { "&panel=follow" } else { "" };
-        let url = format!("{}/?token={}{follow}", self.serve.base, self.serve.token);
+        let url = panel_url(&self.serve.base, &self.serve.token, &self.ctx.manifest().options);
+        self.open_window("panel", &url, self.name(), (1100.0, 760.0), false)
+    }
+
+    /// Opens the panel window on one run's panels (`<base>/panels/<runId>`), the run id checked as in `open_dialog`.
+    pub fn open_panel_run(&self, run_id: &str) -> Result<(), String> {
+        let url = panels_url(&self.serve.base, &self.serve.token, run_id)?;
+        self.ensure_serve()?;
         self.open_window("panel", &url, self.name(), (1100.0, 760.0), false)
     }
 
     pub fn open_dialog(&self, run_id: &str) -> Result<(), String> {
-        if run_id.is_empty() || !run_id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b':')) {
-            return Err(format!("run id {run_id:?} is invalid"));
-        }
+        check_run_id(run_id)?;
         self.ensure_serve()?;
         let url = format!("{}/dialog/{run_id}?token={}", self.serve.base, self.serve.token);
         let label = format!("dialog-{}", run_id.replace(':', "-"));
@@ -639,5 +658,67 @@ impl Host {
             "shortcuts": { "startMenu": start_menu.is_file(), "desktop": desktop.is_file() },
             "daemonRunValue": reg::run_value(&crate::install::daemon_run_value(&self.runtime.version)),
         })
+    }
+}
+
+/// The notification action that opens the panel window on one run's panels; the notification's tag is the run id.
+pub const OPEN_PANEL_RUN: &str = "open-panel-run";
+
+/// A run id the host puts in a window address: letters, digits, `-`, `_` and `:`.
+fn check_run_id(run_id: &str) -> Result<(), String> {
+    if run_id.is_empty() || !run_id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b':')) {
+        return Err(format!("run id {run_id:?} is invalid"));
+    }
+    Ok(())
+}
+
+/// The panel window's address: the app's home screen (`<base>/app?token=...`) when the package carries one, else the
+/// Studio (`<base>/?token=...`, with `&panel=follow` in follow mode). Never a `theme` parameter: the pages take the
+/// system's light or dark mode.
+fn panel_url(base: &str, token: &str, options: &AppOptions) -> String {
+    if options.home {
+        return format!("{base}/app?token={token}");
+    }
+    let follow = if options.panel == PanelMode::Follow { "&panel=follow" } else { "" };
+    format!("{base}/?token={token}{follow}")
+}
+
+/// The address of a run's panels on the embedded runtime: `<base>/panels/<runId>?token=<token>`.
+fn panels_url(base: &str, token: &str, run_id: &str) -> Result<String, String> {
+    check_run_id(run_id)?;
+    Ok(format!("{base}/panels/{run_id}?token={token}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_panel_run_gives_the_panels_address_of_the_run() {
+        let (action, tag) = toast::parse_arguments("action=open-panel-run&tag=run-1a2b");
+        assert_eq!(action, OPEN_PANEL_RUN);
+        assert_eq!(panels_url("http://127.0.0.1:4100", "tok", &tag).unwrap(), "http://127.0.0.1:4100/panels/run-1a2b?token=tok");
+    }
+
+    #[test]
+    fn open_panel_opens_the_home_screen_when_the_package_has_one() {
+        let base = "http://127.0.0.1:4100";
+        let mut options = AppOptions::default();
+        assert_eq!(panel_url(base, "tok", &options), "http://127.0.0.1:4100/?token=tok");
+        options.panel = PanelMode::Follow;
+        assert_eq!(panel_url(base, "tok", &options), "http://127.0.0.1:4100/?token=tok&panel=follow");
+        options.home = true;
+        assert_eq!(panel_url(base, "tok", &options), "http://127.0.0.1:4100/app?token=tok");
+        for home in [false, true] {
+            options.home = home;
+            assert!(!panel_url(base, "tok", &options).contains("theme"), "no theme parameter");
+        }
+    }
+
+    #[test]
+    fn an_invalid_run_id_is_refused() {
+        for run_id in ["", "../settings", "run?x=1", "run/1", "run 1", "run%2F1"] {
+            assert!(panels_url("http://127.0.0.1:4100", "tok", run_id).is_err(), "{run_id:?} must be refused");
+        }
     }
 }

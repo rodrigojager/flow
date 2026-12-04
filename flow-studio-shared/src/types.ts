@@ -1,4 +1,5 @@
 import type { FLOW_GRAPH_FORMAT } from './formats';
+import type { Recipe, RunResult } from '@jgenui/core';
 
 export type FlowStudioNodeType =
   | 'input'
@@ -23,7 +24,21 @@ export type FlowStudioNodeType =
   | FlowStudioBlockNodeType;
 
 /** Node types served by a registered block handler (see `blocks/index.ts`). */
-export type FlowStudioBlockNodeType = 'http' | 'rss' | 'store' | 'chart' | 'notify' | 'dialog' | 'mcp';
+export type FlowStudioBlockNodeType = 'http' | 'rss' | 'store' | 'chart' | 'notify' | 'dialog' | 'mcp'
+  | 'panel' | 'documents' | 'extract' | 'generate_document' | 'knowledge' | 'database';
+
+/** The node field holding a block's config: the type, except `generateDocument`. */
+export type FlowStudioBlockConfigKey = Exclude<FlowStudioBlockNodeType, 'generate_document'> | 'generateDocument';
+
+/** Default and ceiling of the tool calls of one agent step (ADR-0017). */
+export const FLOW_AGENT_MAX_TOOL_CALLS = 20;
+/** Default number of screens a run may generate (ADR-0002); the graph budget's `maxGeneratedScreens` changes it. */
+export const FLOW_MAX_GENERATED_SCREENS = 5;
+/** Tools that show a generated screen instead of running a block. */
+export const FLOW_SCREEN_TOOLS = ['ask_person', 'show_panel'] as const;
+/** A block run as a tool reads the model's input here and writes its result here, in a scratch copy of the state. */
+export const FLOW_TOOL_INPUT_PATH = 'toolInput';
+export const FLOW_TOOL_RESULT_PATH = 'toolResult';
 
 /** The node types the engine runs itself; every other type is dispatched to `BLOCK_HANDLERS`. */
 export const FLOW_STUDIO_CORE_NODE_TYPES: readonly FlowStudioNodeType[] = [
@@ -305,6 +320,8 @@ export interface FlowStudioBudgetSpec {
   maxInputTokens?: number;
   maxOutputTokens?: number;
   maxParallelism?: number;
+  /** Read on the graph only; default FLOW_MAX_GENERATED_SCREENS. */
+  maxGeneratedScreens?: number;
 }
 
 export interface FlowStudioHttpConfig {
@@ -387,7 +404,6 @@ export interface FlowStudioNotifyConfig {
 
 /** Component list and data model of the pinned A2UI subset (ADR-0003). */
 export interface A2uiSurface {
-  catalogId?: string;
   components: Array<Record<string, unknown>>;
   dataModel?: Record<string, unknown>;
 }
@@ -426,6 +442,8 @@ export interface FlowStudioMcpConfig {
   args?: Record<string, string>;
   permission: 'read' | 'write' | 'network';
   outputPath: string;
+  /** State path of an object laid over `args` (tool calls). */
+  argsFrom?: string;
 }
 
 export interface FlowStudioTriggerSchedule {
@@ -576,6 +594,16 @@ export interface FlowStudioNode {
   notify?: FlowStudioNotifyConfig;
   dialog?: FlowStudioDialogConfig;
   mcp?: FlowStudioMcpConfig;
+  panel?: FlowStudioPanelConfig;
+  documents?: FlowStudioDocumentsConfig;
+  extract?: FlowStudioExtractConfig;
+  generateDocument?: FlowStudioGenerateDocumentConfig;
+  knowledge?: FlowStudioKnowledgeConfig;
+  database?: FlowStudioDatabaseConfig;
+  /** Agent: what the model may call natively on Flow's providers (ADR-0017). */
+  agentTools?: FlowStudioAgentTool[];
+  /** Agent: default FLOW_AGENT_MAX_TOOL_CALLS, 1 to 100. */
+  maxToolCalls?: number;
   /** Router rules; compiled to `condition`, which stays the expression the engine evaluates. */
   rules?: FlowStudioRuleSet;
   /** Entry (`input`) node: JSON Schema of what a run needs. */
@@ -785,7 +813,12 @@ export interface FlowStudioRunEvent {
     | 'budget.updated'
     | 'run.completed'
     | 'run.failed'
-    | 'run.onFailure';
+    | 'run.onFailure'
+    | 'tool.called'
+    | 'tool.completed'
+    | 'tool.refused'
+    | 'screen.generated'
+    | 'panel.shown';
   runId: string;
   nodeId?: string;
   edgeId?: string;
@@ -951,6 +984,12 @@ export interface FlowStudioRunnerOutput {
   sessionId?: string;
   /** Tool calls requested by an agent runner; every id must exist in node.tools. */
   toolCalls?: Array<{ toolId: string; args?: string[]; idempotencyKey?: string }>;
+  /** Native tool calls the model asked for (ADR-0017); the engine runs them and calls the adapter again. */
+  toolUses?: FlowStudioToolUse[];
+  /** The model's text of a turn that asked for tools. */
+  text?: string;
+  /** The adapter's own state of that turn (thought signatures, item ids), sent back with it. */
+  turnState?: Record<string, unknown>;
 }
 
 export type FlowStudioRunnerAdapter = (args: {
@@ -964,6 +1003,10 @@ export type FlowStudioRunnerAdapter = (args: {
   model?: FlowStudioModelProfile;
   signal?: AbortSignal;
   onEvent?: (event: FlowStudioRunEvent) => void;
+  /** Tools the model may call natively; only Flow's providers take them. */
+  tools?: FlowStudioToolSpec[];
+  /** Earlier turns of this step that asked for tools, with their results. */
+  turns?: FlowStudioToolTurn[];
 }) => Promise<FlowStudioRunnerOutput>;
 
 export type FlowStudioProviderAdapter = FlowStudioRunnerAdapter;
@@ -1056,7 +1099,7 @@ export type FlowStudioBlockIssueWriter = (kind: 'error' | 'warning', code: strin
 /** One registered node type outside the engine core (ADR-0009). Handlers never do IO themselves. */
 export interface FlowStudioBlockHandler {
   type: FlowStudioBlockNodeType;
-  configKey: FlowStudioBlockNodeType;
+  configKey: FlowStudioBlockConfigKey;
   /** JSON Schema fragment merged into FLOW_STUDIO_GRAPH_SCHEMA; self-contained (no $ref). */
   configSchema: Record<string, unknown>;
   effect: FlowStudioEffectKind;
@@ -1065,6 +1108,11 @@ export interface FlowStudioBlockHandler {
   authoring: { summary: string; example: Record<string, unknown> };
   validate(node: FlowStudioNode, issue: FlowStudioBlockIssueWriter, graph: FlowStudioGraph): void;
   execute(node: FlowStudioNode, context: FlowStudioContext, runtime: FlowStudioBlockRuntime): Promise<FlowStudioBlockOutcome>;
+  /** The block's tool form, when an agent step may call it natively (ADR-0017). */
+  tool?: FlowStudioBlockToolForm;
+  /** Continues a block that paused with a dialog of source `block`; `saved` is what it kept in the wait. */
+  resume?(node: FlowStudioNode, context: FlowStudioContext, answer: FlowStudioDialogAnswer,
+          saved: Record<string, unknown>, runtime: FlowStudioBlockRuntime): Promise<FlowStudioBlockOutcome>;
 }
 
 /** `nextNodeId` undefined = follow the node's edges. */
@@ -1088,6 +1136,8 @@ export interface FlowStudioBlockRuntime {
   /** Writes a 'dialog' checkpoint and leaves the run waiting. */
   pause(interaction: FlowStudioInteractionEnvelope, detail: Record<string, unknown>): Promise<never>;
   t(key: string, params?: Record<string, unknown>): string;
+  /** Asks the node's provider for structured outputs; the engine gives it. */
+  askModel?(request: FlowStudioModelRequest): Promise<FlowStudioModelReply>;
 }
 
 export interface FlowStudioBlockServices {
@@ -1098,6 +1148,11 @@ export interface FlowStudioBlockServices {
   notify?: FlowStudioNotifyService;
   mcp?: FlowStudioMcpService;
   dialog?: FlowStudioDialogService;
+  panel?: FlowStudioPanelService;
+  screens?: FlowStudioScreensService;
+  documents?: FlowStudioDocumentsService;
+  knowledge?: FlowStudioKnowledgeService;
+  database?: FlowStudioDatabaseService;
 }
 
 export interface FlowStudioHttpRequest {
@@ -1168,6 +1223,7 @@ export interface FlowStudioNotifyService {
 
 export interface FlowStudioMcpService {
   call(server: string, tool: string, args: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
+  listTools?(server: string, signal?: AbortSignal): Promise<Array<{ name: string; description?: string; inputSchema?: unknown }>>;
 }
 
 export interface FlowStudioDialogRequest {
@@ -1181,4 +1237,247 @@ export interface FlowStudioDialogRequest {
 export interface FlowStudioDialogService {
   opened(request: FlowStudioDialogRequest): Promise<void>;
   closed(runId: string, nodeId: string, answer: FlowStudioDialogAnswer): Promise<void>;
+}
+
+// ---------- tools (ADR-0017) ----------
+
+/** One tool an agent step may call. */
+export interface FlowStudioAgentTool {
+  /** A block type with a tool form, `mcp:<server>/<tool>`, `ask_person` or `show_panel`. */
+  use: string;
+  /** Config fixed by the author; it wins over the model's input. */
+  config?: Record<string, unknown>;
+}
+
+export interface FlowStudioToolSpec { name: string; description: string; inputSchema: Record<string, unknown> }
+export interface FlowStudioToolUse { id: string; name: string; input: Record<string, unknown> }
+export interface FlowStudioToolResult { useId: string; content: string; isError?: boolean }
+
+/** One model turn that asked for tools, with their results; `state` is the adapter's own (thought signatures, item ids). */
+export interface FlowStudioToolTurn { text?: string; uses: FlowStudioToolUse[]; results: FlowStudioToolResult[]; state?: Record<string, unknown> }
+
+/** Where a step's tool loop stands; saved in the checkpoint when a tool pauses the run. */
+export interface FlowStudioAgentLoopState { turns: FlowStudioToolTurn[]; pending?: FlowStudioToolTurn; awaiting?: string; calls: number }
+
+/** How a block runs as a tool of an agent step. */
+export interface FlowStudioBlockToolForm {
+  /** `^[a-z][a-z0-9_]{0,63}$`, unique among the forms. */
+  name: string;
+  /** English, for the model. */
+  description: string;
+  /** JSON Schema of an object. */
+  inputSchema: Record<string, unknown>;
+  /** Keys the author must fix in the listing's `config` (a connection). */
+  requiredConfig?: string[];
+  /** The block config of one call: `fixed` over the input; reads `toolInput.*`; outputPath FLOW_TOOL_RESULT_PATH. */
+  toConfig(input: Record<string, unknown>, fixed: Record<string, unknown>): Record<string, unknown>;
+}
+
+export interface FlowStudioModelRequest { binding?: FlowStudioProviderBinding; prompt: string; outputs: string[] }
+export interface FlowStudioModelReply { output: Record<string, unknown>; summary?: string }
+
+// ---------- dialogs that are not Dialog nodes ----------
+
+export type FlowStudioDialogSource =
+  | { kind: 'node' }
+  | { kind: 'tool'; tool: 'ask_person'; useId: string }
+  | { kind: 'block'; type: FlowStudioBlockNodeType };
+
+/** The `detail` of a dialog wait and the metadata of its checkpoint; no `source` means a Dialog node. */
+export interface FlowStudioDialogWait {
+  /** Resolved; what a dialog of another source is validated against. */
+  dialog: FlowStudioDialogConfig;
+  show: Array<Record<string, unknown>>;
+  openedAt: string;
+  dueAt?: string;
+  source?: FlowStudioDialogSource;
+  /** Source tool. */
+  loop?: FlowStudioAgentLoopState;
+  /** Source block. */
+  saved?: Record<string, unknown>;
+}
+
+// ---------- panels and generated screens ----------
+
+export interface FlowStudioPanelConfig {
+  /** Panels with the same id replace each other in a run; default: the node id. */
+  id?: string;
+  /** Placeholders allowed. */
+  title: string;
+  /** Catalog components, dashboard kind. */
+  surface: A2uiSurface;
+  /** Data entry name -> state path of a list of objects. */
+  data?: Record<string, string>;
+  /** Default both. */
+  channels?: Array<'studio' | 'app'>;
+}
+
+export interface FlowStudioPanelShown {
+  panelId: string;
+  nodeId: string;
+  title: string;
+  recipe: Recipe;
+  run: RunResult;
+  channels: Array<'studio' | 'app'>;
+  /** Shown by `show_panel`. */
+  generated?: boolean;
+  useId?: string;
+}
+
+export interface FlowStudioPanelService { shown(runId: string, panel: FlowStudioPanelShown): Promise<void> }
+
+/** `usage` sums every model call the generator made (repairs included), so the engine counts it against the run's limits. */
+export interface FlowStudioScreensService {
+  generate(request: { kind: 'dialog' | 'dashboard'; description: string; binding?: FlowStudioProviderBinding; runId: string },
+           signal: AbortSignal): Promise<({ ok: true; recipe: Recipe } | { ok: false; message: string }) & { usage?: Partial<FlowStudioUsage> }>;
+}
+
+// ---------- file blocks ----------
+
+/** Raw roots of one file block: the graph's (or the workspace) and the node's, which narrow them. */
+export interface FlowStudioFileRoots { workspaceRoot?: string; graph?: string[]; node?: string[] }
+
+export type FlowStudioDocumentFormat = 'pdf' | 'docx' | 'xlsx' | 'csv' | 'pptx' | 'md' | 'txt' | 'html';
+
+export interface FlowStudioDocumentsConfig {
+  operation: 'read' | 'convert';
+  /** Placeholders allowed; inside fileRoots. */
+  path: string;
+  /** Convert. */
+  to?: 'pdf' | 'docx' | 'csv' | 'xlsx';
+  /** Convert: file to write; default `path` with the new extension. */
+  target?: string;
+  /** xlsx: read only this sheet; convert to csv: this sheet (default the first). */
+  sheet?: string;
+  outputPath: string;
+}
+
+export interface FlowStudioDocumentContent {
+  format: 'pdf' | 'docx' | 'xlsx' | 'csv' | 'md' | 'txt' | 'html';
+  /** Workspace-relative, forward slashes. */
+  path: string;
+  text: string;
+  /** pdf. */
+  pages?: Array<{ number: number; text: string }>;
+  /** docx: table, row, cell. */
+  tables?: string[][][];
+  /** xlsx. */
+  sheets?: Array<{ name: string; columns: string[]; rows: Array<Record<string, unknown>> }>;
+  /** csv. */
+  columns?: string[];
+  rows?: Array<Record<string, unknown>>;
+  warnings: string[];
+}
+
+export interface FlowStudioWrittenDocument { format: FlowStudioDocumentFormat; path: string; bytes: number }
+
+export interface FlowStudioGenerateDocumentConfig {
+  format: 'pdf' | 'docx' | 'xlsx' | 'pptx';
+  /** pdf, docx, pptx: Markdown with {{state.path}}; images as ![alt](path). */
+  template?: string;
+  /** Or a .md file inside fileRoots. */
+  templatePath?: string;
+  /** xlsx. */
+  sheets?: Array<{ name: string; from: string; columns?: Array<{ key: string; label?: string }> }>;
+  /** Placeholders allowed; inside fileRoots. */
+  target: string;
+  /** Receives a FlowStudioWrittenDocument. */
+  outputPath: string;
+}
+
+export interface FlowStudioDocumentsService {
+  read(request: { path: string; sheet?: string; roots: FlowStudioFileRoots }, signal: AbortSignal): Promise<FlowStudioDocumentContent>;
+  convert(request: { path: string; to: 'pdf' | 'docx' | 'csv' | 'xlsx'; target?: string; sheet?: string; roots: FlowStudioFileRoots },
+          signal: AbortSignal): Promise<FlowStudioWrittenDocument>;
+  generate?(request: { format: 'pdf' | 'docx' | 'xlsx' | 'pptx'; markdown?: string;
+                       sheets?: Array<{ name: string; columns: Array<{ key: string; label: string }>; rows: Array<Record<string, unknown>> }>;
+                       target: string; roots: FlowStudioFileRoots }, signal: AbortSignal): Promise<FlowStudioWrittenDocument>;
+}
+
+export interface FlowStudioExtractConfig {
+  /** JSON Schema of an object; its properties are the fields. */
+  schema: Record<string, unknown>;
+  /** State path: a text, or a FlowStudioDocumentContent (its `text`). */
+  from: string;
+  /** Default 0.8. */
+  threshold?: number;
+  /** As an agent step. */
+  provider?: FlowStudioProviderBinding;
+  instructions?: string;
+  /** Default true; false never opens the review dialog (tool calls). */
+  review?: boolean;
+  /** Review dialog; default ['studio', 'app']. */
+  channels?: FlowStudioDialogChannel[];
+  outputPath: string;
+}
+
+export interface FlowStudioExtractResult { fields: Record<string, unknown>; confidence: Record<string, number>; reviewed: string[]; corrected: string[] }
+
+export interface FlowStudioKnowledgeConfig {
+  operation: 'index' | 'ask';
+  /** `^[a-z0-9][a-z0-9-]{0,63}$`. */
+  index: string;
+  /** Index: inside fileRoots. */
+  folder?: string;
+  /** Index: globs; default every readable format. */
+  patterns?: string[];
+  /** Ask; placeholders allowed. */
+  question?: string;
+  /** Ask; default 5, at most 50. */
+  limit?: number;
+  /** Index; absent: search by words only. */
+  embeddings?: { providerId: string; modelId: string };
+  outputPath: string;
+}
+
+export interface FlowStudioKnowledgePassage { file: string; page?: number; position: number; text: string; score: number }
+
+export interface FlowStudioKnowledgeAnswer {
+  index: string;
+  question: string;
+  mode: 'words' | 'words+meaning';
+  passages: FlowStudioKnowledgePassage[];
+  refreshed: { added: number; changed: number; removed: number };
+}
+
+export interface FlowStudioKnowledgeIndexResult {
+  index: string; folder: string; files: number; passages: number;
+  added: number; changed: number; removed: number; embeddings: boolean;
+  /** Files that could not be read, and embeddings the provider cannot give (the index then searches by words only). */
+  warnings?: string[];
+}
+
+export interface FlowStudioKnowledgeService {
+  index(request: { index: string; folder: string; patterns: string[]; embeddings?: { providerId: string; modelId: string };
+                   roots: FlowStudioFileRoots }, signal: AbortSignal): Promise<FlowStudioKnowledgeIndexResult>;
+  ask(request: { index: string; question: string; limit: number; roots: FlowStudioFileRoots }, signal: AbortSignal): Promise<FlowStudioKnowledgeAnswer>;
+}
+
+export interface FlowStudioDatabaseConnection {
+  file?: string; host?: string; port?: number; database?: string;
+  /** `passwordSecret` is a vault name. */
+  user?: string; passwordSecret?: string; ssl?: boolean;
+}
+
+export interface FlowStudioDatabaseConfig {
+  engine: 'sqlite' | 'postgres' | 'sqlserver' | 'mysql';
+  /** sqlite: file inside fileRoots; others: host, port, database, user, passwordSecret (vault name). */
+  connection: FlowStudioDatabaseConnection;
+  /** One statement; named parameters `:name`. */
+  statement: string;
+  /** Parameter name -> state path. */
+  params?: Record<string, string>;
+  /** Default 1000. */
+  rowLimit?: number;
+  /** Default false. */
+  changesData?: boolean;
+  outputPath: string;
+}
+
+export interface FlowStudioDatabaseResult { columns: string[]; rows: Array<Record<string, unknown>>; rowCount: number; changed: number; truncated: boolean }
+
+export interface FlowStudioDatabaseService {
+  query(request: { engine: FlowStudioDatabaseConfig['engine']; connection: FlowStudioDatabaseConnection; statement: string;
+                   params: Record<string, unknown>; rowLimit: number; changesData: boolean; roots: FlowStudioFileRoots },
+        signal: AbortSignal): Promise<FlowStudioDatabaseResult>;
 }

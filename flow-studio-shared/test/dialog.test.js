@@ -4,13 +4,17 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
-    runFlowStudioGraph, setLocale, validateFlowStudioGraph, validateDialogAnswer, deriveChecks, lintSurface, toQuestions,
-    applyQuestionAnswer, initialDialogData, DIALOG_TYPED_VALUE_MAX_LENGTH
+    runFlowStudioGraph, setLocale, validateFlowStudioGraph, validateDialogAnswer, dialogRecipe, dialogSurfaceProblems, choiceVariantProblems,
+    authorFlowStudioGraph, createFlowStudioAuthorPrompt, BLOCK_HANDLERS
 } = require('../lib');
+const { TYPED_VALUE_MAX_LENGTH } = require('@jgenui/core');
 
 setLocale('en');
 
-/** A publication review: text with required + regex, yes/no, single and multiple pickers, slider, date-time. */
+/**
+ * A publication review: text with required + regex, yes/no, single and multiple pickers, slider, date-time. It is
+ * jgenui's Flow dialog fixture (packages/open/core/tests/fixtures/flow-dialog.json at commit 2a2dbfe).
+ */
 function reviewDialog(extra = {}) {
     return {
         title: 'Publish {{draft.name}}?',
@@ -84,19 +88,111 @@ async function openDialog(dialog, services = quietService) {
     return { g, waiting, checkpoint };
 }
 
-test('the graph validator accepts the dialog and flags bad actions, timeouts and surfaces', () => {
+test('the jgenui Flow dialog fixture is valid as a recipe on the base catalog and as a Dialog node', () => {
+    const dialog = reviewDialog();
+    const recipe = dialogRecipe(dialog);
+    assert.equal(recipe.catalog, 'jgenui-base@0.1.0');
+    assert.equal(recipe.kind, 'dialog');
+    assert.deepEqual(recipe.actions, [
+        { id: 'approve', label: 'Approve', style: 'primary' }, { id: 'redo', label: 'Redo', skipValidation: true }, { id: 'discard', label: 'Discard', style: 'danger' }
+    ], 'Flow keeps next and decision');
+    assert.deepEqual(dialogSurfaceProblems(dialog), []);
     assert.deepEqual(validateFlowStudioGraph(graph()).errors, []);
+});
+
+test('the graph validator accepts the dialog and flags bad actions, timeouts and surfaces', () => {
     const bad = graph(reviewDialog({
         actions: [{ id: 'a', label: 'A', next: 'nowhere' }, { id: 'a', label: 'Again' }],
         onTimeout: 'missing', timeoutMs: 10,
-        surface: { components: [{ id: 'x', component: 'Video' }, { id: 'y', component: 'TextField', value: { '@path': '/y' }, '@checks': [{ condition: { '@call': 'regex', args: { value: { '@path': '/y' }, pattern: '^([a-z]+)*$' } } }] }] }
+        surface: {
+            components: [{ id: 'root', component: 'Column', children: ['y'] }, { id: 'y', component: 'TextField', label: 'Y', value: { '@path': '/y' }, '@checks': [{ condition: { '@call': 'regex', args: { value: { '@path': '/y' }, pattern: '^([a-z]+)*$' } } }] }],
+            dataModel: { y: '' }
+        }
     }));
     const messages = validateFlowStudioGraph(bad).errors.map(issue => issue.message).join('\n');
     assert.match(messages, /nowhere/);
     assert.match(messages, /more than one action/);
     assert.match(messages, /"missing"/);
-    assert.match(messages, /Video/);
     assert.match(messages, /nested quantifiers/);
+});
+
+/** The fixture's surface with one change. */
+function surfaceWith(change) {
+    const dialog = reviewDialog();
+    change(dialog.surface);
+    return dialog;
+}
+
+test('dialogSurfaceProblems reports unknown components, protocol 0.9 bindings, undeclared keys and a ChoicePicker without variant', () => {
+    const unknown = dialogSurfaceProblems(surfaceWith(surface => {
+        surface.components.push({ id: 'clip', component: 'Video' });
+        surface.components[0].children.push('clip');
+    }));
+    assert.equal(unknown.length, 1);
+    assert.equal(unknown[0].path, 'surface.components.8.component');
+    assert.match(unknown[0].message, /"Video" is not in the catalog jgenui-base@0\.1\.0/);
+
+    const oldBinding = dialogSurfaceProblems(surfaceWith(surface => { surface.components[1].value = { path: '/slug' }; }));
+    assert.deepEqual(oldBinding.map(problem => problem.path), ['surface.components.1.value']);
+
+    const undeclared = dialogSurfaceProblems(surfaceWith(surface => { delete surface.dataModel.comment; }));
+    assert.deepEqual(undeclared.map(problem => problem.path), ['surface.components.7.value']);
+    assert.match(undeclared[0].message, /"\/comment" points to no path of the initial data model/);
+
+    const noVariant = surfaceWith(surface => { delete surface.components[3].variant; });
+    const problems = dialogSurfaceProblems(noVariant);
+    assert.deepEqual(problems, choiceVariantProblems(noVariant.surface));
+    assert.deepEqual(problems.map(problem => problem.path), ['surface.components.3.variant']);
+    assert.equal(problems[0].message, 'The ChoicePicker "channel" has no "variant": set "mutuallyExclusive" for one option or "multipleSelection" for several.');
+
+    for (const variant of ['mutuallyExclusive', 'multipleSelection']) {
+        const dialog = surfaceWith(surface => { surface.components[3].variant = variant; });
+        assert.deepEqual(dialogSurfaceProblems(dialog), [], variant);
+        assert.deepEqual(validateFlowStudioGraph(graph(dialog)).errors, [], variant);
+    }
+});
+
+test('the graph validator reports a ChoicePicker without variant as dialog.surface in English and pt-BR', () => {
+    const g = graph(surfaceWith(surface => { delete surface.components[4].variant; }));
+    try {
+        const english = validateFlowStudioGraph(g).errors.filter(issue => issue.code === 'dialog.surface');
+        assert.equal(english.length, 1);
+        assert.match(english[0].path, /dialog\.surface\.components\.4\.variant$/);
+        assert.match(english[0].message, /ChoicePicker "tags" has no "variant": set "mutuallyExclusive" for one option or "multipleSelection" for several/);
+        setLocale('pt-BR');
+        const portuguese = validateFlowStudioGraph(g).errors.filter(issue => issue.code === 'dialog.surface');
+        assert.equal(portuguese.length, 1);
+        assert.match(portuguese[0].message, /^Superfície do nó Dialog "review"/);
+        assert.match(portuguese[0].message, /O ChoicePicker "tags" não tem "variant": defina "mutuallyExclusive" para uma opção ou "multipleSelection" para várias/);
+    } finally {
+        setLocale('en');
+    }
+});
+
+test('the Dialog block authoring example is a valid Dialog node and the AI prompt states the variant rule', () => {
+    const handler = BLOCK_HANDLERS.find(item => item.type === 'dialog');
+    const example = handler.authoring.example;
+    assert.ok(example.surface.components.some(component => component.component === 'ChoicePicker' && component.variant === 'mutuallyExclusive' && component.value['@path'] === '/channel'));
+    assert.ok(Object.hasOwn(example.surface.dataModel, 'channel'));
+    const g = {
+        format: 'flow', id: 'example', name: 'Example', start: 'start',
+        nodes: [{ id: 'start', type: 'input', label: 'Start', next: 'ask' }, { id: 'ask', type: 'dialog', label: 'Ask', dialog: { ...example, actions: example.actions.map(({ decision, ...action }) => action) } }, { id: 'end', type: 'end', label: 'End' }],
+        edges: [{ id: 'e1', from: 'ask', to: 'end' }]
+    };
+    assert.deepEqual(validateFlowStudioGraph(g).errors, []);
+    const prompt = createFlowStudioAuthorPrompt({ instruction: 'Ask me to pick a channel' });
+    assert.match(prompt, /every ChoicePicker declares "variant": "mutuallyExclusive" for one option or "multipleSelection" for several/);
+    assert.match(prompt, /accepts a value typed by the person unless it sets "acceptTypedValue": false/);
+});
+
+test('authorFlowStudioGraph refuses a draft whose ChoicePicker has no variant', async () => {
+    const draft = graph(surfaceWith(surface => { delete surface.components[3].variant; }));
+    await assert.rejects(
+        authorFlowStudioGraph({ instruction: 'Ask me to review the draft' }, async () => ({ graph: draft, summary: 'replayed' })),
+        /surface\.components\.3\.variant[\s\S]*ChoicePicker "channel" has no "variant"/
+    );
+    const fixed = await authorFlowStudioGraph({ instruction: 'Ask me to review the draft' }, async () => ({ graph: graph(), summary: 'replayed' }));
+    assert.equal(fixed.validation.valid, true);
 });
 
 test('validateDialogAnswer rejects missing required fields and bad values with field errors; a valid answer passes', () => {
@@ -124,18 +220,18 @@ test('a choice field accepts a typed value unless acceptTypedValue is false; bla
     const blank = validateDialogAnswer(dialog, { action: 'approve', data: { ...VALID, channel: ['   '] } });
     assert.deepEqual(blank.errors.map(error => `${error.field}:${error.code}`), ['channel:typedEmpty']);
     assert.equal(blank.typed, undefined);
-    const long = validateDialogAnswer(dialog, { action: 'approve', data: { ...VALID, tags: ['x'.repeat(DIALOG_TYPED_VALUE_MAX_LENGTH + 1)] } });
+    assert.equal(TYPED_VALUE_MAX_LENGTH, 200);
+    const long = validateDialogAnswer(dialog, { action: 'approve', data: { ...VALID, tags: ['x'.repeat(TYPED_VALUE_MAX_LENGTH + 1)] } });
     assert.deepEqual(long.errors.map(error => `${error.field}:${error.code}`), ['tags:typedTooLong']);
-    assert.match(long.errors[0].message, /200/);
-    assert.equal(validateDialogAnswer(dialog, { action: 'approve', data: { ...VALID, tags: ['x'.repeat(DIALOG_TYPED_VALUE_MAX_LENGTH)] } }).valid, true);
+    assert.equal(long.errors[0].message, '"Tags" has a typed value longer than 200 characters.');
+    assert.equal(validateDialogAnswer(dialog, { action: 'approve', data: { ...VALID, tags: ['x'.repeat(TYPED_VALUE_MAX_LENGTH)] } }).valid, true);
 
     const closed = reviewDialog();
     closed.surface.components.find(component => component.id === 'channel').acceptTypedValue = false;
     const refused = validateDialogAnswer(closed, { action: 'approve', data: { ...VALID, channel: ['podcast'] } });
     assert.deepEqual(refused.errors.map(error => `${error.field}:${error.code}`), ['channel:option']);
-    assert.match(refused.errors[0].message, /podcast/);
-    assert.equal(deriveChecks(closed.surface).find(field => field.key === 'channel').acceptTypedValue, false);
-    assert.equal(deriveChecks(dialog.surface).find(field => field.key === 'channel').acceptTypedValue, true, 'absent means on');
+    assert.equal(refused.errors[0].message, '"Channel" has an option that does not exist: podcast.');
+    assert.equal(refused.errors[0].component, 'channel');
 
     const tooMany = validateDialogAnswer(dialog, { action: 'approve', data: { ...VALID, tags: ['ai', 'tools', 'mine'] } });
     assert.deepEqual(tooMany.errors.map(error => `${error.field}:${error.code}`), ['tags:maxItems'], 'item counts apply to the whole selection');
@@ -154,21 +250,65 @@ test('the recorded answer marks typed values derived by the server and ignores a
     assert.equal(Object.hasOwn(plain.finalContext.review.answer, 'typed'), false);
 });
 
-test('deriveChecks and toQuestions read the surface; answers fold into the data model', () => {
+test('every 2.1 error code keeps its dialog.check message, in English and pt-BR; an author message is kept', () => {
     const dialog = reviewDialog();
-    assert.deepEqual(deriveChecks(dialog.surface).map(field => [field.key, field.type, field.required]), [
-        ['slug', 'string', true], ['notify', 'boolean', false], ['channel', 'list', true], ['tags', 'list', false],
-        ['priority', 'number', false], ['publishAt', 'datetime', false], ['comment', 'string', false]
-    ]);
-    const questions = toQuestions(dialog);
-    assert.deepEqual(questions.map(question => question.kind), ['text', 'confirm', 'select', 'multiselect', 'slider', 'datetime', 'multiline']);
-    assert.equal(questions[4].step, 1);
-    assert.equal(questions[3].maxItems, 2);
-    let data = initialDialogData(dialog);
-    const values = { slug: 'weekly-48', notify: 'yes', channel: 'blog', tags: ['ai'], priority: '4', publishAt: '2026-12-03T10:00:00Z', comment: '' };
-    for (const question of questions) data = applyQuestionAnswer(data, question, values[question.key]);
-    assert.deepEqual(data, VALID);
-    assert.deepEqual(lintSurface(dialog.surface), []);
+    dialog.surface.components.find(component => component.id === 'tags').acceptTypedValue = false;
+    const data = { ...VALID, slug: 'Bad Slug', notify: 'yes', channel: ['blog', 'blog'], tags: ['zz'], priority: 9, publishAt: 'tomorrow', comment: 3, extra: 1 };
+    const codes = answer => validateDialogAnswer(dialog, answer).errors.map(error => [error.field, error.code, error.message]);
+    const english = codes({ action: 'approve', data });
+    const expectedEnglish = [
+        ['extra', 'unknown', 'The dialog has no field "extra".'],
+        ['slug', 'regex', 'Use lowercase letters, digits and dashes.'],
+        ['notify', 'boolean', '"Notify subscribers" expects yes or no.'],
+        ['channel', 'duplicate', '"Channel" repeats an option.'],
+        ['tags', 'option', '"Tags" has an option that does not exist: zz.'],
+        ['priority', 'number', '"Priority" expects a number from 1 to 5.'],
+        ['publishAt', 'datetime', '"Publish at" expects a date and time (ISO 8601).'],
+        ['comment', 'text', '"Comment" expects text.']
+    ];
+    for (const row of expectedEnglish) assert.ok(english.some(item => JSON.stringify(item) === JSON.stringify(row)), `${JSON.stringify(row)} in ${JSON.stringify(english)}`);
+    const more = codes({ action: 'approve', data: { ...VALID, channel: ['blog', 'newsletter'], tags: ['x'.repeat(201)], priority: 4.5 } });
+    assert.deepEqual(more.map(([field, code]) => `${field}:${code}`).sort(), ['channel:single', 'priority:step', 'tags:option']);
+    const typedOn = reviewDialog();
+    const lists = validateDialogAnswer(typedOn, { action: 'approve', data: { ...VALID, channel: 'blog', tags: ['   '] } }).errors.map(error => `${error.field}:${error.code}:${error.message}`);
+    assert.ok(lists.includes('channel:list:"Channel" expects a list of options.'), lists.join('\n'));
+    assert.ok(lists.includes('tags:typedEmpty:"Tags" has a typed value that is empty.'), lists.join('\n'));
+    const authorless = reviewDialog();
+    delete authorless.surface.components[1]['@checks'][0].message;
+    delete authorless.surface.components[1]['@checks'][1].message;
+    assert.deepEqual(validateDialogAnswer(authorless, { action: 'approve', data: { ...VALID, slug: '' } }).errors.map(error => error.message), ['"Slug for {{draft.name}}" is required.']);
+    assert.deepEqual(validateDialogAnswer(authorless, { action: 'approve', data: { ...VALID, slug: 'Bad Slug' } }).errors.map(error => error.message), ['"Slug for {{draft.name}}" is not valid.']);
+    assert.equal(validateDialogAnswer(dialog, { action: 'approve', data: 5 }).errors[0].message, 'The answer data must be an object.');
+    assert.equal(validateDialogAnswer(dialog, { action: 'nope', data: VALID }).errors[0].message, 'The dialog has no action "nope".');
+
+    setLocale('pt-BR');
+    try {
+        const portuguese = codes({ action: 'approve', data });
+        const expectedPortuguese = [
+            ['extra', 'unknown', 'O diálogo não tem o campo "extra".'],
+            ['slug', 'regex', 'Use lowercase letters, digits and dashes.'],
+            ['notify', 'boolean', '"Notify subscribers" espera sim ou não.'],
+            ['channel', 'duplicate', '"Channel" repete uma opção.'],
+            ['tags', 'option', '"Tags" tem uma opção que não existe: zz.'],
+            ['priority', 'number', '"Priority" espera um número de 1 a 5.'],
+            ['publishAt', 'datetime', '"Publish at" espera uma data e hora (ISO 8601).'],
+            ['comment', 'text', '"Comment" espera um texto.']
+        ];
+        for (const row of expectedPortuguese) assert.ok(portuguese.some(item => JSON.stringify(item) === JSON.stringify(row)), `${JSON.stringify(row)} in ${JSON.stringify(portuguese)}`);
+        const ptMore = validateDialogAnswer(typedOn, { action: 'approve', data: { ...VALID, slug: '', channel: ['blog', 'newsletter'], tags: ['x'.repeat(201)], priority: 4.5 } }).errors.map(error => error.message);
+        assert.ok(ptMore.includes('"Channel" aceita só uma opção.'), ptMore.join('\n'));
+        assert.ok(ptMore.includes('"Tags" tem um valor digitado com mais de 200 caracteres.'), ptMore.join('\n'));
+        assert.ok(ptMore.includes('"Priority" não está em um passo do controle deslizante.'), ptMore.join('\n'));
+        assert.ok(ptMore.includes('Slug is required.'), 'an author message is kept as written');
+        assert.deepEqual(validateDialogAnswer(authorless, { action: 'approve', data: { ...VALID, slug: '' } }).errors.map(error => error.message), ['"Slug for {{draft.name}}" é obrigatório.']);
+        assert.deepEqual(validateDialogAnswer(authorless, { action: 'approve', data: { ...VALID, slug: 'Bad Slug' } }).errors.map(error => error.message), ['"Slug for {{draft.name}}" não é válido.']);
+        assert.equal(validateDialogAnswer(typedOn, { action: 'approve', data: { ...VALID, channel: 'blog' } }).errors[0].message, '"Channel" espera uma lista de opções.');
+        assert.equal(validateDialogAnswer(typedOn, { action: 'approve', data: { ...VALID, channel: ['   '] } }).errors[0].message, '"Channel" tem um valor digitado vazio.');
+        assert.equal(validateDialogAnswer(dialog, { action: 'approve', data: 5 }).errors[0].message, 'Os dados da resposta devem ser um objeto.');
+        assert.equal(validateDialogAnswer(dialog, { action: 'nope', data: VALID }).errors[0].message, 'O diálogo não tem a ação "nope".');
+    } finally {
+        setLocale('en');
+    }
 });
 
 test('the dialog pauses with the resolved dialog; a valid answer resumes, is stored at outputPath and as evidence, and routes by action', async () => {

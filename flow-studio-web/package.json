@@ -1,6 +1,6 @@
 {
   "name": "flow-studio-web",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "description": "Flow Studio web app served by flow serve",
   "license": "EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0",
@@ -15,6 +15,10 @@
   "dependencies": {
     "@a2ui/react": "0.17.0",
     "@a2ui/web_core": "0.17.0",
+    "@jgenui/catalog": "file:../vendor/jgenui/jgenui-catalog-0.2.0.tgz",
+    "@jgenui/core": "file:../vendor/jgenui/jgenui-core-0.2.0.tgz",
+    "@jgenui/kit": "file:../vendor/jgenui/jgenui-kit-0.2.0.tgz",
+    "@jgenui/react": "file:../vendor/jgenui/jgenui-react-0.2.0.tgz",
     "@xyflow/react": "13.0.3",
     "echarts": "5.6.0",
     "elkjs": "0.12.2",
@@ -28,7 +32,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
-    "flow-studio-shared": "2.1.0",
+    "flow-studio-shared": "2.2.0",
     "@playwright/test": "1.65.2",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "^24.0.0",

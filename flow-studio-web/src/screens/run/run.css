@@ -37,6 +37,7 @@
 .fs-run-countdown { font-size: 14px; }
 .fs-run-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
 .fs-run-note { margin: 0; color: var(--tx3); font-size: 12px; }
+.fs-run-generated { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .fs-run-note--error { color: var(--rose); }
 
 .fs-run-memory { display: flex; flex-direction: column; gap: 8px; }
@@ -59,6 +60,7 @@
 .fs-run-section { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--tx3); font-weight: 600; }
 
 .fs-run-live, .fs-run-result { display: flex; flex-direction: column; gap: 14px; }
+.fs-run-panels { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .fs-run-agents { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .fs-run-agents li { display: flex; align-items: center; gap: 8px; }
 .fs-run-pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); animation: fs-run-pulse 1.2s ease-in-out infinite; }

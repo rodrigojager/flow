@@ -1,0 +1,8 @@
+{
+    "title": "Painéis de {flow}",
+    "titleOfRun": "Painéis da execução {runId}",
+    "loading": "Carregando a execução…",
+    "notFound": "A execução {runId} não foi encontrada.",
+    "loadFailed": "Não foi possível carregar a execução: {detail}",
+    "openRun": "Abrir a execução no Studio"
+}

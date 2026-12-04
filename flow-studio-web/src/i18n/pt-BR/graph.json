@@ -25,7 +25,13 @@
         "memory_write": "Gravar memória",
         "action": "Ação",
         "command": "Comando",
-        "mcp": "Ferramenta MCP"
+        "mcp": "Ferramenta MCP",
+        "panel": "Painel",
+        "documents": "Documentos",
+        "extract": "Extrair",
+        "generate_document": "Gerar documento",
+        "knowledge": "Conhecimento",
+        "database": "Banco de dados"
     },
     "nodeAria": "{type}: {name}",
     "edgeAria": "Ligação de {from} para {to}",

@@ -139,6 +139,30 @@
                 "label": "MCP tool",
                 "description": "Uses any installed MCP connector."
             },
+            "panel": {
+                "label": "Panel",
+                "description": "Shows a panel of results in the run view and the app, without waiting."
+            },
+            "documents": {
+                "label": "Documents",
+                "description": "Reads a PDF, Word, Excel or text file, or converts it."
+            },
+            "extract": {
+                "label": "Extract",
+                "description": "Finds the fields you describe in a text, and asks a person when unsure."
+            },
+            "generate_document": {
+                "label": "Generate document",
+                "description": "Writes a PDF, Word, Excel or PowerPoint file."
+            },
+            "knowledge": {
+                "label": "Knowledge",
+                "description": "Indexes a folder of documents and finds the passages that answer a question."
+            },
+            "database": {
+                "label": "Database",
+                "description": "Runs a query on SQLite, PostgreSQL, SQL Server or MySQL."
+            },
             "summarize": {
                 "label": "Summarize",
                 "description": "An agent that summarizes the input into “summary”, at the length you choose."
@@ -177,7 +201,9 @@
         "reviewTitle": "Review the result",
         "approve": "Approve",
         "redo": "Redo",
-        "discard": "Discard"
+        "discard": "Discard",
+        "panelTitle": "Results",
+        "documentHeading": "Report"
     },
     "inspector": {
         "title": "Inspector",
@@ -220,7 +246,9 @@
         "response": "Response",
         "reviewer": "Reviewer",
         "tools": "Tools",
-        "onError": "On error"
+        "onError": "On error",
+        "connection": "Connection",
+        "statement": "Statement"
     },
     "fields": {
         "label": "Name",
@@ -241,6 +269,8 @@
         "rules": "Rules",
         "tools": "Tools",
         "toolExecMode": "Tool execution",
+        "agentTools": "Tools the model may call (JSON)",
+        "maxToolCalls": "Maximum tool calls",
         "gateDecisions": "Decisions",
         "provider_profileId": "Model profile",
         "provider_providerId": "Provider",
@@ -435,6 +465,55 @@
         "mcp_args": "Arguments",
         "mcp_permission": "Permission",
         "mcp_outputPath": "Save to",
+        "panel_id": "Panel id",
+        "panel_title": "Title",
+        "panel_surface": "Screen (jgenui components)",
+        "panel_data": "Data (entry → state path)",
+        "panel_channels": "Show in",
+        "documents_operation": "Operation",
+        "documents_path": "File",
+        "documents_to": "Convert to",
+        "documents_target": "Target file",
+        "documents_sheet": "Sheet",
+        "documents_outputPath": "Save to",
+        "extract_schema": "Fields (JSON Schema)",
+        "extract_from": "Text from",
+        "extract_threshold": "Confidence threshold",
+        "extract_instructions": "Instructions",
+        "extract_review": "Ask a person to review",
+        "extract_channels": "Review in",
+        "extract_provider_profileId": "Model profile",
+        "extract_provider_providerId": "Provider",
+        "extract_provider_modelId": "Model",
+        "extract_outputPath": "Save to",
+        "generateDocument_format": "Format",
+        "generateDocument_template": "Template (Markdown)",
+        "generateDocument_templatePath": "Template file",
+        "generateDocument_sheets": "Sheets (JSON)",
+        "generateDocument_target": "Target file",
+        "generateDocument_outputPath": "Save to",
+        "knowledge_operation": "Operation",
+        "knowledge_index": "Index name",
+        "knowledge_folder": "Folder",
+        "knowledge_patterns": "File patterns",
+        "knowledge_question": "Question",
+        "knowledge_limit": "Passages",
+        "knowledge_embeddings_providerId": "Embeddings provider",
+        "knowledge_embeddings_modelId": "Embeddings model",
+        "knowledge_outputPath": "Save to",
+        "database_engine": "Engine",
+        "database_connection_file": "Database file",
+        "database_connection_host": "Host",
+        "database_connection_port": "Port",
+        "database_connection_database": "Database",
+        "database_connection_user": "User",
+        "database_connection_passwordSecret": "Password (secret name)",
+        "database_connection_ssl": "Use SSL",
+        "database_statement": "Statement",
+        "database_params": "Parameters (name → state path)",
+        "database_rowLimit": "Row limit",
+        "database_changesData": "Changes data",
+        "database_outputPath": "Save to",
         "trigger_enabled": "Enabled",
         "trigger_schedule_every": "Every (30m, 1h, 1d)",
         "trigger_schedule_cron": "Cron",

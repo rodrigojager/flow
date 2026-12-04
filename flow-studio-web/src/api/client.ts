@@ -8,6 +8,7 @@ import type {
     FlowStudioCheckpoint,
     FlowStudioContext,
     FlowStudioDialogAnswer,
+    FlowStudioDialogSource,
     FlowStudioEffectRecord,
     FlowStudioGraph,
     FlowStudioInputKind,
@@ -18,6 +19,7 @@ import type {
     FlowStudioTrigger,
     FlowStudioValidationResult
 } from 'flow-studio-shared';
+import type { Recipe } from '@jgenui/core';
 
 export type {
     FlowStudioGraph,
@@ -100,7 +102,7 @@ export interface AuthorResponse { ok: boolean; graph?: FlowStudioGraph; summary?
 
 export interface Preset { name: string; values: Record<string, unknown>; createdAt: string }
 
-export interface DialogQuestion { [key: string]: unknown }
+/** An open dialog: Flow's viewers, actions and channels around the recipe jgenui draws on its base catalog. */
 export interface OpenDialog {
     runId: string;
     nodeId: string;
@@ -109,10 +111,11 @@ export interface OpenDialog {
     title: string;
     message?: string;
     show: Array<{ kind: string; url?: string; text?: string; title?: string; data?: unknown }>;
-    surface?: Record<string, unknown>;
     actions: Array<{ id: string; label: string; validates?: boolean; [key: string]: unknown }>;
     channels?: string[];
-    questions: DialogQuestion[];
+    recipe: Recipe;
+    /** Who opened it: a Dialog node, a tool call or a block. */
+    source: FlowStudioDialogSource;
     openedAt: string;
     dueAt?: string;
 }

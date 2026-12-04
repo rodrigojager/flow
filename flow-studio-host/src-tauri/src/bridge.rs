@@ -1,4 +1,4 @@
-//! The host bridge: a loopback endpoint the runtime calls (`POST /notify`, `POST /dialog-open`, answered 204) and
+//! The host bridge: a loopback endpoint the runtime calls (`POST /notify`, `POST /dialog-open`, `POST /panel-open`, answered 204) and
 //! that serves the first-run wizard (`/ui/setup.html`), whose `POST /api/secrets/{name}` calls go on to the app's
 //! `flow serve`. Every call except the page itself carries the host token in `x-flow-host-token`.
 
@@ -93,6 +93,10 @@ fn handle(req: &mut Request, endpoint: &str, token: &str) -> Response<std::io::C
         }
         ("POST", "/dialog-open") => {
             host.on_dialog_open(&body);
+            empty(204)
+        }
+        ("POST", "/panel-open") => {
+            host.on_panel_open(&body);
             empty(204)
         }
         ("POST", "/host/quit") => {

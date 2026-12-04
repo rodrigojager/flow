@@ -1,0 +1,58 @@
+{
+  "recipe": {
+    "jgenui": 1,
+    "kind": "dialog",
+    "catalog": "jgenui-base@0.1.0",
+    "title": "Where to publish?",
+    "surface": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "channel",
+            "note"
+          ]
+        },
+        {
+          "id": "channel",
+          "component": "ChoicePicker",
+          "label": "Channel",
+          "variant": "mutuallyExclusive",
+          "value": {
+            "@path": "/channel"
+          },
+          "options": [
+            {
+              "label": "Blog",
+              "value": "blog"
+            },
+            {
+              "label": "Newsletter",
+              "value": "newsletter"
+            }
+          ]
+        },
+        {
+          "id": "note",
+          "component": "TextField",
+          "label": "Note",
+          "value": {
+            "@path": "/note"
+          }
+        }
+      ],
+      "dataModel": {
+        "channel": [],
+        "note": ""
+      }
+    },
+    "actions": [
+      {
+        "id": "submit",
+        "label": "Send",
+        "style": "primary"
+      }
+    ]
+  }
+}

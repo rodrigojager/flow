@@ -163,6 +163,34 @@ test('a graph with a codex runner gets a portability warning', async () => {
     assert.deepEqual(secrets.map(secret => secret.name), ['OPENAI_API_KEY']);
 });
 
+test('a dry run with --home-screen carries the home screen and sets home in the manifest', async () => {
+    const recipe = {
+        jgenui: 1, kind: 'dashboard', catalog: 'jgenui-base@0.1.0', title: 'News today',
+        params: { file: { type: 'text', default: '' } },
+        data: { items: { source: 'flow-last-run', query: { language: 'state-path', text: 'news.items' } } },
+        surface: {
+            components: [
+                { id: 'root', component: 'DashboardGrid', children: ['file', 'latest'] },
+                { id: 'file', component: 'TextField', label: 'File', value: { '@path': '/params/file' } },
+                { id: 'latest', component: 'DataTable', title: 'Latest news', data: 'items' }
+            ]
+        }
+    };
+    await fs.writeFile(path.join(workspace, 'home.json'), JSON.stringify({ recipe }));
+    const result = JSON.parse(cli(['pack', 'flow.graph.json', '--name', 'News Home', '--home-screen', 'home.json', '--portable', '--out', outDir, '--dry-run', '--json']));
+    assert.equal(result.dryRun, true);
+    assert.ok(result.files.includes('workspace/.flow-studio/app/home.json'), JSON.stringify(result.files));
+    assert.equal(result.manifest.options.home, true);
+    assert.match(result.command, /--home-screen home\.json/);
+    const plain = JSON.parse(cli(['pack', 'flow.graph.json', '--name', 'News Home', '--portable', '--out', outDir, '--dry-run', '--json']));
+    assert.equal(plain.manifest.options.home, undefined, 'a package without a home screen keeps its manifest');
+    assert.ok(!plain.files.some(file => file.includes('app/home.json')));
+
+    await fs.writeFile(path.join(workspace, 'home.json'), JSON.stringify({ recipe: { ...recipe, data: { items: { source: 'warehouse', query: { language: 'sql', text: 'x' } } } } }));
+    assert.throws(() => cli(['pack', 'flow.graph.json', '--name', 'News Home', '--home-screen', 'home.json', '--portable', '--out', outDir, '--dry-run', '--json'], { FLOW_LOCALE: 'en' }), /flow-last-run/);
+    await fs.rm(path.join(workspace, 'home.json'));
+});
+
 test('flow pack --portable produces an embedded app whose runtime runs without Node', async t => {
     const output = cli(['pack', 'flow.graph.json', '--name', 'News Monitor', '--icon', 'newspaper', '--color', '2', '--shape', 'circle',
         '--portable', '--autostart', '--context-menu', '.pdf,txt', '--data', 'copy', '--out', outDir, '--json']);
@@ -206,6 +234,7 @@ test('flow pack --portable produces an embedded app whose runtime runs without N
     assert.equal(execFileSync(runtimeExe, ['--version'], { env: isolated, encoding: 'utf8', windowsHide: true }).trim(), `flow ${manifest.flowVersion}`);
     const templates = JSON.parse(execFileSync(runtimeExe, ['templates', '--json'], { env: isolated, encoding: 'utf8', windowsHide: true, cwd: runtimeDir }));
     assert.ok(JSON.stringify(templates).includes('news-monitor'), 'the bundled templates are found');
+    await checkDocuments(runtimeExe, isolated, runtimeDir);
     await checkServe(runtimeExe, isolated, runtimeDir);
 
     // The packed app's own self-test: the host unpacks the runtime, runs the flow simulated and answers its dialog.
@@ -215,6 +244,54 @@ test('flow pack --portable produces an embedded app whose runtime runs without N
     assert.equal(selfTest.ok, true, JSON.stringify(selfTest));
     assert.equal(selfTest.status, 'completed');
     assert.equal(selfTest.dialogsAnswered, 1);
+});
+
+/** The documents round trip inside the packed runtime: a PDF read (pdf.js and its worker) and Markdown written as a PDF. */
+async function checkDocuments(runtimeExe, environment, cwd) {
+    const fixtures = path.join(__dirname, 'fixtures', 'documents');
+    for (const name of ['invoice.pdf', 'notes.md']) await fs.copyFile(path.join(fixtures, name), path.join(cwd, name));
+    const run = args => spawnSync(runtimeExe, args, { cwd, env: environment, encoding: 'utf8', windowsHide: true, timeout: 120_000 });
+    const read = run(['documents', 'read', 'invoice.pdf', '--json']);
+    assert.equal(read.status, 0, read.stderr || read.stdout);
+    const answer = JSON.parse(read.stdout);
+    assert.equal(answer.ok, true);
+    assert.equal(answer.document.format, 'pdf');
+    assert.equal(answer.document.pages.length, 2);
+    const converted = run(['documents', 'convert', 'notes.md', '--to', 'pdf', '--json']);
+    assert.equal(converted.status, 0, converted.stderr || converted.stdout);
+    assert.equal(JSON.parse(converted.stdout).written.path, 'notes.pdf');
+    assert.equal((await fs.readFile(path.join(cwd, 'notes.pdf'))).subarray(0, 5).toString('ascii'), '%PDF-');
+    const back = JSON.parse(run(['documents', 'read', 'notes.pdf', '--json']).stdout);
+    assert.ok(back.document.text.length > 0, 'the written PDF reads back as text');
+}
+
+test('a portable app packed with a home screen answers its self-test with homeScreen', async () => {
+    const recipe = {
+        jgenui: 1, kind: 'dashboard', catalog: 'jgenui-base@0.1.0', title: 'News today',
+        data: { items: { source: 'flow-last-run', query: { language: 'state-path', text: 'news.items' } } },
+        surface: {
+            components: [
+                { id: 'root', component: 'DashboardGrid', children: ['latest'] },
+                { id: 'latest', component: 'DataTable', title: 'Latest news', data: 'items' }
+            ]
+        }
+    };
+    await fs.writeFile(path.join(workspace, 'home.json'), JSON.stringify({ recipe }));
+    const result = JSON.parse(cli(['pack', 'flow.graph.json', '--name', 'News Home', '--icon', 'newspaper', '--home-screen', 'home.json', '--portable', '--out', outDir, '--json']));
+    await fs.rm(path.join(workspace, 'home.json'));
+    produced.home = result.file;
+    const { manifest } = await pack.readPackage(result.file);
+    assert.equal(manifest.options.home, true);
+    assert.ok(manifest.files.some(entry => entry.path === 'workspace/.flow-studio/app/home.json'));
+
+    const isolated = { ...env, PATH: `${process.env.SystemRoot}\\System32` };
+    delete isolated.Path;
+    const report = path.join(root, 'self-test-home.json');
+    spawnSync(result.file, ['--self-test'], { env: { ...isolated, FLOW_HOST_SELF_TEST_OUT: report, FLOW_HOST_TOAST: '0' }, windowsHide: true, stdio: 'ignore', timeout: 180_000 });
+    const selfTest = JSON.parse(await fs.readFile(report, 'utf8'));
+    assert.equal(selfTest.ok, true, JSON.stringify(selfTest));
+    assert.equal(selfTest.status, 'completed');
+    assert.equal(selfTest.homeScreen, 'News today');
 });
 
 async function checkServe(runtimeExe, environment, cwd) {
@@ -315,7 +392,7 @@ test('POST /api/pack produces shared and embedded installers; the shared app par
 
 test('no vault value appears in the produced files', async () => {
     const files = Object.values(produced);
-    assert.equal(files.length, 3, 'portable, shared and embedded apps were produced');
+    assert.equal(files.length, 4, 'portable, home screen, shared and embedded apps were produced');
     for (const file of files) {
         const bytes = await fs.readFile(file);
         const { manifest, payloadStart } = await pack.readPackage(file);

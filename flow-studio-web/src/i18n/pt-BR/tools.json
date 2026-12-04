@@ -1,0 +1,35 @@
+{
+    "label": "Ferramentas que o modelo pode chamar",
+    "help": "Só nos provedores do próprio Flow; Codex e OpenCode mantêm suas ferramentas. Uma ferramenta que altera algo precisa da permissão tool:mutate.",
+    "loading": "Carregando ferramentas…",
+    "loadFailed": "Não foi possível carregar as ferramentas: {error}",
+    "servers": "Servidores MCP",
+    "showServer": "Mostrar ferramentas",
+    "hideServer": "Ocultar ferramentas",
+    "loadingServer": "Carregando…",
+    "serverFailed": "Este servidor não listou suas ferramentas: {error}",
+    "serverEmpty": "Este servidor não oferece ferramentas.",
+    "notLoaded": "Listada; as ferramentas do servidor não foram carregadas.",
+    "config": "Configurações fixas (JSON, precisa de: {keys})",
+    "blocks": {
+        "http": "Envia uma requisição HTTP a um host permitido e devolve a resposta.",
+        "store": "Lê ou altera uma coleção de dados do workspace.",
+        "chart": "Desenha linhas como gráfico ou tabela e salva os arquivos.",
+        "notify": "Envia uma notificação aos canais que você escolher.",
+        "documents": "Lê um arquivo de documento, ou converte um para PDF, Word, CSV ou Excel.",
+        "extract": "Extrai os campos de um esquema de um texto com um modelo, com a confiança de cada um.",
+        "generate_document": "Escreve um arquivo PDF, Word ou PowerPoint a partir de um modelo Markdown, ou linhas como uma planilha Excel.",
+        "knowledge": "Responde a uma pergunta com os trechos encontrados numa pasta de documentos indexada.",
+        "database": "Executa um comando SQL num banco de dados; só lê, a menos que o autor permita alterações."
+    },
+    "effect": {
+        "none": "sem efeito",
+        "read": "lê",
+        "write": "grava",
+        "command": "comando",
+        "network": "rede",
+        "message": "mensagem",
+        "deploy": "implantação",
+        "custom": "personalizado"
+    }
+}

@@ -15,6 +15,8 @@ export interface FlowTelegramSendOptions {
     buttons?: FlowTelegramButton[][];
     /** Asks the user to reply to this message (used by dialog text fields). */
     forceReply?: boolean;
+    /** The text is Telegram HTML (dialog steps formatted by jgenui's text channel); otherwise plain text. */
+    html?: boolean;
 }
 
 export interface FlowTelegramCallback {
@@ -93,7 +95,8 @@ function person(from: { id: number; username?: string; first_name: string; last_
 }
 
 /**
- * Telegram gateway on grammY. Messages are sent as plain text (no parse mode, so nothing needs escaping);
+ * Telegram gateway on grammY. Messages are sent as plain text (no parse mode, so nothing needs escaping) unless
+ * `html` says the text is already Telegram HTML;
  * `apiRoot` points grammY at another Bot API server (tests use a local fake).
  */
 export function createTelegramGateway(settings: FlowTelegramGatewaySettings): FlowTelegramGateway {
@@ -102,7 +105,7 @@ export function createTelegramGateway(settings: FlowTelegramGatewaySettings): Fl
     const chatId = settings.chatId;
     return {
         async sendMessage(text, options) {
-            const sent = await bot.api.sendMessage(chatId, truncateText(text, TELEGRAM_TEXT_LIMIT), replyMarkup(options));
+            const sent = await bot.api.sendMessage(chatId, truncateText(text, TELEGRAM_TEXT_LIMIT), { ...replyMarkup(options), ...(options?.html ? { parse_mode: 'HTML' as const } : {}) });
             return { messageId: sent.message_id };
         },
         async sendPhoto(file, caption, options) {

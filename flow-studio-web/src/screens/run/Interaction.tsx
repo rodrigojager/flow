@@ -8,6 +8,7 @@ import { api } from '../../app/session';
 import { Button, Field, Pill } from '../../design';
 import { DialogView, formatRemaining, type DialogData } from '../../dialog';
 import { t } from '../../i18n';
+import { KeepScreenButton } from './KeepScreenButton';
 import {
     collectMemoryCandidates,
     memoryWriteTargets,
@@ -34,7 +35,13 @@ function DialogCard({ record, onChanged }: { record: RunRecord; onChanged(): voi
     }, [record.id, checkpointId]);
     if (error) return <p className="fs-run-note fs-run-note--error" role="alert">{error}</p>;
     if (!dialog) return <p className="fs-run-note">{t('run.live.dialogLoading')}</p>;
-    return <DialogView dialog={dialog} channel="studio" onAnswered={onChanged} headingLevel={2} />;
+    const source = dialog.source;
+    return (
+        <>
+            {source?.kind === 'tool' ? <KeepScreenButton runId={record.id} useId={source.useId} /> : null}
+            <DialogView dialog={dialog} channel="studio" onAnswered={onChanged} headingLevel={2} />
+        </>
+    );
 }
 
 // ---------- Gate ----------

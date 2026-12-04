@@ -9,6 +9,7 @@
     "steps": {
         "label": "Pack steps",
         "name": "Name and icon",
+        "home": "Home screen",
         "cargo": "What goes along",
         "windows": "On Windows",
         "generate": "Generate",
@@ -43,7 +44,30 @@
         "sanitizing": "Sanitizing the SVG on the server…",
         "uploadOnlyLibrary": "Color and shape apply to library icons; an uploaded SVG is used as drawn.",
         "sizes": "How it looks at each size",
-        "sizeLabel": "{size} px"
+        "sizeLabel": "{size} px",
+        "homePreview": "Home screen",
+        "homeHelp": "What the app shows when its window opens; change it in the Home screen step."
+    },
+    "home": {
+        "lead": "Describe the screen the app opens on: the assistant builds it from the flow (its Entry fields, its results and panels) and changes it from each message. The app adds a Run button and a link to the Studio. Without a home screen, the app opens the Studio.",
+        "profile": "Assistant model",
+        "noProfile": "Add a model profile reached by API key on the Models screen to use the assistant.",
+        "conversation": "Conversation with the assistant",
+        "empty": "Say what the screen should show, for example: \"Ask the topic and list the last results\".",
+        "askLabel": "What should the home screen show?",
+        "changeLabel": "What should change?",
+        "placeholder": "Ask the topic, run, and show the last results in a table",
+        "send": "Send",
+        "sending": "Building…",
+        "use": "Use this screen",
+        "remove": "No home screen",
+        "used": "The app opens on \"{title}\".",
+        "none": "No home screen yet: the app opens the Studio.",
+        "proposed": "Here is \"{title}\". Ask for changes or use it.",
+        "you": "You",
+        "assistant": "Assistant",
+        "preview": "Home screen preview",
+        "noDraft": "The preview appears after the first answer."
     },
     "cargo": {
         "lead": "Everything the flow needs to run on another computer, except the keys.",

@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import { registerMessages, t } from '../i18n';
+import { FLOW_TOOL_RESULT_PATH } from '../types';
 import type {
     FlowStudioBlockHandler,
     FlowStudioBlockRuntime,
+    FlowStudioBlockToolForm,
     FlowStudioContext,
     FlowStudioEffectKind,
     FlowStudioGraph,
@@ -11,7 +13,7 @@ import type {
     FlowStudioHttpResponse,
     FlowStudioNode
 } from '../types';
-import { hostMatchesPattern, validateBlockConfig } from './common';
+import { hostMatchesPattern, pickDefined, validateBlockConfig } from './common';
 import { writeStatePath } from './store';
 
 registerMessages('blocks', {
@@ -151,10 +153,30 @@ function buildRequest(config: FlowStudioHttpConfig, context: FlowStudioContext, 
     };
 }
 
-/** A GET only reads; any other method may change something on the server. */
+/** A GET only reads; any other method, or one not chosen yet (a tool listing), may change something on the server. */
 function httpEffect(config: FlowStudioHttpConfig | undefined): FlowStudioEffectKind {
-    return (config?.method || 'GET').toUpperCase() === 'GET' ? 'read' : 'network';
+    return typeof config?.method === 'string' && config.method.toUpperCase() === 'GET' ? 'read' : 'network';
 }
+
+/** The HTTP block as an agent tool: the model chooses the request; the listing may fix any field (auth, extract). */
+export const HTTP_TOOL_FORM: FlowStudioBlockToolForm = {
+    name: 'http',
+    description: 'Sends one HTTP request to an allowed host and returns the response body (JSON or page text). GET only reads; other methods may change data on the server.',
+    inputSchema: {
+        type: 'object', additionalProperties: false, required: ['method', 'url'],
+        properties: {
+            method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] },
+            url: { type: 'string', description: 'Absolute http or https URL.' },
+            headers: { type: 'object', additionalProperties: { type: 'string' } },
+            body: { description: 'Request body: a text, or an object sent as JSON.', anyOf: [{ type: 'string' }, { type: 'object' }] },
+            responseAs: { type: 'string', enum: ['json', 'text'], description: 'json (default) or text (the page text).' }
+        }
+    },
+    toConfig(input, fixed) {
+        const picked = pickDefined(input, ['method', 'url', 'headers', 'body', 'responseAs']);
+        return { responseAs: 'json', ...picked, ...fixed, outputPath: FLOW_TOOL_RESULT_PATH };
+    }
+};
 
 /** The fixed response of a simulated run, so flows can be tried without network access. */
 export const HTTP_SIMULATED_JSON = { sample: true, items: [{ id: 1, title: 'Sample item' }, { id: 2, title: 'Another sample item' }] };
@@ -195,6 +217,7 @@ export const httpBlock: FlowStudioBlockHandler = {
     configSchema: HTTP_CONFIG_SCHEMA,
     effect: 'network',
     effectOf: node => httpEffect(node.http),
+    tool: HTTP_TOOL_FORM,
     authoring: {
         summary: 'HTTP: calls an API or reads a page on an allowed host (permissions.networkHosts, plus allow "tool:network"); placeholders in url, headers and body; auth.vaultKey names a Flow secret; responseAs json, text (page text) or file; extract.jsonPath (json) or extract.css with optional attr (text) returns a list; writes the result to outputPath.',
         example: { method: 'GET', url: 'https://api.example.com/items?q={{query}}', responseAs: 'json', extract: { jsonPath: '$.items[*].title' }, outputPath: 'http.items' }

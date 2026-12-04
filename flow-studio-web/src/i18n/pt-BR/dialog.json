@@ -15,19 +15,8 @@
         "answered": "Resposta enviada: {action}.",
         "invalid": "A resposta não foi aceita. Corrija os campos abaixo.",
         "failed": "Não foi possível enviar a resposta: {detail}",
-        "sending": "Enviando…",
-        "checksPending": "Preencha os campos obrigatórios para continuar.",
         "due": "Responda em até {remaining}",
-        "overdue": "O prazo para responder acabou",
-        "surfaceProblems": "Parte deste diálogo não pôde ser exibida:",
-        "filePlaceholder": "Caminho de um arquivo na área de trabalho"
-    },
-    "input": {
-        "selectAll": "Selecionar todos",
-        "other": "Outro",
-        "otherLabel": "{label}: seu próprio valor",
-        "otherPlaceholder": "Digite um valor",
-        "sliderNumber": "Valor exato"
+        "overdue": "O prazo para responder acabou"
     },
     "viewer": {
         "kinds": {

@@ -38,6 +38,8 @@ export interface FlowPackOptions {
     runtime: FlowPackRuntimeMode;
     desktopShortcut: boolean;
     outDir: string;
+    /** The app's home screen: a `{ recipe }` file (`--home-screen`) or the recipe itself (route body `homeScreen`). */
+    homeScreen?: { file: string } | { recipe: unknown };
 }
 
 export interface FlowPackManifestFile {
@@ -64,6 +66,8 @@ export interface FlowPackManifest {
     options: {
         autostart: boolean; tray: boolean; notify: boolean; contextMenu: string[]; contextMenuField?: string;
         panel: FlowPackPanelMode; desktopShortcut: boolean;
+        /** Present (true) when the package carries a home screen; the host's panel window then opens `/app`. */
+        home?: true;
     };
     secrets: FlowPackSecret[];
     files: FlowPackManifestFile[];
@@ -154,8 +158,19 @@ export function parsePackOptions(raw: Record<string, unknown>, graphPath: string
         output,
         runtime,
         desktopShortcut: flag(get('desktop-shortcut'), true),
-        outDir: path.resolve(workspaceRoot, text(get('out')) || 'dist')
+        outDir: path.resolve(workspaceRoot, text(get('out')) || 'dist'),
+        ...homeScreenOption(get('home-screen'), workspaceRoot)
     };
+}
+
+/** `--home-screen <file>` (a `{ recipe }` file, relative to the workspace) or the route's `homeScreen` recipe object. */
+function homeScreenOption(value: unknown, workspaceRoot: string): Pick<FlowPackOptions, 'homeScreen'> {
+    if (isRecord(value)) return { homeScreen: { recipe: 'recipe' in value ? value.recipe : value } };
+    const file = text(value);
+    if (!file) return {};
+    const absolute = path.resolve(workspaceRoot, file);
+    if (!existsSync(absolute)) throw new Error(t('pack.homeFileMissing', { file: absolute }));
+    return { homeScreen: { file: absolute } };
 }
 
 /** `--icon <library-id>` with `--color` and `--shape`, `--icon <file.svg>`, or the SVG text itself (route `iconSvg`). */
@@ -333,7 +348,8 @@ export function createManifest(options: FlowPackOptions, graph: FlowStudioGraph,
             contextMenu: options.contextMenu,
             ...(options.contextMenu.length && field ? { contextMenuField: field } : {}),
             panel: options.panel,
-            desktopShortcut: options.desktopShortcut
+            desktopShortcut: options.desktopShortcut,
+            ...(options.homeScreen ? { home: true as const } : {})
         },
         secrets
     };

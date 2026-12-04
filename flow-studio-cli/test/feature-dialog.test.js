@@ -10,7 +10,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const { setLocale } = require('../../flow-studio-shared/lib');
 const { createBlockServices } = require('../lib/features/index');
-const { dialogFeature, setDialogAsker, startDialogChannels, stopDialogChannels } = require('../lib/features/dialog/index');
+const { dialogFeature, setDialogReader, startDialogChannels, stopDialogChannels } = require('../lib/features/dialog/index');
 const { writeChannelSettings } = require('../lib/features/notify/index');
 const { FlowStudioRunManager } = require('../lib/run-manager');
 const { FlowStudioFileRunStore } = require('../lib/run-store');
@@ -157,21 +157,31 @@ async function telegramFixture(t, server) {
     return telegram;
 }
 
-/** Waits for the dialog's Telegram messages and returns the session key, the slug reply message and the action buttons. */
-async function telegramDialog(telegram) {
-    const actions = await until(() => sentMessages(telegram).find(message => /^Answer "/.test(message.text)), 15_000, 'the Telegram actions');
-    const reply = sentMessages(telegram).find(message => message.markup?.force_reply);
-    const buttons = actions.markup.inline_keyboard[0].map(button => button.callback_data);
-    return { key: buttons[0].split(':')[1], reply, buttons };
+/** The callback data of a message's buttons, in order. */
+const buttonData = message => (message?.markup?.inline_keyboard || []).flat().map(button => button.callback_data);
+
+/**
+ * Waits for the dialog's Telegram messages (from `from` on) and returns the session key, the slug reply message, the
+ * channel step's message and the action buttons.
+ */
+async function telegramDialog(telegram, from = 0) {
+    const actions = await until(() => sentMessages(telegram).slice(from).find(message => buttonData(message).some(data => data.startsWith('a:'))), 15_000, 'the Telegram actions');
+    const messages = sentMessages(telegram).slice(from);
+    const reply = messages.find(message => message.markup?.force_reply);
+    const channel = messages.find(message => message.text.startsWith('<b>Channel</b>'));
+    const buttons = buttonData(actions);
+    return { key: buttons[0].split(':')[1], reply, channel, buttons };
 }
 
 test('Telegram: replies and buttons build the answer; the action resumes the run as the Telegram user', { timeout: 60_000 }, async t => {
     const server = await inProcessServer(t);
     const telegram = await telegramFixture(t, server);
     const waiting = await startWaitingRun(server, reviewDialog({ channels: ['studio', 'telegram'] }));
-    const { key, reply, buttons } = await telegramDialog(telegram);
+    const { key, reply, channel, buttons } = await telegramDialog(telegram);
     assert.match(sentMessages(telegram)[0].text, /Publish Weekly\?[\s\S]*# Draft/);
-    assert.ok(buttons.every(data => Buffer.byteLength(data) <= 64));
+    assert.match(reply.text, /^<b>Slug<\/b> \*/, 'each step is jgenui\'s Telegram payload');
+    assert.equal(telegram.state.calls.find(call => call.method === 'sendMessage' && call.params.text === reply.text).params.parse_mode, 'HTML');
+    assert.ok([...buttons, ...buttonData(channel)].every(data => Buffer.byteLength(data) <= 64 && data.split(':')[1] === key));
 
     const early = pressButton(telegram, buttons[0]);
     await until(() => callbackAnswer(telegram, early), 15_000, 'the invalid answer');
@@ -180,7 +190,7 @@ test('Telegram: replies and buttons build the answer; the action resumes the run
     assert.equal((await server.manager.status(waiting.id)).status, 'waiting');
 
     telegram.pushUpdate({ message: { message_id: 900, date: 1, chat, from: ana, text: 'weekly-48', reply_to_message: { message_id: reply.id, date: 1, chat } } });
-    const picked = pressButton(telegram, `f:${key}:1:0`);
+    const picked = pressButton(telegram, buttonData(channel)[0]);
     await until(() => callbackAnswer(telegram, picked), 15_000, 'the option press');
     await until(() => sentMessages(telegram).some(message => message.text === 'Saved: Slug.'), 15_000, 'the reply');
     const approve = pressButton(telegram, buttons[0]);
@@ -257,7 +267,14 @@ test('flow serve: GET dialog, 422 field errors, 202 then 409; flow answer resume
     assert.equal(dialog.status, 200);
     const body = (await dialog.json()).dialog;
     assert.equal(body.title, 'Publish Weekly?');
-    assert.deepEqual(body.questions.map(question => question.kind), ['text', 'select']);
+    assert.equal(body.recipe.jgenui, 1);
+    assert.equal(body.recipe.kind, 'dialog');
+    assert.equal(body.recipe.catalog, 'jgenui-base@0.1.0');
+    assert.equal(body.recipe.title, 'Publish Weekly?');
+    assert.deepEqual(body.recipe.surface.components.map(component => component.id), ['root', 'slug', 'channel']);
+    assert.deepEqual(body.recipe.actions, [{ id: 'approve', label: 'Approve', style: 'primary' }, { id: 'later', label: 'Later', skipValidation: true }]);
+    assert.deepEqual(body.source, { kind: 'node' });
+    for (const gone of ['questions', 'surface', 'theme']) assert.equal(Object.hasOwn(body, gone), false, gone);
     assert.deepEqual(body.actions.map(action => action.id), ['approve', 'later']);
 
     const invalid = await request(server, `/api/runs/${runId}/answer`, { method: 'POST', json: { action: 'approve', data: { slug: '', channel: [] } } });
@@ -290,15 +307,21 @@ test('flow serve: GET dialog, 422 field errors, 202 then 409; flow answer resume
     await server.stop();
 });
 
-test('flow run in an interactive terminal asks the dialog questions, asks again on errors and resumes', { timeout: 60_000 }, async t => {
+/** Types the given lines in the dialog's terminal and records each prompt. */
+function typeLines(lines) {
+    const prompts = [];
+    setDialogReader(async prompt => {
+        prompts.push(prompt);
+        return lines.shift();
+    });
+    return prompts;
+}
+
+test('flow run in an interactive terminal plays the dialog script, asks again on errors and resumes', { timeout: 60_000 }, async t => {
     const workspace = await tempDir(t, 'flow-dialog-run-');
     const graphPath = path.join(workspace, 'flow.graph.json');
     await fs.writeFile(graphPath, JSON.stringify(graph()), 'utf8');
-    const rounds = [];
-    setDialogAsker(async fields => {
-        rounds.push(fields.map(field => `${field.name}:${field.widget}`));
-        return rounds.length === 1 ? { slug: 'Bad Slug', channel: 'blog', __action: 'approve' } : { slug: 'weekly-50', __action: 'approve' };
-    });
+    const prompts = typeLines(['Bad Slug', 'weekly-50', '1', '']);
     const saved = { stdin: process.stdin.isTTY, stdout: process.stdout.isTTY, write: process.stdout.write, errWrite: process.stderr.write };
     let printed = '';
     let notices = '';
@@ -313,9 +336,13 @@ test('flow run in an interactive terminal asks the dialog questions, asks again 
         process.stdout.isTTY = saved.stdout;
         process.stdout.write = saved.write;
         process.stderr.write = saved.errWrite;
-        setDialogAsker();
+        setDialogReader();
     }
-    assert.deepEqual(rounds, [['slug:text', 'channel:select', '__action:select'], ['slug:text', '__action:select']]);
+    assert.equal(prompts.length, 4);
+    assert.match(prompts[0], /Slug \*/);
+    assert.equal(prompts[1], prompts[0], 'a refused reply asks the same step again');
+    assert.match(prompts[2], /Channel\n {2}1\) Blog\n {2}2\) Newsletter\n {2}3\) Other…/);
+    assert.match(prompts[3], /Approve/);
     assert.match(notices, /Publish Weekly\?/);
     assert.match(notices, /Use lowercase letters/);
     const result = JSON.parse(printed);
@@ -374,13 +401,16 @@ test('Telegram: "Other…" asks for a reply that becomes a typed value; a picker
     const server = await inProcessServer(t);
     const telegram = await telegramFixture(t, server);
     const waiting = await startWaitingRun(server, reviewDialog({ channels: ['studio', 'telegram'] }));
-    const { key, reply, buttons } = await telegramDialog(telegram);
-    const channelButtons = sentMessages(telegram).find(message => message.text === 'Channel').markup.inline_keyboard.flat();
+    const { key, reply, channel, buttons } = await telegramDialog(telegram);
+    const channelButtons = channel.markup.inline_keyboard.flat();
     assert.deepEqual(channelButtons.map(button => button.text), ['Blog', 'Newsletter', 'Other…']);
-    const other = pressButton(telegram, `o:${key}:1`);
+    const otherData = channelButtons[2].callback_data;
+    assert.match(otherData, new RegExp(`^t:${key}:\\d+$`), 'jgenui\'s "Other…" kind');
+    const before = sentMessages(telegram).length;
+    const other = pressButton(telegram, otherData);
     await until(() => callbackAnswer(telegram, other), 15_000, 'the "Other…" press');
-    const ask = await until(() => sentMessages(telegram).find(message => /Channel: reply to this message with your own value/.test(message.text)), 15_000, 'the typed-value request');
-    assert.ok(ask.markup.force_reply);
+    const ask = await until(() => sentMessages(telegram).slice(before).find(message => message.markup?.force_reply), 15_000, 'the typed-value request');
+    assert.match(ask.text, /Channel/);
     telegram.pushUpdate({ message: { message_id: 901, date: 1, chat, from: ana, text: 'Podcast', reply_to_message: { message_id: ask.id, date: 1, chat } } });
     await until(() => sentMessages(telegram).some(message => message.text === 'Saved: Channel.'), 15_000, 'the typed value');
     telegram.pushUpdate({ message: { message_id: 902, date: 1, chat, from: ana, text: 'weekly-60', reply_to_message: { message_id: reply.id, date: 1, chat } } });
@@ -391,21 +421,17 @@ test('Telegram: "Other…" asks for a reply that becomes a typed value; a picker
     assert.deepEqual(done.result.finalContext.review.answer.data, { slug: 'weekly-60', channel: ['Podcast'] });
     assert.deepEqual(done.result.finalContext.review.answer.typed, { channel: ['Podcast'] });
 
-    const before = sentMessages(telegram).length;
+    const second = sentMessages(telegram).length;
     await startWaitingRun(server, closedChannelDialog({ channels: ['studio', 'telegram'] }));
-    const closedButtons = await until(() => sentMessages(telegram).slice(before).find(message => message.text === 'Channel'), 15_000, 'the second dialog');
-    assert.deepEqual(closedButtons.markup.inline_keyboard.flat().map(button => button.text), ['Blog', 'Newsletter']);
+    const closed = await telegramDialog(telegram, second);
+    assert.deepEqual(closed.channel.markup.inline_keyboard.flat().map(button => button.text), ['Blog', 'Newsletter']);
 });
 
-test('the interactive terminal offers an "Other" entry that asks for the text; listed options answer as before', { timeout: 60_000 }, async t => {
+test('the interactive terminal offers "Other…", which asks for the typed value; listed options answer as before', { timeout: 60_000 }, async t => {
     const workspace = await tempDir(t, 'flow-dialog-other-');
     const graphPath = path.join(workspace, 'flow.graph.json');
     await fs.writeFile(graphPath, JSON.stringify(graph()), 'utf8');
-    const rounds = [];
-    setDialogAsker(async fields => {
-        rounds.push(fields.map(field => `${field.name}:${field.widget}:${(field.schema.enum || []).join('|')}`));
-        return rounds.length === 1 ? { slug: 'weekly-61', channel: 'Other…', __action: 'approve' } : { channel: '  Podcast ' };
-    });
+    const prompts = typeLines(['weekly-61', '3', '', '  Podcast ', 'approve']);
     const saved = { stdin: process.stdin.isTTY, stdout: process.stdout.isTTY, write: process.stdout.write, errWrite: process.stderr.write };
     let printed = '';
     process.stdin.isTTY = true;
@@ -419,13 +445,59 @@ test('the interactive terminal offers an "Other" entry that asks for the text; l
         process.stdout.isTTY = saved.stdout;
         process.stdout.write = saved.write;
         process.stderr.write = saved.errWrite;
-        setDialogAsker();
+        setDialogReader();
     }
-    assert.deepEqual(rounds, [['slug:text:', 'channel:select:blog|newsletter|Other…', '__action:select:approve|later'], ['channel:text:']]);
+    assert.equal(prompts.length, 5);
+    assert.match(prompts[2], /Channel/, 'an empty typed value is asked again');
+    assert.equal(prompts[3], prompts[2]);
     const result = JSON.parse(printed);
     assert.equal(result.status, 'completed', result.error);
     assert.deepEqual(result.finalContext.review.answer.data, { slug: 'weekly-61', channel: ['Podcast'] });
     assert.deepEqual(result.finalContext.review.answer.typed, { channel: ['Podcast'] });
+});
+
+test('a dialog of another source is served and validated from its wait, not from a graph node', { timeout: 30_000 }, async t => {
+    const root = await tempDir(t, 'flow-dialog-tool-');
+    const ctx = { workspaceRoot: root, options: {}, secrets: { get: async () => undefined, set: async () => undefined } };
+    t.after(() => stopDialogChannels(root));
+    const asked = reviewDialog({ title: 'Which channel?', channels: ['studio'] });
+    const waiting = {
+        id: 'run-tool', status: 'waiting', input: {}, events: [],
+        graph: { format: 'flow', id: 'agent-flow', name: 'Agent', start: 'agent', nodes: [{ id: 'agent', type: 'agent', label: 'Agent' }], edges: [] },
+        result: {
+            waiting: {
+                nodeId: 'agent', kind: 'dialog', checkpointId: 'cp-tool',
+                detail: { dialog: asked, show: [], openedAt: '2026-12-03T10:00:00.000Z', source: { kind: 'tool', tool: 'ask_person', useId: 'use-1' } }
+            }
+        }
+    };
+    const resumed = [];
+    const manager = {
+        status: async () => waiting,
+        resume: async (runId, request) => { resumed.push({ runId, request }); return { ...waiting, status: 'running' }; }
+    };
+    const launch = { build: async () => ({}) };
+    const call = async (method, pathname, payload) => {
+        let reply;
+        for (const route of dialogFeature.routes) {
+            if (await route({ method, pathname, manager, launch, feature: ctx, sendJson: (status, body) => { reply = { status, body }; }, body: async () => payload })) break;
+        }
+        return reply;
+    };
+    const shown = await call('GET', '/api/runs/run-tool/dialog');
+    assert.equal(shown.status, 200);
+    assert.deepEqual(shown.body.dialog.source, { kind: 'tool', tool: 'ask_person', useId: 'use-1' });
+    assert.equal(shown.body.dialog.recipe.title, 'Which channel?');
+    assert.equal(shown.body.dialog.nodeId, 'agent');
+    const invalid = await call('POST', '/api/runs/run-tool/answer', { action: 'approve', data: { slug: 'Bad Slug', channel: ['blog'] } });
+    assert.equal(invalid.status, 422);
+    assert.deepEqual(invalid.body.errors.map(error => `${error.field}:${error.code}`), ['slug:regex']);
+    const accepted = await call('POST', '/api/runs/run-tool/answer', { action: 'approve', data: { slug: 'weekly-70', channel: ['Podcast'] } });
+    assert.equal(accepted.status, 202, JSON.stringify(accepted.body));
+    assert.equal(resumed.length, 1);
+    assert.equal(resumed[0].request.checkpointId, 'cp-tool');
+    assert.deepEqual(resumed[0].request.answer.data, { slug: 'weekly-70', channel: ['Podcast'] });
+    assert.deepEqual(resumed[0].request.answer.typed, { channel: ['Podcast'] });
 });
 
 function childEnv(extra = {}) {

@@ -1,0 +1,73 @@
+{
+  "recipe": {
+    "jgenui": 1,
+    "kind": "dashboard",
+    "catalog": "jgenui-base@0.1.0",
+    "title": "Field notes",
+    "message": "Choose a topic and run the flow.",
+    "params": {
+      "topic": {
+        "type": "text",
+        "default": "news"
+      },
+      "limit": {
+        "type": "number",
+        "default": 5
+      }
+    },
+    "data": {
+      "items": {
+        "source": "flow-last-run",
+        "query": {
+          "language": "state-path",
+          "text": "items"
+        }
+      }
+    },
+    "surface": {
+      "components": [
+        {
+          "id": "root",
+          "component": "DashboardGrid",
+          "children": [
+            "inputs",
+            "latest"
+          ]
+        },
+        {
+          "id": "inputs",
+          "component": "Row",
+          "children": [
+            "topic",
+            "limit"
+          ]
+        },
+        {
+          "id": "topic",
+          "component": "TextField",
+          "label": "Topic",
+          "value": {
+            "@path": "/params/topic"
+          }
+        },
+        {
+          "id": "limit",
+          "component": "Slider",
+          "label": "Limit",
+          "min": 1,
+          "max": 20,
+          "value": {
+            "@path": "/params/limit"
+          }
+        },
+        {
+          "id": "latest",
+          "component": "DataTable",
+          "title": "Last result",
+          "data": "items"
+        }
+      ]
+    }
+  },
+  "cannotAnswer": null
+}

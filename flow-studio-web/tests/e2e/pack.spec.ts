@@ -216,6 +216,9 @@ test.describe('Pack wizard', () => {
 
     test('what goes along, the Windows options and the runtime modes with their sizes', async ({ page }) => {
         await openWizard(page);
+        // The Home screen step (G6) follows Name and icon; without a home screen the app keeps opening the Studio.
+        await page.getByTestId('pack-next').click();
+        await expect(page.getByTestId('pack-step-home')).toBeVisible();
         await page.getByTestId('pack-next').click();
         const cargo = page.getByTestId('pack-step-cargo');
         await expect(cargo.getByTestId('pack-report-item').filter({ hasText: 'The node draft uses codex' })).toBeVisible();

@@ -19,6 +19,8 @@ export type FieldSpec =
     | { kind: 'rules'; path: string; label?: string; mode: 'router' | 'where' }
     /** The `ChoicePicker` components of a dialog surface, each with its "Accept a typed value" switch. */
     | { kind: 'choiceInputs'; path: string; label?: string }
+    /** The tools an agent step may call natively, one checkbox each (MCP servers on demand). */
+    | { kind: 'agentTools'; path: string; label?: string }
     | { kind: 'section'; label: string };
 
 const EFFECTS = ['none', 'read', 'write', 'command', 'network', 'message', 'deploy', 'custom'] as const;
@@ -62,7 +64,10 @@ const TOOLS: FieldSpec = {
 export const NODE_FIELDS: Record<FlowStudioNodeType, FieldSpec[]> = {
     input: [{ kind: 'json', path: 'input.schema' }],
     end: [],
-    agent: [{ kind: 'textarea', path: 'prompt' }, ...MODEL, ...RAG, { kind: 'section', label: 'tools' }, TOOLS, { kind: 'segmented', path: 'toolExecMode', options: ['first', 'all'], optional: true }],
+    agent: [
+        { kind: 'textarea', path: 'prompt' }, ...MODEL, ...RAG, { kind: 'section', label: 'tools' }, TOOLS, { kind: 'segmented', path: 'toolExecMode', options: ['first', 'all'], optional: true },
+        { kind: 'agentTools', path: 'agentTools' }, { kind: 'number', path: 'maxToolCalls' }
+    ],
     report: [{ kind: 'textarea', path: 'prompt' }, ...MODEL, ...RAG],
     action: [TOOLS, { kind: 'segmented', path: 'toolExecMode', options: ['first', 'all'], optional: true }],
     command: [
@@ -304,6 +309,70 @@ export const NODE_FIELDS: Record<FlowStudioNodeType, FieldSpec[]> = {
         { kind: 'map', path: 'mcp.args' },
         { kind: 'segmented', path: 'mcp.permission', options: ['read', 'write', 'network'] },
         { kind: 'text', path: 'mcp.outputPath', required: true }
+    ],
+    panel: [
+        { kind: 'text', path: 'panel.id' },
+        { kind: 'text', path: 'panel.title', required: true },
+        { kind: 'json', path: 'panel.surface' },
+        { kind: 'map', path: 'panel.data' },
+        { kind: 'chips', path: 'panel.channels', options: ['studio', 'app'] }
+    ],
+    documents: [
+        { kind: 'segmented', path: 'documents.operation', options: ['read', 'convert'] },
+        { kind: 'text', path: 'documents.path', required: true },
+        { kind: 'segmented', path: 'documents.to', options: ['pdf', 'docx', 'csv', 'xlsx'], optional: true },
+        { kind: 'text', path: 'documents.target' },
+        { kind: 'text', path: 'documents.sheet' },
+        { kind: 'text', path: 'documents.outputPath', required: true }
+    ],
+    extract: [
+        { kind: 'json', path: 'extract.schema' },
+        { kind: 'text', path: 'extract.from', required: true },
+        { kind: 'number', path: 'extract.threshold' },
+        { kind: 'textarea', path: 'extract.instructions' },
+        { kind: 'toggle', path: 'extract.review' },
+        { kind: 'chips', path: 'extract.channels', options: ['app', 'studio', 'telegram', 'cli'] },
+        { kind: 'section', label: 'model' },
+        { kind: 'profile', path: 'extract.provider.profileId' },
+        { kind: 'text', path: 'extract.provider.providerId' },
+        { kind: 'text', path: 'extract.provider.modelId' },
+        { kind: 'text', path: 'extract.outputPath', required: true }
+    ],
+    generate_document: [
+        { kind: 'segmented', path: 'generateDocument.format', options: ['pdf', 'docx', 'xlsx', 'pptx'] },
+        { kind: 'textarea', path: 'generateDocument.template' },
+        { kind: 'text', path: 'generateDocument.templatePath' },
+        { kind: 'json', path: 'generateDocument.sheets' },
+        { kind: 'text', path: 'generateDocument.target', required: true },
+        { kind: 'text', path: 'generateDocument.outputPath', required: true }
+    ],
+    knowledge: [
+        { kind: 'segmented', path: 'knowledge.operation', options: ['index', 'ask'] },
+        { kind: 'text', path: 'knowledge.index', required: true },
+        { kind: 'text', path: 'knowledge.folder' },
+        { kind: 'list', path: 'knowledge.patterns' },
+        { kind: 'textarea', path: 'knowledge.question' },
+        { kind: 'number', path: 'knowledge.limit' },
+        { kind: 'text', path: 'knowledge.embeddings.providerId' },
+        { kind: 'text', path: 'knowledge.embeddings.modelId' },
+        { kind: 'text', path: 'knowledge.outputPath', required: true }
+    ],
+    database: [
+        { kind: 'segmented', path: 'database.engine', options: ['sqlite', 'postgres', 'sqlserver', 'mysql'] },
+        { kind: 'section', label: 'connection' },
+        { kind: 'text', path: 'database.connection.file' },
+        { kind: 'text', path: 'database.connection.host' },
+        { kind: 'number', path: 'database.connection.port' },
+        { kind: 'text', path: 'database.connection.database' },
+        { kind: 'text', path: 'database.connection.user' },
+        { kind: 'text', path: 'database.connection.passwordSecret' },
+        { kind: 'toggle', path: 'database.connection.ssl' },
+        { kind: 'section', label: 'statement' },
+        { kind: 'code', path: 'database.statement', required: true },
+        { kind: 'map', path: 'database.params' },
+        { kind: 'number', path: 'database.rowLimit' },
+        { kind: 'toggle', path: 'database.changesData' },
+        { kind: 'text', path: 'database.outputPath', required: true }
     ]
 };
 

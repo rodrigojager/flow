@@ -56,6 +56,36 @@ OpenCode nor Codex is needed to configure providers and models.
   turns off when one option is cleared), and a choice input also accepts a value the person types (on Telegram,
   "Other…"), unless the author turns that off for the input (`acceptTypedValue: false`). The answer lists the typed
   values under `typed`, so later steps can tell them from listed ones.
+- **Dialogs and panels in the Studio's look**: dialogs and panels are screens of the open jgenui catalog, drawn by its
+  renderer in one theme built from the Studio's own colors, so they look like the Studio and follow its light or dark
+  mode; a packaged app carries the same theme and follows the system's mode. There is no theme to choose. Every
+  ChoicePicker of a dialog declares its `variant`: `mutuallyExclusive` for one option or `multipleSelection` for
+  several (a ChoicePicker without it is refused). A **Panel** step shows a table, chart or KPI screen built from the
+  state without waiting; a later Panel step with the same id updates it. Panels appear in the run view's Panels tab and
+  in a packaged app's panel window.
+- **Tool calling**: agent steps on Flow's own providers (OpenAI-compatible, OpenAI Responses, Anthropic and Google) call
+  tools natively, in a loop that sends results back until the model answers (at most 20 calls per step by default,
+  `maxToolCalls`). An agent lists its tools (`agentTools`): blocks that have a tool form (HTTP, Data, Chart, Notify,
+  Documents, Extract, Generate document, Knowledge, Database), the tools of the workspace's MCP connectors, and
+  `ask_person` and `show_panel`. A tool runs the same code and permission checks as its block; a tool that changes
+  something needs `tool:mutate` besides its block's permission and is never retried automatically. Codex and OpenCode
+  steps keep their own tools.
+- **Generated screens**: with the permission `ui:generate`, an agent may ask a person through a form it builds
+  (`ask_person`, which waits in Needs you like a declared dialog) or show a panel it builds (`show_panel`). Flow
+  validates every generated screen against the catalog before anyone sees it, and a run may generate up to 5 screens
+  (`budget.maxGeneratedScreens`). A generated screen worth keeping becomes a declared step of the flow with one click
+  (Keep this screen) or `flow screens keep`.
+- **Documents and data blocks**: **Documents** reads PDF, Word, Excel, CSV, Markdown, text and HTML files (no OCR: a
+  scanned page reads as empty text with a warning) and converts Markdown or HTML to PDF or Word and CSV to Excel and
+  back; **Extract** asks a model for the fields of a JSON Schema with a confidence for each, and fields under a
+  threshold wait in Needs you for a person to check them; **Generate document** writes PDF, Word and PowerPoint files
+  from a Markdown template (a Markdown image, such as a chart drawn by the Chart block, is embedded as a picture) and
+  Excel workbooks from rows of the state; **Knowledge** indexes a folder of documents
+  (full-text search, plus the provider's embeddings when it has them) and answers questions with the passages found;
+  **Database** runs one statement with named parameters on SQLite, PostgreSQL, SQL Server or MySQL, only reading
+  unless the step is marked `changesData`, with passwords kept as vault names.
+- **App home screen**: the Pack wizard's assistant builds a home screen for a packaged app from a plain description
+  (it reads the flow's last run); the app opens on it, and the Studio is one link away.
 - **Ease of use**: "What do you want to automate?" (AI authoring), templates (news monitor, study notes from a PDF,
   review of local code changes), a no-code rule builder for conditions, and "Explain this flow".
 - **`flow pack`**: turns a flow into a Windows app, as an installer or a portable `.exe`, with a name, an icon, a tray
@@ -107,6 +137,21 @@ flow presets save chapter-1 notes.graph.json --input '{"pdf":"books/chapter-1.pd
 flow pack news-monitor.graph.json --name "News Monitor" --icon newspaper --portable
 ```
 
+Documents, data, tools and screens:
+
+```powershell
+flow documents read invoices/march.pdf --json          # text, pages, tables or rows of a document
+flow documents convert notes.md --to pdf               # also html to pdf or docx, xlsx to csv, csv to xlsx
+flow documents generate --format xlsx --sheets @sheets.json --data @rows.json --target out/sales.xlsx
+flow knowledge index manuals --folder docs/manuals     # then: flow knowledge ask manuals "How do I reset it?"
+flow database query --engine sqlite --connection '{"file":"data/sales.sqlite"}' --statement "select count(*) as n from orders" --json
+flow tools list --json                                 # every tool an agent may list in agentTools
+flow panels <runId> --json                             # the panels a run showed
+flow screens keep <runId> <useId>                      # keep a generated screen as a step of the flow
+flow pack home-screen news-monitor.graph.json --message "Today's news as a table" --model openai/gpt-5-mini > home.json
+flow pack news-monitor.graph.json --name "News Monitor" --home-screen home.json --portable
+```
+
 Telegram notifications and answers use a bot of your own: store its token with `flow secrets set` and set the chat id
 in the Studio or with `POST /api/settings/channels` (`{ "telegram": { "botSecret": "TELEGRAM_BOT", "chatId": "..." } }`). MCP servers of a workspace live in
 `.flow-studio/mcp.json`; the Studio's Connectors screen adds catalog entries after you confirm the command they run.
@@ -139,7 +184,10 @@ with a dialog is saved as a template and exported in one workspace and user libr
 through `flow serve`, found waiting in the inbox, answered with a typed value and found finished in the runs list.
 `flow-studio-cli/test/webhook-chain.e2e.test.js` proves triggers and error handling together: a signed webhook starts a
 flow whose flaky HTTP step is retried and whose failing step is routed to a recovery step, the run is listed with its
-webhook origin, and its end starts a second flow through a run trigger. The
+webhook origin, and its end starts a second flow through a run trigger.
+`flow-studio-cli/test/invoice-flow.e2e.test.js` proves the document and data blocks together: an invoice PDF dropped
+in a watched folder is read, its fields are extracted by a model, the uncertain one is checked in the inbox, the
+invoice is written to an Excel workbook and inserted into SQLite, and an agent shows it in a generated panel. The
 Studio is tested with Vitest (`npm test --workspace flow-studio-web`) and Playwright (`npx playwright test` inside
 `flow-studio-web`).
 
@@ -203,6 +251,38 @@ Nem o OpenCode nem o Codex são necessários para configurar providers e modelos
   valor digitado pela pessoa (no Telegram, "Outro…"), a menos que o autor desligue isso na entrada
   (`acceptTypedValue: false`). A resposta lista os valores digitados em `typed`, para que as etapas seguintes os
   distingam dos listados.
+- **Diálogos e painéis com a cara do Studio**: diálogos e painéis são telas do catálogo aberto do jgenui, desenhadas
+  pelo seu renderizador em um único tema feito das cores do próprio Studio, então se parecem com o Studio e seguem o
+  modo claro ou escuro dele; um app empacotado leva o mesmo tema e segue o modo do sistema. Não há tema a escolher. Todo
+  ChoicePicker de um diálogo declara o seu `variant`: `mutuallyExclusive` para uma opção ou `multipleSelection` para
+  várias (um ChoicePicker sem ele é recusado). Uma etapa **Painel** mostra uma tela de tabela, gráfico ou indicadores
+  feita a partir do estado, sem esperar; uma etapa Painel posterior com o mesmo id a atualiza. Os painéis aparecem na
+  aba Painéis da execução e na janela de painel de um app empacotado.
+- **Chamada de ferramentas**: etapas de agente nos providers do próprio Flow (compatível com OpenAI, OpenAI Responses,
+  Anthropic e Google) chamam ferramentas de forma nativa, num ciclo que devolve os resultados até o modelo responder
+  (no máximo 20 chamadas por etapa por padrão, `maxToolCalls`). Um agente lista as suas ferramentas (`agentTools`):
+  blocos que têm forma de ferramenta (HTTP, Dados, Gráfico, Notificar, Documentos, Extrair, Gerar documento,
+  Conhecimento, Banco de dados), as ferramentas dos conectores MCP do workspace, e `ask_person` e `show_panel`. Uma
+  ferramenta executa o mesmo código e as mesmas verificações de permissão do seu bloco; uma ferramenta que altera algo
+  precisa de `tool:mutate` além da permissão do bloco e nunca é repetida automaticamente. Etapas Codex e OpenCode
+  mantêm as próprias ferramentas.
+- **Telas geradas**: com a permissão `ui:generate`, um agente pode perguntar a uma pessoa por um formulário que ele
+  monta (`ask_person`, que espera em Precisa de você como um diálogo declarado) ou mostrar um painel que ele monta
+  (`show_panel`). O Flow valida toda tela gerada contra o catálogo antes que alguém a veja, e uma execução pode gerar
+  até 5 telas (`budget.maxGeneratedScreens`). Uma tela gerada que valha a pena vira uma etapa declarada do fluxo com um
+  clique (Manter esta tela) ou com `flow screens keep`.
+- **Blocos de documentos e dados**: **Documentos** lê arquivos PDF, Word, Excel, CSV, Markdown, texto e HTML (sem OCR:
+  uma página escaneada vira texto vazio com um aviso) e converte Markdown ou HTML em PDF ou Word e CSV em Excel e
+  vice-versa; **Extrair** pede a um modelo os campos de um JSON Schema com a confiança de cada um, e os campos abaixo de
+  um limite esperam em Precisa de você para uma pessoa conferir; **Gerar documento** escreve arquivos PDF, Word e
+  PowerPoint a partir de um modelo Markdown (uma imagem Markdown, como um gráfico desenhado pelo bloco Gráfico, entra
+  como figura) e planilhas Excel a partir de linhas do estado; **Conhecimento** indexa
+  uma pasta de documentos (busca de texto completo, mais os embeddings do provider quando ele os tem) e responde
+  perguntas com os trechos encontrados; **Banco de dados** executa um comando com parâmetros nomeados no SQLite,
+  PostgreSQL, SQL Server ou MySQL, só lendo a menos que a etapa seja marcada `changesData`, com senhas guardadas como
+  nomes do cofre.
+- **Tela inicial do app**: o assistente do empacotamento monta uma tela inicial para o app empacotado a partir de uma
+  descrição simples (ela lê a última execução do fluxo); o app abre nela, e o Studio fica a um link de distância.
 - **Facilidade**: "O que você quer automatizar?" (criação por IA), modelos (monitor de notícias, notas de estudo de um
   PDF, revisão de mudanças locais de código), construtor de regras sem código e "Explicar este fluxo".
 - **`flow pack`**: transforma um fluxo em um app Windows (instalador ou `.exe` portátil) com nome, ícone, menu na
@@ -250,9 +330,21 @@ uma entrada reutilizável. O Telegram usa um bot seu: guarde o token com `flow s
 Os servidores MCP de um workspace ficam em `.flow-studio/mcp.json`; a tela Conectores adiciona itens do catálogo
 depois que você confirma o comando que eles executam. Referência completa: [CLI](flow-studio-cli/README.md).
 
+Documentos, dados, ferramentas e telas: `flow documents read <caminho>`, `flow documents convert <caminho> --to
+<pdf|docx|csv|xlsx>` e `flow documents generate --format <pdf|docx|xlsx|pptx>` leem, convertem e geram documentos;
+`flow knowledge index <nome> --folder <pasta>` e `flow knowledge ask <nome> <pergunta>` indexam uma pasta e respondem
+perguntas sobre ela; `flow database query --engine <sqlite|postgres|sqlserver|mysql> --connection <json> --statement
+<sql> [--changes-data]` executa um comando; `flow tools list` mostra as ferramentas que um agente pode listar;
+`flow panels <runId>` mostra os painéis de uma execução; `flow screens keep <runId> <useId>` mantém uma tela gerada
+como etapa do fluxo; `flow pack home-screen <grafo> --message <texto> --model <provider/modelo>` monta a tela inicial
+que `flow pack --home-screen <arquivo>` coloca no app. Todos aceitam `--json`.
+
 Os comandos são os mesmos em qualquer idioma; mensagens do CLI seguem o idioma do sistema (ou `FLOW_LOCALE=pt-BR`) e o
 Studio usa o idioma escolhido em Configurações (na primeira vez, o do sistema). Testes: `npm test`; `flow-studio-cli/test/template-to-inbox.e2e.test.js` prova o
 compartilhamento de templates de ponta a ponta, até a resposta digitada e a lista de execuções;
 `flow-studio-cli/test/webhook-chain.e2e.test.js` prova gatilhos e tratamento de erros juntos: um webhook assinado
 inicia um fluxo cuja etapa HTTP instável é repetida e cuja etapa com falha é desviada para uma etapa de recuperação, e o
-fim dele inicia um segundo fluxo por um gatilho de execução.
+fim dele inicia um segundo fluxo por um gatilho de execução;
+`flow-studio-cli/test/invoice-flow.e2e.test.js` prova juntos os blocos de documentos e dados: um PDF de nota colocado
+numa pasta observada é lido, os seus campos são extraídos por um modelo, o campo incerto é conferido na caixa de
+entrada, a nota é escrita numa planilha Excel e inserida no SQLite, e um agente a mostra num painel gerado.

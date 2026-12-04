@@ -41,7 +41,8 @@
         "result": "Result",
         "checkpoints": "Checkpoints",
         "effects": "Effects",
-        "history": "History"
+        "history": "History",
+        "panels": "Panels"
     },
     "live": {
         "needsYou": "Needs you",
@@ -152,5 +153,17 @@
     },
     "history": {
         "empty": "No runs of this flow yet."
+    },
+    "panels": {
+        "empty": "This run shows no panel.",
+        "from": "From {node}"
+    },
+    "screens": {
+        "generated": "Generated",
+        "keep": "Keep this screen",
+        "keeping": "Keeping…",
+        "kept": "Kept as the step {nodeId} in {graphPath}.",
+        "openEditor": "Open in the editor",
+        "keepFailed": "Could not keep the screen: {detail}"
     }
 }

@@ -1,0 +1,4 @@
+/* The packaged app's home page /app: the home screen, Flow's Run button and status line, the last run's panels. */
+.fs-app-home { max-width: 1040px; gap: 16px; }
+.fs-app-home__status { font-size: 13px; color: var(--tx2); }
+.fs-app-home__panels { display: flex; flex-direction: column; gap: 12px; }

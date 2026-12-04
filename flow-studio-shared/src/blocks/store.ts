@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { registerMessages, t } from '../i18n';
 import { FLOW_STUDIO_RULE_SET_SCHEMA } from '../rules';
+import { FLOW_TOOL_INPUT_PATH, FLOW_TOOL_RESULT_PATH } from '../types';
 import type { FlowStudioBlockHandler, FlowStudioBlockRuntime, FlowStudioContext, FlowStudioDataService, FlowStudioRuleSet, FlowStudioStoreConfig } from '../types';
-import { validateBlockConfig } from './common';
+import { pickDefined, validateBlockConfig } from './common';
 import { isRecord } from '../guards';
 
 registerMessages('blocks', {
@@ -163,6 +164,26 @@ export const storeBlock: FlowStudioBlockHandler = {
     configKey: 'store',
     configSchema: STORE_CONFIG_SCHEMA,
     effect: 'write',
+    // Only `find` reads alone; an operation not chosen yet (a tool listing) counts as a write.
+    effectOf: node => node.store?.operation === 'find' ? 'read' : 'write',
+    tool: {
+        name: 'data',
+        description: 'Reads or changes a workspace data collection kept between runs. find returns the items matching `where`; filterNew returns the given items whose key is not stored yet; insert and update store the given items by key; remove deletes the items matching `where`.',
+        inputSchema: {
+            type: 'object', additionalProperties: false, required: ['operation', 'collection'],
+            properties: {
+                operation: { type: 'string', enum: ['insert', 'find', 'filterNew', 'update', 'remove'] },
+                collection: { type: 'string', pattern: '^[a-z0-9_-]{1,64}$' },
+                key: { type: 'string', description: 'The item field that identifies an item (insert, filterNew, update).' },
+                items: { type: 'array', items: { type: 'object' }, description: 'The items of insert, filterNew and update.' },
+                where: FLOW_STUDIO_RULE_SET_SCHEMA
+            }
+        },
+        toConfig(input, fixed) {
+            const picked = pickDefined(input, ['operation', 'collection', 'key', 'where']);
+            return { ...picked, ...fixed, from: `${FLOW_TOOL_INPUT_PATH}.items`, outputPath: FLOW_TOOL_RESULT_PATH };
+        }
+    },
     authoring: {
         summary: 'Data: workspace collections kept between runs; filterNew returns the items of `from` whose key is not stored yet, insert upserts by key, find and remove select with `where` rules, retentionDays prunes old items.',
         example: { collection: 'news', operation: 'filterNew', key: 'link', from: 'news.items', outputPath: 'news.fresh' }

@@ -1,0 +1,20 @@
+{
+    "title": "Início",
+    "loading": "Carregando a tela inicial…",
+    "loadFailed": "Não foi possível carregar a tela inicial: {error}",
+    "run": "Executar",
+    "running": "Executando…",
+    "runStatus": "Execução {status}",
+    "runFailed": "A execução falhou: {error}",
+    "lastRun": "Última execução concluída em {time}",
+    "noRun": "Nenhuma execução foi concluída ainda.",
+    "status": {
+        "running": "em andamento",
+        "waiting": "aguardando uma resposta",
+        "completed": "concluída",
+        "failed": "com falha",
+        "cancelled": "cancelada"
+    },
+    "panels": "Painéis da última execução",
+    "openStudio": "Abrir o Studio"
+}

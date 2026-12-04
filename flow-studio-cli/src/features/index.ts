@@ -17,13 +17,19 @@ import { packFeature } from './pack/index';
 import { runsFeature } from './runs/index';
 import { inboxFeature } from './inbox/index';
 import { onFailureFeature } from './on-failure/index';
+import { toolsFeature } from './tools/index';
+import { panelFeature } from './panel/index';
+import { screensFeature } from './screens/index';
+import { documentsFeature } from './documents/index';
+import { knowledgeFeature } from './knowledge/index';
+import { databaseFeature } from './database/index';
 import type { FlowFeature, FlowFeatureCommand, FlowFeatureContext, FlowRouteContext, FlowRunWaitingMode } from './types';
 
 /** The plan's features, one folder each; listed once here and consulted by the CLI and the server. */
 export const FEATURES: readonly FlowFeature[] = [
     inputFeature, httpRssFeature, dataFeature, chartFeature, notifyFeature,
     mcpFeature, scheduleFeature, triggersFeature, dialogFeature, templatesFeature, packFeature, runsFeature, inboxFeature,
-    onFailureFeature
+    onFailureFeature, toolsFeature, panelFeature, screensFeature, documentsFeature, knowledgeFeature, databaseFeature
 ];
 
 /** Everything the command switch and the HTTP handler consult: host features first, then FEATURES. */

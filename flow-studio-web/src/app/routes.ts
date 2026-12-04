@@ -9,13 +9,13 @@ export interface ScreenProps {
 
 export type ScreenId =
     | 'home' | 'runs' | 'run' | 'inbox' | 'triggers' | 'templates' | 'connectors' | 'models' | 'vault' | 'pack' | 'settings'
-    | 'editor' | 'dialog';
+    | 'editor' | 'dialog' | 'panels' | 'app';
 
 export interface ScreenRoute {
     id: ScreenId;
     /** Path pattern; `:name` segments become params. */
     path: string;
-    /** `shell` screens sit inside the top bar and navigation; `bare` screens render alone (the dialog page of the host). */
+    /** `shell` screens sit inside the top bar and navigation; `bare` screens render alone (the host's dialog and panels pages). */
     chrome: 'shell' | 'bare';
     /** Present when the screen has an entry in the navigation, in this order. Its label is `shell.nav.<id>`. */
     nav?: { icon: IconName };
@@ -40,5 +40,7 @@ export const SCREEN_ROUTES: ScreenRoute[] = [
     { id: 'pack', path: '/pack', chrome: 'shell', nav: { icon: 'package' }, sample: '/pack', component: lazy(() => import('../screens/pack')) },
     { id: 'settings', path: '/settings', chrome: 'shell', nav: { icon: 'sliders' }, sample: '/settings', component: lazy(() => import('../screens/settings')) },
     { id: 'editor', path: '/editor', chrome: 'shell', navParent: 'home', sample: '/editor', component: lazy(() => import('../screens/editor')) },
-    { id: 'dialog', path: '/dialog/:runId', chrome: 'bare', sample: '/dialog/sample-run', component: lazy(() => import('../screens/dialog')) }
+    { id: 'dialog', path: '/dialog/:runId', chrome: 'bare', sample: '/dialog/sample-run', component: lazy(() => import('../screens/dialog')) },
+    { id: 'panels', path: '/panels/:runId', chrome: 'bare', sample: '/panels/sample-run', component: lazy(() => import('../screens/panels')) },
+    { id: 'app', path: '/app', chrome: 'bare', sample: '/app', component: lazy(() => import('../screens/app')) }
 ];

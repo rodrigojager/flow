@@ -283,6 +283,77 @@ Classify (2 to 12 categories, with a router by category), and Write and run code
 which declare `needs` (`code`, `browser`, `media`); `flow validate` warns when such a node's runner is neither Codex nor
 OpenCode.
 
+## Flow 2.2: jgenui dialogs and panels, tool calling, generated screens, home screen and documents
+
+**Dialogs and panels in the Studio's look.** Dialogs and panels are A2UI surfaces of the open jgenui base catalog
+(`jgenui-base@0.1.0`), validated by `@jgenui/core`, drawn in the Studio by `@jgenui/react` and the jgenui kit, and
+played as text on Telegram and in the terminal by `@jgenui/text`. They use one theme, built from the Studio's own
+tokens, so they look like the Studio and follow its light or dark mode; a packaged app carries the same theme and follows
+the system's mode. There is no theme setting. Bindings are `{ "@path": "/key" }` and function calls
+`{ "@call": "name", "args": { ... } }`, and every bound key is declared in the surface's `dataModel`. Every ChoicePicker
+declares its `variant`: `mutuallyExclusive` (one option) or `multipleSelection` (several); `flow validate` and the
+server refuse a ChoicePicker without it. The select-all control and typed values (`acceptTypedValue`) work as before.
+
+**Panels.** A Panel node (`panel: { title, surface, data?, channels? }`, `data` naming state paths of rows) shows a
+table, chart or KPI screen without waiting; a later Panel node with the same id updates it. A run keeps its panels as
+`panel.shown` events: the run view's Panels tab, a packaged app's panel window and `flow panels <runId> [--json]` show
+the last one of each.
+
+**Tool calling.** Agent steps on Flow's providers (OpenAI-compatible, OpenAI Responses, Anthropic and Google) call
+tools natively and loop until the model answers, at most `maxToolCalls` calls per step (20 by default). An agent node
+lists its tools in `agentTools` (`[{ "use": "http" }, { "use": "database", "config": { "engine": "sqlite", ... } }]`,
+where `config` fixes fields the model may not change): the blocks with a tool form (`http`, `data`, `chart`, `notify`,
+`documents`, `extract`, `generate_document`, `knowledge`, `database`), the tools of the workspace's MCP connectors,
+and `ask_person` and `show_panel`. Each tool runs its block's code with the graph's permissions; a tool that changes
+something also needs `tool:mutate` and is never retried automatically; a refused call goes back to the model as the
+tool's result. Steps on Codex and OpenCode keep the tools of their own harness. `flow tools list [--server <id>]
+[--json]` (and `GET /api/agent-tools`) lists what an agent may list.
+
+**Generated screens.** With `ui:generate` in the graph's permissions, `ask_person` (`{ title, message?, surface }` or
+`{ title, describe }`) asks a person through a form the model builds and waits in Needs you, on Telegram and in the
+terminal like a declared dialog; `show_panel` (`{ title, surface, data? }`) shows a panel without waiting. The engine
+validates each surface against the catalog and its limits before anyone sees it, and an invalid one goes back to the
+model with the problems. A run generates at most 5 screens (`budget.maxGeneratedScreens`).
+`flow screens keep <runId> <useId> [--json]` (the run view's Keep this screen, `POST /api/screens/keep`) inserts a
+generated screen into the graph as a declared Dialog or Panel node after the agent step;
+`flow screens generate --kind dialog|dashboard --describe <text> --model <provider/model> [--json]` builds a screen from
+a description.
+
+**Home screen and the Pack assistant.** The Pack wizard's assistant builds an app's home screen from a plain
+description; it may read only the flow's last run (`flow-last-run`). The same works from the terminal:
+`flow pack home-screen <graph.json> --message <text> --model <provider/model> [--recipe <home.json>] [--json]` prints
+`{ recipe }`, and `flow pack <graph.json> ... --home-screen <home.json>` freezes it into the package
+(`workspace/.flow-studio/app/home.json`, `options.home` in the manifest). The packaged app opens on it, `GET /api/app`
+answers it, and the app's self-test reports its title as `homeScreen`.
+
+**Documents and data blocks.** No block does OCR.
+
+- **Documents** (`documents: { operation: read|convert, path, to?, target?, sheet?, outputPath }`) reads pdf (text per
+  page), docx (text and tables), xlsx (sheets), csv, md, txt and html inside the file roots, and converts md or html to
+  pdf or docx, xlsx to csv and csv to xlsx. `flow documents read <path> [--sheet <name>] [--json]`,
+  `flow documents convert <path> --to <pdf|docx|csv|xlsx> [--target <path>] [--sheet <name>] [--json]`.
+- **Extract** (`extract: { schema, from, threshold?, review?, provider, outputPath }`) asks a model for the fields of a
+  JSON Schema (strings, dates, numbers, integers, booleans, enums) from a text or a document read by Documents, with a
+  confidence for each; fields under `threshold` wait in Needs you, prefilled, and the answer is merged into
+  `{ fields, confidence, reviewed, corrected }`.
+- **Generate document** (`generateDocument: { format: pdf|docx|pptx|xlsx, template? | templatePath? | sheets?, target,
+  outputPath }`) fills a Markdown template from the state (pdf, docx, pptx with one slide per `##` heading) or writes
+  rows of the state as Excel sheets. A Markdown image (`![chart]({{charts.main.png}})`, or any PNG or JPEG inside the
+  file roots) is embedded in PDF, Word and PowerPoint. `flow documents generate --format <pdf|docx|xlsx|pptx> (--template <file.md> |
+  --sheets <json|@file>) --target <path> [--data <json|@file>] [--json]`.
+- **Knowledge** (`knowledge: { operation: index|ask, index, folder?, patterns?, question?, limit?, embeddings?,
+  outputPath }`) indexes a folder into
+  `.flow-studio/knowledge/<index>.sqlite` (full-text search, plus the provider's embeddings when it has them) and
+  answers with the passages found. `flow knowledge index <name> --folder <folder> [--pattern <glob>]...
+  [--embeddings <provider>/<model>] [--json]`, `flow knowledge ask <name> <question> [--limit <n>] [--json]`.
+- **Database** (`database: { engine: sqlite|postgres|sqlserver|mysql, connection, statement, params?, changesData?,
+  rowLimit?, outputPath }`) runs one statement with named parameters (`:name`, mapped to state paths); SQLite files stay
+  inside the file roots, server passwords are vault names (`passwordSecret`). It only reads unless `changesData` is
+  true, which needs `tool:write` and records the change as a write effect; at most `rowLimit` rows (1000 by default,
+  up to 100000). `connection.ssl: true` encrypts the connection without verifying the server certificate.
+  `flow database query --engine <engine> --connection <json|@file> --statement <sql>
+  [--params <json|@file>] [--changes-data] [--row-limit <n>] [--json]`.
+
 ## Host-owned production and visual review
 
 Opt-in library modules are available to trusted hosts. They are not enabled by

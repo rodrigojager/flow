@@ -244,7 +244,8 @@ export const FLOW_STUDIO_GRAPH_SCHEMA: Record<string, unknown> = {
             properties: {
                 maxSteps: { type: 'integer', minimum: 1 }, maxDurationMs: { type: 'integer', minimum: 1 },
                 maxCostUsd: { type: 'number', minimum: 0 }, maxInputTokens: { type: 'integer', minimum: 1 },
-                maxOutputTokens: { type: 'integer', minimum: 1 }, maxParallelism: { type: 'integer', minimum: 1 }
+                maxOutputTokens: { type: 'integer', minimum: 1 }, maxParallelism: { type: 'integer', minimum: 1 },
+                maxGeneratedScreens: { type: 'integer', minimum: 0, maximum: 50 }
             }
         },
         permissions: {
@@ -378,7 +379,9 @@ export const FLOW_STUDIO_GRAPH_SCHEMA: Record<string, unknown> = {
                 description: { type: 'string' }, prompt: { type: 'string' }, condition: { type: 'string' }, next: { type: 'string' },
                 tags: { type: 'array', items: { type: 'string' } }, outputs: { type: 'object', additionalProperties: { type: 'string' } },
                 provider: { $ref: '#/$defs/runnerBinding' }, runner: { $ref: '#/$defs/runnerBinding' }, tools: { type: 'array', items: { $ref: '#/$defs/tool' } },
-                timeoutMs: { type: 'integer', minimum: 1 }, onError: { $ref: '#/$defs/onError' }, needs: { type: 'array', uniqueItems: true, items: { enum: ['code', 'browser', 'media'] } }, toolExecMode: { enum: ['first', 'all'] }, budget: { $ref: '#/$defs/budget' }, permissions: { $ref: '#/$defs/permissions' },
+                timeoutMs: { type: 'integer', minimum: 1 }, onError: { $ref: '#/$defs/onError' }, needs: { type: 'array', uniqueItems: true, items: { enum: ['code', 'browser', 'media'] } }, toolExecMode: { enum: ['first', 'all'] },
+                agentTools: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['use'], properties: { use: { type: 'string', minLength: 1 }, config: { type: 'object' } } } },
+                maxToolCalls: { type: 'integer', minimum: 1, maximum: 100 }, budget: { $ref: '#/$defs/budget' }, permissions: { $ref: '#/$defs/permissions' },
                 rag: { type: 'object', additionalProperties: false, properties: { markdown: { type: 'string' }, filePath: { type: 'string' }, maxBytes: { type: 'integer', minimum: 1 } } },
                 loop: { type: 'object', additionalProperties: false, required: ['bodyStart', 'condition', 'maxIterations'], properties: { bodyStart: { type: 'string' }, condition: { type: 'string' }, maxIterations: { type: 'integer', minimum: 1 }, breakWhen: { type: 'string' } } },
                 fork: { type: 'object', additionalProperties: false, required: ['branches', 'join'], properties: { branches: { type: 'array', minItems: 1, items: { type: 'string' } }, join: { type: 'string' }, maxConcurrency: { type: 'integer', minimum: 1 } } },

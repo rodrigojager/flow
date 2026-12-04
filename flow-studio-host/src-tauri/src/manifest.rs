@@ -9,7 +9,7 @@
 //!   "runtime": { "mode": "embedded" | "shared", "version": "1.74.0", "minVersion": "1.74.0", "entry": "flow.exe" },
 //!   "graph": "flow.graph.json",
 //!   "options": { "autostart": false, "tray": true, "notify": true, "contextMenu": [".pdf"], "contextMenuField": "file",
-//!                "panel": "edit" | "follow", "desktopShortcut": true },
+//!                "panel": "edit" | "follow", "desktopShortcut": true, "home": true },
 //!   "secrets": [{ "name": "OPENAI_API_KEY", "label": "OpenAI API key" }],
 //!   "files": [{ "path": "runtime/flow.exe", "offset": 0, "length": 10, "size": 10, "compression": "none" | "gzip", "sha256": "<hex>" }]
 //! }
@@ -104,11 +104,14 @@ pub struct AppOptions {
     pub panel: PanelMode,
     #[serde(default = "yes")]
     pub desktop_shortcut: bool,
+    /// The package carries a home screen (`workspace/.flow-studio/app/home.json`): the panel window opens `/app`.
+    #[serde(default)]
+    pub home: bool,
 }
 
 impl Default for AppOptions {
     fn default() -> Self {
-        AppOptions { autostart: false, tray: true, notify: true, context_menu: vec![], context_menu_field: None, panel: PanelMode::Edit, desktop_shortcut: true }
+        AppOptions { autostart: false, tray: true, notify: true, context_menu: vec![], context_menu_field: None, panel: PanelMode::Edit, desktop_shortcut: true, home: false }
     }
 }
 
@@ -293,6 +296,17 @@ mod tests {
         m.files[0].offset = 0;
         assert!(m.validate(6).is_err());
         m.runtime.mode = RuntimeMode::Shared;
+        assert!(m.validate(6).is_ok());
+    }
+
+    #[test]
+    fn a_home_screen_option_parses_and_defaults_to_false() {
+        assert!(!sample().options.home);
+        let mut value = serde_json::to_value(sample()).unwrap();
+        value["options"] = serde_json::json!({ "home": true });
+        let m: Manifest = serde_json::from_value(value).unwrap();
+        assert!(m.options.home);
+        assert!(m.options.tray, "the other options keep their defaults");
         assert!(m.validate(6).is_ok());
     }
 

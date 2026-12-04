@@ -38,6 +38,8 @@
   "run.status.invalid": "invalid flow",
   "notify.needsYou": "{app} needs you",
   "notify.answer": "Answer",
+  "notify.panel": "{app} has a new panel",
+  "notify.openPanel": "Open panel",
   "window.dialog": "{app}: needs you",
   "window.setup": "Set up {app}",
   "setup.title": "Set up {app}",

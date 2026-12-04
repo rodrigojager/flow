@@ -1,7 +1,8 @@
 /**
  * D1, dialog input rules: AC-D1-2 (the Studio renders select-all, "Other" with its text box and the slider's number
  * box, and the answer marks typed values) and AC-D1-5 (the inspector lists the choice inputs with "Accept a typed
- * value" on by default; a graph without the property behaves as on).
+ * value" on by default; a graph without the property behaves as on). Since 2.2 jgenui draws the inputs (G1), inside the
+ * one [data-jgenui] root whose mode and tokens follow the Studio's.
  */
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -116,9 +117,9 @@ test.describe('dialog inputs', () => {
         await box.fill('42');
         await box.press('Tab');
         await expect(box).toHaveValue('10');
-        await expect(view.getByRole('slider')).toHaveValue('10');
+        await expect(view.getByRole('slider')).toHaveAttribute('aria-valuenow', '10');
         await box.fill('7');
-        await expect(view.getByRole('slider')).toHaveValue('7');
+        await expect(view.getByRole('slider')).toHaveAttribute('aria-valuenow', '7');
 
         await view.getByRole('button', { name: 'Approve' }).click();
         await expect(view.getByTestId('dialog-outcome')).toHaveText('Answer sent: Approve.');
@@ -172,5 +173,32 @@ test.describe('dialog inputs', () => {
         const accepted = await api<{ answer: { typed?: Record<string, string[]> } }>(flowServer, 'POST', `/api/runs/${runId}/answer`, { action: 'approve', data: { tags: [], channel: ['blog'], region: ['Asia'], priority: 5 } });
         expect(accepted.status).toBe(202);
         expect(accepted.json.answer.typed).toEqual({ region: ['Asia'] });
+    });
+
+    test('the dialog follows the Studio between dark and light: its [data-jgenui] root takes the mode and the Studio tokens', async ({ page, flowServer }) => {
+        const runId = await waitingRun(flowServer, inputsGraph('dialog-inputs-theme'));
+        await page.goto(`${flowServer.studioUrl(`/dialog/${runId}`)}&theme=dark`);
+        const view = page.getByTestId('dialog-view');
+        await expect(view.getByRole('heading', { name: 'Choose' })).toBeVisible();
+        const scope = view.locator('[data-jgenui]');
+        await expect(scope).toHaveCount(1);
+        await expect(view.locator('[data-jgenui] [data-jgenui]')).toHaveCount(0);
+        const tokens = () => scope.evaluate(element => ({
+            mode: element.getAttribute('data-jgenui-mode'),
+            studio: document.documentElement.dataset.theme,
+            background: getComputedStyle(element).getPropertyValue('--jgenui-background').trim(),
+            panel: getComputedStyle(document.documentElement).getPropertyValue('--panel').trim()
+        }));
+        const panels: Record<string, string> = {};
+        for (const theme of ['light', 'dark', 'light']) {
+            // The host IDE's theme message, as app/theme.ts hears it.
+            await page.evaluate(next => window.postMessage({ type: 'flow-studio-theme', theme: next }, '*'), theme);
+            await expect(scope).toHaveAttribute('data-jgenui-mode', theme);
+            const seen = await tokens();
+            expect(seen.studio).toBe(theme);
+            expect(seen.background).toBe(seen.panel);
+            panels[theme] = seen.panel;
+        }
+        expect(panels.light).not.toBe(panels.dark);
     });
 });

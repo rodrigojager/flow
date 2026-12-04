@@ -2,6 +2,51 @@
 
 What each delivery changed and why, newest first. One entry per approved delivery, not per commit.
 
+## 2.2.0
+
+### jgenui dialogs and panels, generated screens, native tool calling, app home screen, document and data blocks (2026-12-04)
+
+- **What changed:**
+  - Dialogs are A2UI surfaces of the jgenui base catalog, drawn by jgenui's `RecipeView` in the Studio's look (one
+    `studio` theme following light or dark mode) and played in the terminal and on Telegram from jgenui's script.
+    Flow's own dialog component set and checks are gone. The jgenui open packages (core, catalog, react, kit, text,
+    generator, 0.2.0) are vendored as archives under `vendor/jgenui/` and installed from there.
+  - The Panel block shows a read-only jgenui dashboard during a run (Studio run view, the app window) without pausing.
+  - Agent steps on Flow's own providers call tools natively: `agentTools` lists blocks with a tool form (HTTP, Data,
+    Chart, Notify, Documents, Extract, Generate document, Knowledge, Database) and workspace MCP tools, with the same
+    permissions and effect rules as the block; `maxToolCalls` bounds a step; a tool call never waits for an approval;
+    `flow tools list` and the editor's Tools control show what can be listed.
+  - Generated screens: with `ui:generate`, an agent may ask the person (`ask_person`) or show a panel (`show_panel`)
+    with a surface built only from the catalog, or from a description through jgenui's generator; at most
+    `budget.maxGeneratedScreens` per run (5 by default). "Keep this screen" (`flow screens keep`) turns one into a
+    Dialog or Panel node of the graph; `flow screens generate` builds one from the command line.
+  - The Pack wizard's Home step builds each packaged app's home screen from a plain description (`flow pack
+    home-screen`); the app opens on it at `/app` instead of the authoring Studio, and the host self-test checks it.
+  - New blocks, also offered as tools: Documents (read PDF, Word, Excel, CSV, PowerPoint, Markdown, text and HTML;
+    convert between them; no OCR), Extract (fields of a JSON Schema with a confidence each; low-confidence fields wait
+    in Needs you), Generate document (PDF, Word and PowerPoint from a Markdown template with embedded images and
+    charts, Excel from rows), Knowledge (a folder indexed on SQLite full-text search, plus embeddings when the provider
+    has them) and Database (one statement with named parameters on SQLite, PostgreSQL, SQL Server or MySQL, read-only
+    unless `changesData`, passwords as vault names). CLI: `flow documents read|convert|generate`, `flow knowledge
+    index|ask`, `flow database query`, all with `--json`. Their heavy libraries load on first use.
+  - Review fixes: screens generated from a description count their model usage against the run's and node's cost and
+    token limits (failed attempts included) and stop when the run is cancelled; three blocks reuse `shortDigest`, the
+    screens command reuses the shared `isRecord`, and the database and documents commands share one JSON option
+    parser; the READMEs say that images are embedded in generated documents and that `connection.ssl` does not verify
+    the server certificate.
+- **Why:** dialogs could only use Flow's small component set and nothing unforeseen could be shown or asked; agent
+  steps without an agent CLI could not act; packaged apps opened the authoring Studio; reading, writing and searching
+  documents and querying databases needed an agent or an MCP server and cost tokens on every run (ADR-0002, ADR-0003,
+  ADR-0008, ADR-0015, ADR-0016, ADR-0017, ADR-0020).
+- **Edit an existing graph file:** every dialog ChoicePicker declares `variant`: `"mutuallyExclusive"` for one option
+  or `"multipleSelection"` for several. A ChoicePicker without it fails validation and names the component; in 2.1 a
+  missing `variant` meant several options, so add `"variant": "multipleSelection"` where that behaviour is wanted.
+  Dialogs waiting from 2.1 runs read a missing `variant` as one option: answer or cancel them before upgrading.
+  Dialog components outside the jgenui base catalog fail validation.
+- **Upgrade step:** run `npm install` from the repository root so the vendored jgenui archives in `vendor/jgenui/` are
+  installed (commit them together with `package-lock.json`; the packages are not on the npm registry, so Flow is not
+  published there), and rebuild the host (`npm run build:host`) so packaged apps open their home screen.
+
 ## 2.1.0
 
 ### Event triggers, webhooks through ngrok, error handling and AI tasks (2026-12-03)

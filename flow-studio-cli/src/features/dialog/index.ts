@@ -3,8 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import {
-    initialDialogData, t, toQuestions, writePointer,
-    type FlowStudioDialogAnswer, type FlowStudioDialogRequest, type FlowStudioDialogService
+    dialogRecipe, jgenuiCore, t,
+    type FlowStudioDialogAnswer, type FlowStudioDialogConfig, type FlowStudioDialogRequest, type FlowStudioDialogService
 } from 'flow-studio-shared';
 import type { FlowStudioRunRecord } from '../../run-store';
 import { readChannelSettings } from '../notify/settings';
@@ -208,7 +208,10 @@ const answerRoute: FlowRouteHandler = async ({ method, pathname, manager, launch
     return true;
 };
 
-/** `GET /api/runs/{id}/dialog`: the open dialog, resolved, with its questions and actions; 404 with the last answer otherwise. */
+/**
+ * `GET /api/runs/{id}/dialog`: the open dialog, resolved, as a jgenui recipe (`recipe`) with Flow's viewers, actions,
+ * channels and source; 404 with the last answer otherwise. There is no theme: the Studio draws every dialog in its own.
+ */
 const dialogRoute: FlowRouteHandler = async ({ method, pathname, manager, sendJson }) => {
     const match = RUN_DIALOG.exec(pathname);
     if (!match || match[2] !== 'dialog' || method !== 'GET') return false;
@@ -225,8 +228,8 @@ const dialogRoute: FlowRouteHandler = async ({ method, pathname, manager, sendJs
         dialog: {
             runId: open.runId, nodeId: open.nodeId, checkpointId: open.checkpointId, graphId: open.graphId,
             title: open.dialog.title, message: open.dialog.message, show: open.show.map(({ path: _path, ...viewer }) => viewer),
-            surface: open.dialog.surface, actions: open.dialog.actions, channels: open.dialog.channels,
-            questions: toQuestions(open.dialog), openedAt: open.openedAt, dueAt: open.dueAt
+            actions: open.dialog.actions, channels: open.dialog.channels, recipe: dialogRecipe(open.dialog), source: open.source,
+            openedAt: open.openedAt, dueAt: open.dueAt
         }
     });
     return true;
@@ -276,6 +279,9 @@ const dialogFileRoute: FlowRouteHandler = async ({ method, pathname, manager, fe
     createReadStream(file).pipe(response);
     return true;
 };
+
+/** The data model an answer starts from: the surface's `dataModel`, copied. */
+const initialData = (dialog: FlowStudioDialogConfig): Record<string, unknown> => structuredClone(dialog.surface?.dataModel || {});
 
 function parseSetValue(raw: string): unknown {
     try { return JSON.parse(raw) as unknown; } catch { return raw; }
@@ -330,12 +336,12 @@ const answerCommand = async (remaining: string[], ctx: FlowFeatureContext): Prom
     const fileData = file.data && typeof file.data === 'object' && !Array.isArray(file.data) ? file.data as Record<string, unknown> : typeof file.action === 'string' ? {} : file;
     const dataOption = parseAnswerData(process.argv);
     const optionData = dataOption !== undefined ? await readAnswerData(dataOption) : {};
-    let data: Record<string, unknown> = { ...(open ? initialDialogData(open.config) : {}), ...fileData, ...optionData };
+    let data: Record<string, unknown> = { ...(open ? initialData(open.config) : {}), ...fileData, ...optionData };
     for (const assignment of asList(ctx.options.set)) {
         const separator = assignment.indexOf('=');
         if (separator <= 0) throw new Error(t('dialog.command.setInvalid', { value: assignment }));
         const key = assignment.slice(0, separator).trim();
-        data = writePointer(data, key.startsWith('/') ? key : `/${key.split('.').join('/')}`, parseSetValue(assignment.slice(separator + 1)));
+        data = jgenuiCore().writePointer(data, key.startsWith('/') ? key : `/${key.split('.').join('/')}`, parseSetValue(assignment.slice(separator + 1)));
     }
     const jsonOutput = ctx.options.json === true;
     const result = await submitDialogAnswer(ctx, { manager, launch }, runId, { action, data, channel: 'cli', by: LOCAL_USER });
@@ -386,21 +392,11 @@ export const dialogFeature: FlowFeature = {
             'command.dataInvalid': 'Invalid --data: {detail}',
             'command.setInvalid': 'Invalid --set "{value}": use path=value.',
             'command.answered': 'Answered the dialog of run {runId} with "{action}".',
-            'terminal.action': 'Action',
-            'terminal.other': 'Other…',
-            'terminal.otherText': '{label}: type the value',
             'terminal.invalid': 'The answer is not valid:',
+            'terminal.noInput': 'The terminal input ended before the dialog was answered.',
             'terminal.tooManyAttempts': 'The dialog was not answered after several attempts.',
             'telegram.notConfigured': 'Telegram is not configured for this workspace: save the bot secret name and chat id in the channel settings.',
-            'telegram.actions': 'Answer "{title}":',
-            'telegram.reply': '{label}: reply to this message with the text.',
-            'telegram.adjustOnComputer': '{label}: {value} (adjust on the computer).',
             'telegram.onComputer': '{what}: open on the computer.',
-            'telegram.yes': 'Yes',
-            'telegram.no': 'No',
-            'telegram.done': 'Done',
-            'telegram.other': 'Other…',
-            'telegram.otherReply': '{label}: reply to this message with your own value.',
             'telegram.saved': 'Saved: {label}.',
             'telegram.recorded': 'Answer recorded: {action}.',
             'telegram.invalid': 'The answer is not valid yet:',
@@ -421,21 +417,11 @@ export const dialogFeature: FlowFeature = {
             'command.dataInvalid': '--data inválido: {detail}',
             'command.setInvalid': '--set inválido "{value}": use caminho=valor.',
             'command.answered': 'Diálogo da execução {runId} respondido com "{action}".',
-            'terminal.action': 'Ação',
-            'terminal.other': 'Outro…',
-            'terminal.otherText': '{label}: digite o valor',
             'terminal.invalid': 'A resposta não é válida:',
+            'terminal.noInput': 'A entrada do terminal terminou antes de o diálogo ser respondido.',
             'terminal.tooManyAttempts': 'O diálogo não foi respondido após várias tentativas.',
             'telegram.notConfigured': 'O Telegram não está configurado neste workspace: salve o nome do segredo do bot e o id do chat nas configurações de canais.',
-            'telegram.actions': 'Responda "{title}":',
-            'telegram.reply': '{label}: responda a esta mensagem com o texto.',
-            'telegram.adjustOnComputer': '{label}: {value} (ajuste no computador).',
             'telegram.onComputer': '{what}: abra no computador.',
-            'telegram.yes': 'Sim',
-            'telegram.no': 'Não',
-            'telegram.done': 'Pronto',
-            'telegram.other': 'Outro…',
-            'telegram.otherReply': '{label}: responda a esta mensagem com o seu próprio valor.',
             'telegram.saved': 'Salvo: {label}.',
             'telegram.recorded': 'Resposta registrada: {action}.',
             'telegram.invalid': 'A resposta ainda não é válida:',
@@ -453,4 +439,4 @@ export const dialogFeature: FlowFeature = {
 export { FlowDialogAnswerDesk, LOCAL_USER, lastDialogAnswer, openDialogOf } from './answer';
 export type { FlowDialogServer, FlowDialogSubmitResult, FlowOpenDialog } from './answer';
 export { FlowTelegramDialogs } from './telegram-dialogs';
-export { askDialogInTerminal, setDialogAsker } from './terminal';
+export { askDialogInTerminal, setDialogReader, type FlowDialogLineReader } from './terminal';

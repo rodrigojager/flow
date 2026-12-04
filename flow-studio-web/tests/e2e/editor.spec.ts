@@ -14,7 +14,8 @@ const PALETTE: Record<string, string> = {
     schedule: 'trigger', input: 'input', end: 'end', agent: 'agent', report: 'report', http: 'http', rss: 'rss', store: 'store', chart: 'chart',
     dialogForm: 'dialog', dialogReview: 'dialog', notify: 'notify', router: 'router', transform: 'transform', gate: 'gate', wait: 'wait', loop: 'loop',
     subgraph: 'subgraph', fork: 'fork', join: 'join', dynamic_parallel: 'dynamic_parallel', tournament: 'tournament', playbook: 'playbook',
-    context: 'context', memory_write: 'memory_write', action: 'action', command: 'command', mcp: 'mcp'
+    context: 'context', memory_write: 'memory_write', action: 'action', command: 'command', mcp: 'mcp',
+    panel: 'panel', documents: 'documents', extract: 'extract', generate_document: 'generate_document', knowledge: 'knowledge', database: 'database'
 };
 
 type Graph = { name: string; start: string; nodes: Array<Record<string, any>>; edges: Array<Record<string, any>>; triggers?: unknown[] };

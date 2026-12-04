@@ -1,0 +1,8 @@
+{
+    "title": "Panels of {flow}",
+    "titleOfRun": "Panels of run {runId}",
+    "loading": "Loading the run…",
+    "notFound": "The run {runId} was not found.",
+    "loadFailed": "The run could not be loaded: {detail}",
+    "openRun": "Open the run in the Studio"
+}

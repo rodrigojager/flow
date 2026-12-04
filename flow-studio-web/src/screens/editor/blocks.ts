@@ -52,7 +52,13 @@ export const PALETTE_ITEMS: PaletteItem[] = [
     item('memory_write'),
     item('action'),
     item('command'),
-    item('mcp')
+    item('mcp'),
+    item('panel'),
+    item('documents'),
+    item('extract'),
+    item('generate_document'),
+    item('knowledge'),
+    item('database')
 ];
 
 const preset = (id: string, icon: IconName): PaletteItem => ({ id, type: 'agent', group: 'aiTasks', icon });
@@ -164,6 +170,17 @@ function defaults(entry: PaletteItem, id: string): Partial<FlowStudioNode> {
                 ]
             }
         };
+        case 'panel': return {
+            panel: {
+                title: t('editor.defaults.panelTitle'), channels: ['studio', 'app'], data: { rows: 'flow.rows' },
+                surface: { components: [{ id: 'root', component: 'DataTable', data: 'rows' }], dataModel: {} }
+            }
+        };
+        case 'documents': return { documents: { operation: 'read', path: 'inbox/document.pdf', outputPath: 'document' } };
+        case 'extract': return { extract: { schema: { type: 'object', properties: { number: { type: 'string' }, total: { type: 'number' } }, required: ['number', 'total'] }, from: 'document', threshold: 0.8, outputPath: 'extracted' } };
+        case 'generate_document': return { generateDocument: { format: 'pdf', template: `# ${t('editor.defaults.documentHeading')}\n\n{{flow.result}}`, target: 'reports/report.pdf', outputPath: 'report' } };
+        case 'knowledge': return { knowledge: { operation: 'ask', index: 'docs', question: '{{flow.request}}', limit: 5, outputPath: 'passages' } };
+        case 'database': return { database: { engine: 'sqlite', connection: { file: 'data/data.sqlite' }, statement: 'select 1 as one', rowLimit: 1000, outputPath: 'rows' } };
         case 'mcp': return { mcp: { server: 'fetch', tool: 'fetch', args: { url: '{{input.url}}' }, permission: 'network', outputPath: 'mcp.result' } };
         default: return {};
     }

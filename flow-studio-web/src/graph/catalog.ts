@@ -40,7 +40,13 @@ export const NODE_TYPE_META: Record<FlowStudioNodeType, NodeTypeMeta> = {
     memory_write: { family: 'context', icon: 'database' },
     action: { family: 'actions', icon: 'zap' },
     command: { family: 'actions', icon: 'terminal' },
-    mcp: { family: 'connectors', icon: 'plug' }
+    mcp: { family: 'connectors', icon: 'plug' },
+    panel: { family: 'interaction', icon: 'monitor' },
+    documents: { family: 'data', icon: 'file' },
+    extract: { family: 'ai', icon: 'search' },
+    generate_document: { family: 'data', icon: 'newspaper' },
+    knowledge: { family: 'data', icon: 'book' },
+    database: { family: 'data', icon: 'database' }
 };
 
 /** Every node type, in palette order. */
@@ -64,6 +70,12 @@ export function nodeSummary(node: FlowStudioNode): string {
         case 'notify': return node.notify ? node.notify.channels.join(', ') : '';
         case 'dialog': return node.dialog?.title ?? '';
         case 'mcp': return node.mcp ? `${node.mcp.server} · ${node.mcp.tool}` : '';
+        case 'panel': return node.panel?.title ?? '';
+        case 'documents': return node.documents ? `${node.documents.operation} · ${node.documents.path}` : '';
+        case 'extract': return node.extract ? `${Object.keys((node.extract.schema?.properties as Record<string, unknown> | undefined) ?? {}).length} · ${node.extract.from}` : '';
+        case 'generate_document': return node.generateDocument ? `${node.generateDocument.format} · ${node.generateDocument.target}` : '';
+        case 'knowledge': return node.knowledge ? `${node.knowledge.operation} · ${node.knowledge.index}` : '';
+        case 'database': return node.database ? `${node.database.engine}${node.database.changesData ? ' · write' : ''}` : '';
         case 'router': return node.rules ? `${node.rules.combine} · ${node.rules.items.length}` : node.condition ?? '';
         case 'transform': return node.condition ?? '';
         case 'gate': return node.gate?.kind ?? '';

@@ -1,16 +1,17 @@
 /**
- * Renders one open dialog (ADR-0002, ADR-0003): title, message, viewers, the A2UI surface with the Flow catalog,
- * and the Flow-declared actions. Actions that validate stay disabled while a renderer check fails; the server
- * checks the answer again (`POST /api/runs/{id}/answer`) and its field errors, or "already answered", show here.
+ * Renders one open dialog (ADR-0002, ADR-0003). Flow draws the countdown, the viewers and the outcome line in its own
+ * markup; jgenui's `RecipeView`, with jgenui's base catalog and renderers, draws the recipe (title, message, surface,
+ * actions and the field errors of the last answer) inside a `ThemedScope`, in the Studio's look and mode. Actions that
+ * validate stay disabled while a check fails; the server checks the answer again (`POST /api/runs/{id}/answer`) and its
+ * field errors, or "already answered", show here.
  */
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
-import { A2uiSurface } from '@a2ui/react';
+import { useCallback, useEffect, useState } from 'react';
+import type { Answer, FieldError as RecipeFieldError } from '@jgenui/core';
+import { RecipeView } from '@jgenui/react';
 import { ApiError, type AnswerRequest, type FieldError, type OpenDialog, type RunRecord } from '../api/client';
 import { api, readSessionToken } from '../app/session';
-import { Button } from '../design';
-import { t } from '../i18n';
-import { DialogValidityContext, type DialogValidity } from './catalog';
-import { buildSurface, surfaceData } from './surface';
+import { t, useLocale } from '../i18n';
+import { ThemedScope } from './ThemedScope';
 import { Viewer, type DialogViewer, type ViewerUrl } from './Viewers';
 import './dialog.css';
 
@@ -38,8 +39,6 @@ export interface DialogViewProps {
 
 type Outcome = { tone: 'ok' | 'error'; text: string };
 
-const skipsChecks = (action: DialogAction) => action.skipValidation === true || action.validates === false;
-
 export function primaryAction(actions: DialogAction[]): DialogAction | undefined {
     return actions.find(action => action.style === 'primary') ?? actions[0];
 }
@@ -66,9 +65,7 @@ export function formatRemaining(ms: number): string {
 
 export function DialogView({ dialog, channel, onAnswered, enterSubmits, headingLevel = 2 }: DialogViewProps) {
     const identity = `${dialog.runId}:${dialog.nodeId}:${dialog.openedAt}`;
-    // The surface is built once per opened dialog; it owns the data model the person edits.
-    const built = useMemo(() => buildSurface(dialog.surface), [identity]); // eslint-disable-line react-hooks/exhaustive-deps
-    const [invalid, setInvalid] = useState<Record<string, true>>({});
+    const lang = useLocale();
     const [busy, setBusy] = useState<string>();
     const [fieldErrors, setFieldErrors] = useState<FieldError[]>([]);
     const [outcome, setOutcome] = useState<Outcome>();
@@ -76,34 +73,21 @@ export function DialogView({ dialog, channel, onAnswered, enterSubmits, headingL
     const now = useNow(Boolean(dialog.dueAt) && !answered);
 
     useEffect(() => {
-        setInvalid({});
         setFieldErrors([]);
         setOutcome(undefined);
         setAnswered(false);
     }, [identity]);
 
-    const validity = useMemo<DialogValidity>(() => ({
-        report(key, valid) {
-            setInvalid(current => {
-                if (valid === !current[key]) return current;
-                const next = { ...current };
-                if (valid) delete next[key];
-                else next[key] = true;
-                return next;
-            });
-        }
-    }), []);
-    const checksFail = Object.keys(invalid).length > 0;
     const viewerUrl = useCallback<ViewerUrl>(url => (url.startsWith('/') ? api().url(url, { token: readSessionToken() }) : url), []);
 
-    const submit = useCallback(async (action: DialogAction) => {
-        if (busy || answered) return;
-        if (!skipsChecks(action) && checksFail) return;
+    const submit = useCallback(async (answer: Answer) => {
+        const action = dialog.actions.find(item => item.id === answer.action);
+        if (busy || answered || !action) return;
         setBusy(action.id);
         setFieldErrors([]);
         setOutcome(undefined);
         try {
-            const response = await api().answer(dialog.runId, { action: action.id, data: surfaceData(built.surface, dialog.surface?.dataModel), nodeId: dialog.nodeId, channel });
+            const response = await api().answer(dialog.runId, { action: action.id, data: answer.data, nodeId: dialog.nodeId, channel });
             setAnswered(true);
             setOutcome({ tone: 'ok', text: t('dialog.view.answered', { action: action.label }) });
             onAnswered?.(response.ok ? response.run : undefined);
@@ -121,70 +105,38 @@ export function DialogView({ dialog, channel, onAnswered, enterSubmits, headingL
         } finally {
             setBusy(undefined);
         }
-    }, [answered, built.surface, busy, channel, checksFail, dialog, onAnswered]);
-
-    const primary = primaryAction(dialog.actions);
-    const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-        if (!enterSubmits || event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.altKey || !primary) return;
-        const target = event.target as HTMLElement;
-        if (target.tagName === 'TEXTAREA' || target.tagName === 'BUTTON' || target.tagName === 'A') return;
-        event.preventDefault();
-        void submit(primary);
-    };
+    }, [answered, busy, channel, dialog, onAnswered]);
 
     const dueMs = dialog.dueAt ? Date.parse(dialog.dueAt) - now : undefined;
-    const Heading = `h${headingLevel}` as 'h2';
-    const titleId = `dialog-title-${dialog.nodeId}`;
     return (
-        <section className="fs-dialog" aria-labelledby={titleId} data-testid="dialog-view" onKeyDown={onKeyDown}>
-            <header className="fs-dialog__head">
-                <Heading id={titleId} className="fs-dialog__title">{dialog.title}</Heading>
-                {dueMs !== undefined && Number.isFinite(dueMs) ? (
-                    <span className="fs-dialog__due" data-testid="dialog-due">
-                        {dueMs > 0 ? t('dialog.view.due', { remaining: formatRemaining(dueMs) }) : t('dialog.view.overdue')}
-                    </span>
-                ) : null}
-            </header>
-            {dialog.message ? <p className="fs-dialog__message">{dialog.message}</p> : null}
+        <section className="fs-dialog" data-testid="dialog-view">
+            {dueMs !== undefined && Number.isFinite(dueMs) ? (
+                <p className="fs-dialog__due" data-testid="dialog-due">
+                    {dueMs > 0 ? t('dialog.view.due', { remaining: formatRemaining(dueMs) }) : t('dialog.view.overdue')}
+                </p>
+            ) : null}
             {dialog.show.length ? (
                 <div className="fs-dialog__viewers">
-                    {dialog.show.map((viewer, index) => <Viewer key={`${viewer.kind}-${index}`} viewer={viewer} viewerUrl={viewerUrl} headingLevel={headingLevel + 1} />)}
+                    {/* The viewers come before the recipe's title: their headings start at its level, never at the page's h1. */}
+                    {dialog.show.map((viewer, index) => <Viewer key={`${viewer.kind}-${index}`} viewer={viewer} viewerUrl={viewerUrl} headingLevel={Math.max(headingLevel, 2)} />)}
                 </div>
             ) : null}
-            {built.surface ? (
-                <DialogValidityContext.Provider value={validity}>
-                    <div className="fs-dialog__surface" data-testid="dialog-surface">
-                        <A2uiSurface key={identity} surface={built.surface} />
-                    </div>
-                </DialogValidityContext.Provider>
-            ) : null}
-            {built.problems.length ? (
-                <div className="fs-dialog__problems" role="alert">
-                    <strong>{t('dialog.view.surfaceProblems')}</strong>
-                    <ul>{built.problems.map((problem, index) => <li key={index}>{problem}</li>)}</ul>
-                </div>
-            ) : null}
-            {fieldErrors.length ? (
-                <ul className="fs-dialog__errors" role="alert" data-testid="dialog-field-errors">
-                    {fieldErrors.map((error, index) => <li key={index}>{error.field ? <strong>{error.field}: </strong> : null}{error.message}</li>)}
-                </ul>
-            ) : null}
-            <footer className="fs-dialog__actions">
-                {dialog.actions.map(action => (
-                    <Button
-                        key={action.id}
-                        variant={action.style === 'primary' ? 'primary' : action.style === 'danger' ? 'danger' : 'default'}
-                        disabled={answered || Boolean(busy) || (!skipsChecks(action) && checksFail)}
-                        onClick={() => void submit(action)}
-                        data-action={action.id}
-                    >
-                        {busy === action.id ? t('dialog.view.sending') : action.label}
-                    </Button>
-                ))}
-                {checksFail && !answered ? <span className="fs-dialog__hint">{t('dialog.view.checksPending')}</span> : null}
-            </footer>
+            <ThemedScope className="fs-dialog__scope">
+                {portal => (
+                    <RecipeView
+                        key={identity}
+                        recipe={dialog.recipe}
+                        fieldErrors={fieldErrors as RecipeFieldError[]}
+                        busy={answered ? true : busy}
+                        lang={lang}
+                        onAction={answer => void submit(answer)}
+                        enterSubmits={enterSubmits}
+                        headingLevel={headingLevel}
+                        portalContainer={portal}
+                    />
+                )}
+            </ThemedScope>
             {outcome ? <p className={`fs-dialog__outcome fs-dialog__outcome--${outcome.tone}`} role="status" data-testid="dialog-outcome">{outcome.text}</p> : null}
         </section>
     );
 }
-

@@ -1,0 +1,35 @@
+{
+    "label": "Tools the model may call",
+    "help": "Only on Flow's own providers; Codex and OpenCode keep their own tools. A tool that changes something needs the permission tool:mutate.",
+    "loading": "Loading tools…",
+    "loadFailed": "The tools could not be loaded: {error}",
+    "servers": "MCP servers",
+    "showServer": "Show tools",
+    "hideServer": "Hide tools",
+    "loadingServer": "Loading…",
+    "serverFailed": "This server did not list its tools: {error}",
+    "serverEmpty": "This server offers no tools.",
+    "notLoaded": "Listed; its server's tools are not loaded.",
+    "config": "Fixed settings (JSON, needs: {keys})",
+    "blocks": {
+        "http": "Sends one HTTP request to an allowed host and returns the response.",
+        "store": "Reads or changes a workspace data collection.",
+        "chart": "Draws rows as a chart or a table and saves the files.",
+        "notify": "Sends a notification to the channels you choose.",
+        "documents": "Reads a document file, or converts one to PDF, Word, CSV or Excel.",
+        "extract": "Extracts the fields of a schema from a text with a model, with a confidence for each.",
+        "generate_document": "Writes a PDF, Word or PowerPoint file from a Markdown template, or rows as an Excel workbook.",
+        "knowledge": "Answers a question with the passages found in an indexed folder of documents.",
+        "database": "Runs one SQL statement on a database; it only reads unless the author allows changes."
+    },
+    "effect": {
+        "none": "no effect",
+        "read": "reads",
+        "write": "writes",
+        "command": "command",
+        "network": "network",
+        "message": "message",
+        "deploy": "deploy",
+        "custom": "custom"
+    }
+}

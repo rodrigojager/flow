@@ -2,7 +2,8 @@ import { registerMessages, t } from '../i18n';
 import type { FlowStudioBlockHandler, FlowStudioEffectKind, FlowStudioMcpConfig } from '../types';
 import { validateBlockConfig } from './common';
 import { shortDigest } from './http';
-import { writeStatePath } from './store';
+import { readStatePath, writeStatePath } from './store';
+import { isRecord } from '../guards';
 
 registerMessages('blocks', {
     en: {
@@ -24,7 +25,8 @@ export const MCP_CONFIG_SCHEMA: Record<string, unknown> = {
         tool: { type: 'string', minLength: 1 },
         args: { type: 'object', additionalProperties: { type: 'string' } },
         permission: { enum: ['read', 'write', 'network'] },
-        outputPath: { type: 'string', minLength: 1 }
+        outputPath: { type: 'string', minLength: 1 },
+        argsFrom: { type: 'string', minLength: 1 }
     }
 };
 
@@ -53,6 +55,8 @@ export const mcpBlock: FlowStudioBlockHandler = {
     configKey: 'mcp',
     configSchema: MCP_CONFIG_SCHEMA,
     effect: 'custom',
+    // The declared permission is the effect: a `read` server call may be retried, the others may not.
+    effectOf: node => node.mcp?.permission === 'read' || node.mcp?.permission === 'write' || node.mcp?.permission === 'network' ? node.mcp.permission : 'custom',
     authoring: {
         summary: 'MCP tool: calls a tool of a workspace MCP server (.flow-studio/mcp.json, added from the connector catalog) with string arguments that may hold placeholders; permission read, write or network must be allowed as "tool:<permission>"; writes the tool result to outputPath.',
         example: { server: 'fetch', tool: 'fetch', args: { url: '{{input.url}}' }, permission: 'network', outputPath: 'mcp.result' }
@@ -74,6 +78,9 @@ export const mcpBlock: FlowStudioBlockHandler = {
         if (!service && !runtime.simulation) throw new Error(runtime.t('blocks.serviceMissing', { type: 'mcp', service: 'mcp' }));
         const args: Record<string, unknown> = {};
         for (const [name, value] of Object.entries(config.args || {})) args[name] = runtime.resolveTemplate(value, context);
+        // A tool call lays the model's input (an object in state) over the declared arguments.
+        const laid = config.argsFrom ? readStatePath(context, config.argsFrom) : undefined;
+        if (isRecord(laid)) Object.assign(args, laid);
         await runtime.authorize(mcpPermission(config));
         const kind: FlowStudioEffectKind = config.permission;
         const result = await runtime.withEffect(

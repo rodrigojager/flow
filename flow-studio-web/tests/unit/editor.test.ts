@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { FlowStudioGraph } from 'flow-studio-shared';
+import { blockHandlerFor, validateBlockConfig, type FlowStudioGraph } from 'flow-studio-shared';
 import { NODE_TYPES } from '../../src/graph/catalog';
 import { edgeKeys, findFreePosition, issueTarget, NODE_HEIGHT, NODE_WIDTH } from '../../src/graph/model';
 import { allFieldLabelKeys, allSectionKeys, NODE_FIELDS } from '../../src/screens/editor/fields';
 import { connect, duplicateNode, removeSelection, updateTrigger } from '../../src/screens/editor/graphOps';
+import { createNode, paletteItem } from '../../src/screens/editor/blocks';
 
 const catalog = (locale: string, bundle: string) => JSON.parse(readFileSync(new URL(`../../src/i18n/${locale}/${bundle}.json`, import.meta.url), 'utf-8'));
 
@@ -23,7 +24,19 @@ const graph = (): FlowStudioGraph => ({
 describe('editor field catalog', () => {
     it('has an inspector for every node type', () => {
         expect(Object.keys(NODE_FIELDS).sort()).toEqual([...NODE_TYPES].sort());
-        expect(NODE_TYPES).toHaveLength(26);
+        expect(NODE_TYPES).toHaveLength(32);
+    });
+
+    it('starts each run-2 block with a config its schema accepts', () => {
+        for (const type of ['panel', 'documents', 'extract', 'generate_document', 'knowledge', 'database'] as const) {
+            const entry = paletteItem(type)!;
+            expect(entry.type, type).toBe(type);
+            const node = createNode(graph(), entry, { x: 0, y: 0 });
+            const handler = blockHandlerFor(type)!;
+            const issues: string[] = [];
+            validateBlockConfig(handler, node, (_kind, _code, message) => issues.push(message));
+            expect(issues, type).toEqual([]);
+        }
     });
 
     it('labels every field and section in English and pt-BR', () => {

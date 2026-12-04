@@ -7,6 +7,7 @@ import { Button, Chips, Field, MappingTable, Segmented, Toggle, type MappingRow 
 import { t } from '../../i18n';
 import { fieldLabelKey, type FieldSpec } from './fields';
 import { RuleBuilder } from './RuleBuilder';
+import { AgentToolsControl } from './AgentToolsControl';
 
 export interface FieldEnvironment {
     /** Owner id used in undo coalescing keys (node id). */
@@ -55,7 +56,7 @@ export function setPath<T extends Bag>(target: T, path: string, value: unknown):
 
 const textValue = (value: unknown) => (value === undefined || value === null ? '' : typeof value === 'string' ? value : JSON.stringify(value));
 
-function JsonControl({ value, onChange, label, testId }: { value: unknown; onChange(value: unknown): void; label: string; testId: string }) {
+export function JsonControl({ value, onChange, label, testId }: { value: unknown; onChange(value: unknown): void; label: string; testId: string }) {
     const serialized = value === undefined ? '' : JSON.stringify(value, null, 2);
     const [text, setText] = useState(serialized);
     const [error, setError] = useState<string>();
@@ -282,6 +283,8 @@ function Control({ spec, target, item, scope, onChange }: { spec: Exclude<FieldS
             return <ObjectsControl spec={spec} label={label} testId={testId} scope={scope} value={value} onChange={(next, path) => set(next, path ?? scope)} />;
         case 'choiceInputs':
             return <ChoiceInputsControl label={label} testId={testId} value={value} onChange={set} />;
+        case 'agentTools':
+            return <AgentToolsControl testId={testId} value={value} onChange={set} />;
         case 'rules':
             return <RuleBuilder mode={spec.mode} target={target} path={spec.path} label={label} onChange={next => onChange(next, scope)} />;
     }

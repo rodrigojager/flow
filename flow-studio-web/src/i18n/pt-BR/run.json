@@ -41,7 +41,8 @@
         "result": "Resultado",
         "checkpoints": "Checkpoints",
         "effects": "Efeitos",
-        "history": "Histórico"
+        "history": "Histórico",
+        "panels": "Painéis"
     },
     "live": {
         "needsYou": "Precisa de você",
@@ -152,5 +153,17 @@
     },
     "history": {
         "empty": "Nenhuma execução deste fluxo ainda."
+    },
+    "panels": {
+        "empty": "Esta execução não mostra nenhum painel.",
+        "from": "De {node}"
+    },
+    "screens": {
+        "generated": "Gerada",
+        "keep": "Manter esta tela",
+        "keeping": "Mantendo…",
+        "kept": "Mantida como o passo {nodeId} em {graphPath}.",
+        "openEditor": "Abrir no editor",
+        "keepFailed": "Não foi possível manter a tela: {detail}"
     }
 }

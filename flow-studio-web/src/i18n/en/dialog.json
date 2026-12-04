@@ -15,19 +15,8 @@
         "answered": "Answer sent: {action}.",
         "invalid": "The answer was not accepted. Fix the fields below.",
         "failed": "Could not send the answer: {detail}",
-        "sending": "Sending…",
-        "checksPending": "Fill the required fields to continue.",
         "due": "Answer within {remaining}",
-        "overdue": "The time to answer is over",
-        "surfaceProblems": "Part of this dialog could not be shown:",
-        "filePlaceholder": "Path of a file in the workspace"
-    },
-    "input": {
-        "selectAll": "Select all",
-        "other": "Other",
-        "otherLabel": "{label}: your own value",
-        "otherPlaceholder": "Type a value",
-        "sliderNumber": "Exact value"
+        "overdue": "The time to answer is over"
     },
     "viewer": {
         "kinds": {

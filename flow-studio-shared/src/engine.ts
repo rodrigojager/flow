@@ -14,6 +14,10 @@ import { validateDialogAnswer, type FlowDialogFieldError } from './dialog/index'
 import { validateGraphTriggers } from './triggers';
 import { isRecord } from './guards';
 import { validateRouterRules } from './rules';
+import Ajv2020, { type ValidateFunction } from 'ajv/dist/2020';
+import { agentToolEntries, agentToolListingEffect, mcpToolConfig, toolBlockNode, toolResultContent, validateAgentTools, type FlowAgentToolEntry } from './tools';
+import { FLOW_SCREEN_DEFAULT_CHANNELS, generatedDialog, generatedPanel } from './screens';
+import { FLOW_AGENT_MAX_TOOL_CALLS, FLOW_MAX_GENERATED_SCREENS, FLOW_SCREEN_TOOLS, FLOW_TOOL_INPUT_PATH, FLOW_TOOL_RESULT_PATH } from './types';
 import type {
     FlowStudioArtifact,
     FlowStudioBlockHandler,
@@ -25,6 +29,9 @@ import type {
     FlowStudioContextPack,
     FlowStudioDialogAnswer,
     FlowStudioDialogConfig,
+    FlowStudioDialogChannel,
+    FlowStudioDialogWait,
+    FlowStudioPanelShown,
     FlowStudioConcurrencyLimiter,
     FlowStudioEdge,
     FlowStudioEffectKind,
@@ -36,6 +43,8 @@ import type {
     FlowStudioJoinConfig,
     FlowStudioInteractionEnvelope,
     FlowStudioModelProfile,
+    FlowStudioModelReply,
+    FlowStudioModelRequest,
     FlowStudioMemoryApproval,
     FlowStudioMemoryCandidate,
     FlowStudioNode,
@@ -55,9 +64,15 @@ import type {
     FlowStudioRunResult,
     FlowStudioRunStatus,
     FlowStudioStepLedger,
+    FlowStudioAgentLoopState,
+    FlowStudioBlockToolForm,
     FlowStudioToolAdapter,
     FlowStudioToolBinding,
     FlowStudioToolDecision,
+    FlowStudioToolResult,
+    FlowStudioToolSpec,
+    FlowStudioToolTurn,
+    FlowStudioToolUse,
     FlowStudioUsage,
     FlowStudioValidationIssue,
     FlowStudioValidationResult,
@@ -460,6 +475,11 @@ function validateFlowStudioGraphInternal(graph: FlowStudioGraph, seen: Set<FlowS
         blockHandlerFor(node.type)?.validate(node, (kind, code, message, relativePath) => {
             issues.push({ kind, code, message, path: relativePath ? `${base}/${relativePath}` : base });
         }, graph);
+        if (node.type === 'agent' || node.type === 'report') {
+            validateAgentTools(node, graph, (kind, code, message, relativePath) => {
+                issues.push({ kind, code, message, path: relativePath ? `${base}/${relativePath}` : base });
+            });
+        }
 
         for (const tool of node.tools || []) {
             if (!tool.id?.trim() || !tool.command?.trim()) error('tool.invalid', msg('validation.toolInvalid', { nodeId: node.id }), `${base}/tools`);
@@ -647,6 +667,29 @@ interface ExecutionOutcome {
 }
 
 /** The result of one node's work: `nextNodeId` undefined ends the path; `terminal` ends the run. */
+/** The adapter, model and binding an agent step's turns go to; `index` is the binding's place in the fallback list. */
+interface AgentTarget {
+    model: FlowStudioModelProfile | undefined;
+    binding: FlowStudioRunnerBinding;
+    adapter: FlowStudioRunnerAdapter;
+    index: number;
+}
+
+/** What every turn of one agent step shares. */
+interface AgentStep {
+    bindings: FlowStudioRunnerBinding[];
+    entries: FlowAgentToolEntry[];
+    call(target: Omit<AgentTarget, 'index'>, turns: FlowStudioToolTurn[]): Promise<FlowStudioRunnerOutput>;
+    resolve(binding: FlowStudioRunnerBinding): Omit<AgentTarget, 'index'>;
+}
+
+/** What a screen tool needs to pause its step: the loop to save and the binding that asked. */
+interface ScreenCallState {
+    loop: FlowStudioAgentLoopState;
+    binding: FlowStudioRunnerBinding;
+    bindingIndex: number;
+}
+
 interface NodeStep {
     context: FlowStudioContext;
     nextNodeId?: string;
@@ -764,6 +807,8 @@ class FlowStudioRuntime {
     private statusMessage?: string;
     private error?: string;
     private waiting?: FlowStudioRunResult['waiting'];
+    /** Screens generated in this run (`ask_person`, `show_panel`); kept in checkpoint metadata as `generatedScreens`. */
+    private generatedScreens = 0;
 
     constructor(private readonly request: FlowStudioRunRequest) {
         this.graph = request.graph;
@@ -786,6 +831,7 @@ class FlowStudioRuntime {
         this.structurallyScopedNodes = collectStructuredInteriorNodes(this.graph, this.outgoing);
         this.modelProfiles = resolveModelProfiles(this.graph, request.modelProfiles);
         this.effects = clone(request.effects || request.resume?.checkpoint.effects || []);
+        this.generatedScreens = readGeneratedScreens(request.resume?.checkpoint.metadata);
         const internalRequest = Boolean((request as InternalFlowStudioRunRequest)[INTERNAL_RUN_REQUEST]);
         this.recordMemoryApprovals(request.memoryApprovals, internalRequest ? 'internal' : 'host', internalRequest);
     }
@@ -861,7 +907,7 @@ class FlowStudioRuntime {
                 if (!answer || rejected) {
                     const waitingContext = clone(resume.checkpoint.context);
                     const checkpoint = await this.refreshWaitingCheckpoint(resume.checkpoint, waitingContext);
-                    if (rejected) this.emit('node.output', checkpoint.nodeId, undefined, t('dialog.event.invalid', { title: this.nodeById.get(checkpoint.nodeId)?.dialog?.title || checkpoint.nodeId, errors: rejected.map(error => error.message).join(' ') }), { errors: rejected });
+                    if (rejected) this.emit('node.output', checkpoint.nodeId, undefined, t('dialog.event.invalid', { title: this.dialogOf(resume.checkpoint)?.title || checkpoint.nodeId, errors: rejected.map(error => error.message).join(' ') }), { errors: rejected });
                     throw new WaitingSignal(t('engine.dialogWaiting'), waitingContext, {
                         nodeId: checkpoint.nodeId,
                         kind: 'dialog',
@@ -869,7 +915,7 @@ class FlowStudioRuntime {
                         detail: { ...checkpoint.metadata, interaction: readInteractionEnvelope(checkpoint.metadata), ...(rejected ? { answerErrors: rejected } : {}) }
                     });
                 }
-                const outcome = await this.resumeDialog(resume.checkpoint, context, answer);
+                const outcome = await this.resumeDialogCheckpoint(resume.checkpoint, context, answer);
                 context = outcome.context;
             } else if (resume?.checkpoint.reason === 'gate') {
                 if (!resume.gate) {
@@ -1137,48 +1183,73 @@ class FlowStudioRuntime {
 
     private async runAgent(node: FlowStudioNode, context: FlowStudioContext, signal = this.request.signal): Promise<FlowStudioContext> {
         await this.authorizePermission(node, 'runner:invoke', context, signal);
-        const primary = normalizeBinding(node.runner || node.provider || this.request.defaultProvider || { providerId: 'opencode' });
-        const bindings = flattenRunnerBindings(primary);
-        const prompt = renderPrompt(node.prompt || '', context);
-        const rag = await renderRag(node, context, this.graph.permissions, this.request.workspaceRoot);
+        const step = await this.agentStep(node, context, signal);
         let output: FlowStudioRunnerOutput | undefined;
-        let selectedModel: FlowStudioModelProfile | undefined;
-        let selectedBinding: FlowStudioRunnerBinding | undefined;
+        let selected: AgentTarget | undefined;
         let lastError: unknown;
-        for (const [index, binding] of bindings.entries()) {
-            selectedModel = resolveModel(binding, this.modelProfiles);
-            const effectiveBinding: FlowStudioRunnerBinding = {
-                ...binding,
-                runnerId: binding.runnerId || selectedModel?.runnerId,
-                providerId: binding.providerId || selectedModel?.providerId || 'opencode',
-                modelId: binding.modelId || selectedModel?.modelId,
-                reasoningEffort: binding.reasoningEffort || selectedModel?.reasonDefault,
-                serviceTier: binding.serviceTier || selectedModel?.serviceTierDefault
-            };
-            if (!effectiveBinding.sessionId) effectiveBinding.sessionId = this.runnerSessions[node.id]?.[runnerSessionKey(effectiveBinding)];
-            const adapter = resolveRunnerAdapter(this.request.runnerAdapters || this.request.providerAdapters || {}, effectiveBinding, selectedModel)
-                || (this.request.simulationMode ? defaultProviderAdapter : unavailableRunnerAdapter);
+        for (const [index, binding] of step.bindings.entries()) {
+            const target = step.resolve(binding);
             try {
-                output = await this.concurrencyLimiter.run(() => withAbortableTimeout(attemptSignal => adapter({
-                    node, graph: isEmbeddedJudge(node) ? judgeVisibleGraph(this.graph, node, this.request.workspaceRoot) : this.graph, runId: this.runId, context: clone(context), input: node.id.includes('::') ? clone(context) : clone(this.request.input || {}),
-                    prompt: `${prompt}${rag}`, runner: effectiveBinding, model: selectedModel,
-                    signal: attemptSignal, onEvent: event => this.forwardAdapterEvent(node.id, event)
-                }), this.nodeRuntimeTimeout(node, node.timeoutMs, binding.timeoutMs), signal), signal);
-                selectedBinding = effectiveBinding;
+                output = await step.call(target, []);
+                selected = { ...target, index };
                 break;
             } catch (caught) {
                 if (isAbortError(caught) || signal?.aborted) throw caught;
                 lastError = caught;
-                if (index < bindings.length - 1) this.emit('node.requeued', node.id, undefined, msg('event.runnerFallback', { providerId: binding.providerId, fallbackId: bindings[index + 1].providerId }));
+                if (index < step.bindings.length - 1) this.emit('node.requeued', node.id, undefined, msg('event.runnerFallback', { providerId: binding.providerId, fallbackId: step.bindings[index + 1].providerId }));
             }
         }
-        if (!output) throw lastError instanceof Error ? lastError : new Error(msg('error.noRunner', { nodeLabel: node.label }));
+        if (!output || !selected) throw lastError instanceof Error ? lastError : new Error(msg('error.noRunner', { nodeLabel: node.label }));
+        if (output.toolUses?.length) output = await this.runAgentToolLoop(node, context, output, { turns: [], calls: 0 }, step, selected, signal);
+        return this.finishAgent(node, context, output, selected, signal);
+    }
+
+    /**
+     * What every model turn of an agent step shares: its bindings, its tools, and how one turn calls an adapter.
+     * `literalPrompt` is sent as it is, without placeholders or RAG (a block asking the model, `askModel`).
+     */
+    private async agentStep(node: FlowStudioNode, context: FlowStudioContext, signal: AbortSignal | undefined, literalPrompt?: string): Promise<AgentStep> {
+        const primary = normalizeBinding(node.runner || node.provider || this.request.defaultProvider || { providerId: 'opencode' });
+        const bindings = flattenRunnerBindings(primary);
+        const prompt = literalPrompt ?? renderPrompt(node.prompt || '', context);
+        const rag = literalPrompt === undefined ? await renderRag(node, context, this.graph.permissions, this.request.workspaceRoot) : '';
+        const entries = node.agentTools?.length || node.tools?.length ? await agentToolEntries(node, this.request.services || {}, signal) : [];
+        // One adapter call speaks one turn; Codex and OpenCode keep their own harness tools and get none (ADR-0017).
+        const call = (target: Omit<AgentTarget, 'index'>, turns: FlowStudioToolTurn[]): Promise<FlowStudioRunnerOutput> => {
+            const native = entries.length > 0 && !this.runsOnHarness(target.binding, target.model);
+            return this.concurrencyLimiter.run(() => withAbortableTimeout(attemptSignal => target.adapter({
+                node, graph: isEmbeddedJudge(node) ? judgeVisibleGraph(this.graph, node, this.request.workspaceRoot) : this.graph, runId: this.runId, context: clone(context), input: node.id.includes('::') ? clone(context) : clone(this.request.input || {}),
+                prompt: `${prompt}${rag}`, runner: target.binding, model: target.model,
+                signal: attemptSignal, onEvent: event => this.forwardAdapterEvent(node.id, event),
+                ...(native ? { tools: entries.map(entry => clone(entry.spec)), turns: clone(turns) } : {})
+            }), this.nodeRuntimeTimeout(node, node.timeoutMs, target.binding.timeoutMs), signal), signal);
+        };
+        const resolve = (binding: FlowStudioRunnerBinding): Omit<AgentTarget, 'index'> => {
+            const model = resolveModel(binding, this.modelProfiles);
+            const effective: FlowStudioRunnerBinding = {
+                ...binding,
+                runnerId: binding.runnerId || model?.runnerId,
+                providerId: binding.providerId || model?.providerId || 'opencode',
+                modelId: binding.modelId || model?.modelId,
+                reasoningEffort: binding.reasoningEffort || model?.reasonDefault,
+                serviceTier: binding.serviceTier || model?.serviceTierDefault
+            };
+            if (!effective.sessionId) effective.sessionId = this.runnerSessions[node.id]?.[runnerSessionKey(effective)];
+            const adapter = resolveRunnerAdapter(this.request.runnerAdapters || this.request.providerAdapters || {}, effective, model)
+                || (this.request.simulationMode ? defaultProviderAdapter : unavailableRunnerAdapter);
+            return { model, binding: effective, adapter };
+        };
+        return { bindings, entries, call, resolve };
+    }
+
+    /** The end of an agent step: its final answer's outputs, declared tool calls and events. */
+    private async finishAgent(node: FlowStudioNode, context: FlowStudioContext, output: FlowStudioRunnerOutput, selected: AgentTarget, signal = this.request.signal): Promise<FlowStudioContext> {
         assertNoReservedRoot(output.output, msg('label.runnerOutput', { nodeId: node.id }));
-        this.consumeRunnerOutput(node, output, selectedModel);
+        this.consumeRunnerOutput(node, output, selected.model);
         let next = applyNodeOutputs(context, node, output.output || {}, this.graph.state?.strictWrites === true);
-        if (output.sessionId && selectedBinding) {
+        if (output.sessionId) {
             if (!this.runnerSessions[node.id]) this.runnerSessions[node.id] = {};
-            this.runnerSessions[node.id][runnerSessionKey(selectedBinding)] = output.sessionId;
+            this.runnerSessions[node.id][runnerSessionKey(selected.binding)] = output.sessionId;
         }
         if (output.toolCalls?.length) {
             const declared = new Map((node.tools || []).map(tool => [tool.id, tool]));
@@ -1200,6 +1271,302 @@ class FlowStudioRuntime {
         this.emit('node.output', node.id, undefined, msg('event.nodeOutput', { nodeLabel: node.label }), output.output || {});
         this.emit('node.success', node.id, undefined, output.summary || msg('event.agentCompleted', { nodeLabel: node.label }));
         return next;
+    }
+
+    /**
+     * Continues an agent step that `ask_person` paused: the answer is already the awaited use's result in
+     * `loop.pending`; the turn's other uses run, then the loop goes on with the binding that asked.
+     */
+    private async continueAgent(node: FlowStudioNode, context: FlowStudioContext, loop: FlowStudioAgentLoopState, bindingIndex: number, signal = this.request.signal): Promise<FlowStudioContext> {
+        const step = await this.agentStep(node, context, signal);
+        const index = bindingIndex >= 0 && bindingIndex < step.bindings.length ? bindingIndex : 0;
+        const selected: AgentTarget = { ...step.resolve(step.bindings[index]), index };
+        const output = await this.runAgentToolLoop(node, context, undefined, loop, step, selected, signal);
+        return this.finishAgent(node, context, output, selected, signal);
+    }
+
+    /** Whether a binding runs on Codex or OpenCode, whose harness keeps its own tools. */
+    private runsOnHarness(binding: FlowStudioRunnerBinding, model?: FlowStudioModelProfile): boolean {
+        const runnerId = binding.runnerId || model?.runnerId;
+        const kind = (runnerId && (this.graph.runners || []).find(runner => runner.id === runnerId)?.kind) || runnerId || binding.providerId;
+        return kind === 'codex' || kind === 'opencode';
+    }
+
+    /**
+     * The agent tool loop (ADR-0017): while the model asks for tools, each use is checked, counted against the step's
+     * limit, run and answered; then the model is called again with every turn so far. Usage adds up per turn.
+     * `loop` is the state a paused step saves and restores.
+     */
+    private async runAgentToolLoop(
+        node: FlowStudioNode, context: FlowStudioContext, first: FlowStudioRunnerOutput | undefined, loop: FlowStudioAgentLoopState,
+        step: AgentStep, selected: AgentTarget, signal = this.request.signal
+    ): Promise<FlowStudioRunnerOutput> {
+        const call = (turns: FlowStudioToolTurn[]) => step.call(selected, turns);
+        let output = first;
+        if (loop.pending) {
+            await this.runToolUses(node, context, loop.pending, loop, step, selected, signal);
+            loop.turns.push(loop.pending);
+            loop.pending = undefined;
+            output = await call(loop.turns);
+        }
+        if (!output) throw new Error(msg('error.noRunner', { nodeLabel: node.label }));
+        while (output.toolUses?.length) {
+            this.consumeRunnerOutput(node, { usage: output.usage, artifacts: output.artifacts }, selected.model);
+            const turn: FlowStudioToolTurn = {
+                ...(output.text ? { text: output.text } : {}),
+                uses: clone(output.toolUses),
+                results: [],
+                ...(output.turnState ? { state: clone(output.turnState) } : {})
+            };
+            loop.pending = turn;
+            await this.runToolUses(node, context, turn, loop, step, selected, signal);
+            loop.pending = undefined;
+            loop.turns.push(turn);
+            output = await call(loop.turns);
+        }
+        return output;
+    }
+
+    /**
+     * One model turn for a block (`runtime.askModel`): the agent's adapter resolution, fallbacks, timeout and usage
+     * accounting, on a synthetic agent node whose `outputs` are the requested keys; `runner:invoke` is authorized
+     * through `authorize`, so a tool call refuses where a node would wait for an approval.
+     */
+    private async askModel(node: FlowStudioNode, request: FlowStudioModelRequest, signal: AbortSignal, authorize: (permission: string) => Promise<void>): Promise<FlowStudioModelReply> {
+        await authorize('runner:invoke');
+        const synthetic: FlowStudioNode = {
+            id: node.id, type: 'agent', label: node.label, prompt: request.prompt,
+            ...(request.binding ? { runner: clone(request.binding) } : {}),
+            outputs: Object.fromEntries(request.outputs.map(key => [key, key])),
+            ...(node.permissions ? { permissions: node.permissions } : {}),
+            ...(node.timeoutMs ? { timeoutMs: node.timeoutMs } : {}),
+            ...(node.budget ? { budget: node.budget } : {})
+        };
+        const step = await this.agentStep(synthetic, {}, signal, request.prompt);
+        let lastError: unknown;
+        for (const [index, binding] of step.bindings.entries()) {
+            const target = step.resolve(binding);
+            let output: FlowStudioRunnerOutput;
+            try {
+                output = await step.call(target, []);
+            } catch (caught) {
+                if (isAbortError(caught) || signal.aborted) throw caught;
+                lastError = caught;
+                if (index < step.bindings.length - 1) this.emit('node.requeued', node.id, undefined, msg('event.runnerFallback', { providerId: binding.providerId, fallbackId: step.bindings[index + 1].providerId }));
+                continue;
+            }
+            this.consumeRunnerOutput(synthetic, output, target.model);
+            const reply = output.output || {};
+            const missing = request.outputs.filter(key => !hasPath(reply, key));
+            if (missing.length) throw new Error(msg('error.modelOutputMissing', { nodeId: node.id, keys: missing.join(', ') }));
+            return { output: Object.fromEntries(request.outputs.map(key => [key, clone(getPath(reply, key))])), ...(output.summary ? { summary: output.summary } : {}) };
+        }
+        throw lastError instanceof Error ? lastError : new Error(msg('error.noRunner', { nodeLabel: node.label }));
+    }
+
+    /** Runs the uses of a turn that have no result yet, each counted against the step's limit. */
+    private async runToolUses(node: FlowStudioNode, context: FlowStudioContext, turn: FlowStudioToolTurn, loop: FlowStudioAgentLoopState, step: AgentStep, selected: AgentTarget, signal = this.request.signal): Promise<void> {
+        const max = node.maxToolCalls ?? FLOW_AGENT_MAX_TOOL_CALLS;
+        for (const use of turn.uses) {
+            if (turn.results.some(result => result.useId === use.id)) continue;
+            loop.calls += 1;
+            if (loop.calls > max) throw new Error(msg('error.toolCallLimit', { nodeId: node.id, max }));
+            turn.results.push(await this.runAgentTool(node, context, step.entries, use, signal, { loop, binding: selected.binding, bindingIndex: selected.index }));
+        }
+    }
+
+    /** One tool use: refused (not listed, input off its schema, a permission denied or needing approval) or run and answered. */
+    private async runAgentTool(node: FlowStudioNode, context: FlowStudioContext, entries: FlowAgentToolEntry[], use: FlowStudioToolUse, signal = this.request.signal, screen?: ScreenCallState): Promise<FlowStudioToolResult> {
+        const entry = entries.find(item => item.spec.name === use.name);
+        const input = isRecord(use.input) ? use.input : {};
+        const detail = { useId: use.id, name: use.name, source: entry?.source, input: clone(input) };
+        const refuse = (reason: string): FlowStudioToolResult => {
+            this.emit('tool.refused', node.id, undefined, msg('event.toolRefused', { name: use.name, reason }), { ...detail, reason });
+            return { useId: use.id, content: reason, isError: true };
+        };
+        if (!entry) return refuse(msg('tool.notListed', { name: use.name }));
+        const inputErrors = toolInputErrors(entry.spec, input);
+        if (inputErrors.length) return refuse(msg('tool.inputInvalid', { errors: inputErrors.join('; ') }));
+        if (entry.source === 'screen') return this.runScreenTool(node, context, entry, use, input, refuse, screen, signal);
+        let prepared: { effect: FlowStudioEffectKind; permissions: string[]; run(): Promise<unknown> };
+        try {
+            prepared = this.prepareAgentTool(node, context, entry, use, input, signal);
+        } catch (caught) {
+            if (caught instanceof ToolRefusal) return refuse(caught.message);
+            throw caught;
+        }
+        const mutating = !['none', 'read'].includes(prepared.effect);
+        const refusal = this.toolPermissionRefusal(node, [...new Set([permissionForEffect(prepared.effect), ...(mutating ? ['tool:mutate'] : []), ...prepared.permissions])]);
+        if (refusal) return refuse(refusal);
+        this.emit('tool.called', node.id, undefined, msg('event.toolCalled', { name: use.name }), { ...detail, effect: prepared.effect });
+        try {
+            const value = await prepared.run();
+            this.emit('tool.completed', node.id, undefined, msg('event.toolCompleted', { name: use.name }), detail);
+            return { useId: use.id, content: toolResultContent(value === undefined ? msg('tool.sent') : value) };
+        } catch (caught) {
+            if (caught instanceof ToolRefusal) return refuse(caught.message);
+            if (isAbortError(caught) || signal?.aborted || caught instanceof WaitingSignal || caught instanceof RunLimitError) throw caught;
+            const error = caught instanceof Error ? caught.message : String(caught);
+            this.emit('tool.completed', node.id, undefined, msg('event.toolFailed', { name: use.name, error }), { ...detail, isError: true, error });
+            return { useId: use.id, content: error, isError: true };
+        }
+    }
+
+    /**
+     * A screen tool use (ADR-0002): it needs `ui:generate` (an approval refuses), counts against the run's limit and
+     * is validated before anyone sees it; `describe` asks the screens service for the surface first. Problems go back to
+     * the model. `ask_person` pauses the run; `show_panel` shows the panel and answers at once.
+     */
+    private async runScreenTool(
+        node: FlowStudioNode, context: FlowStudioContext, entry: FlowAgentToolEntry, use: FlowStudioToolUse, input: Record<string, unknown>,
+        refuse: (reason: string) => FlowStudioToolResult, state: ScreenCallState | undefined, signal = this.request.signal
+    ): Promise<FlowStudioToolResult> {
+        const refusal = this.toolPermissionRefusal(node, ['ui:generate']);
+        if (refusal) return refuse(refusal);
+        const describe = typeof input.describe === 'string' ? input.describe.trim() : '';
+        if ((input.surface !== undefined) === Boolean(describe)) return refuse(msg('screen.surfaceOrDescribe'));
+        const limit = this.graph.budget?.maxGeneratedScreens ?? FLOW_MAX_GENERATED_SCREENS;
+        if (this.generatedScreens >= limit) return refuse(msg('screen.limit', { max: limit }));
+        const kind = use.name === 'ask_person' ? 'dialog' : 'dashboard';
+        let screen: Record<string, unknown> = input;
+        if (describe) {
+            const service = this.request.services?.screens;
+            if (!service) return refuse(msg('screen.generatorMissing'));
+            const generated = await service.generate({ kind, description: describe, binding: state?.binding, runId: this.runId }, signal || new AbortController().signal);
+            if (generated.usage) this.consumeRunnerOutput(node, { usage: generated.usage });
+            if (!generated.ok) return refuse(msg('screen.generateFailed', { message: generated.message }));
+            const recipeMessage = (generated.recipe as { message?: unknown }).message;
+            screen = {
+                ...input,
+                surface: clone(generated.recipe.surface),
+                ...(input.message === undefined && typeof recipeMessage === 'string' ? { message: recipeMessage } : {})
+            };
+        }
+        const title = String(screen.title || '');
+        if (kind === 'dialog') {
+            const made = generatedDialog(screen, screenChannels(entry));
+            if (!made.ok) return refuse(msg('screen.invalid', { problems: made.problems.join('; ') }));
+            if (!state) return refuse(msg('tool.unavailable', { name: use.name }));
+            return this.askPerson(node, context, use, made.dialog, state);
+        }
+        const made = generatedPanel(screen);
+        if (!made.ok) return refuse(msg('screen.invalid', { problems: made.problems.join('; ') }));
+        this.generatedScreens += 1;
+        const detail = { useId: use.id, name: use.name, source: 'screen', input: clone(input) };
+        const shown: FlowStudioPanelShown = {
+            panelId: `generated-${use.id}`, nodeId: node.id, title, recipe: made.recipe, run: made.run,
+            channels: ['studio', 'app'], generated: true, useId: use.id
+        };
+        this.emit('tool.called', node.id, undefined, msg('event.toolCalled', { name: use.name }), { ...detail, effect: 'none' });
+        this.emit('screen.generated', node.id, undefined, msg('event.screenGenerated', { title }), {
+            useId: use.id, tool: use.name, kind: 'panel', title, surface: clone(screen.surface), data: made.data
+        });
+        this.emit('panel.shown', node.id, undefined, t('blocks.panel.shown', { title }), clone(shown) as unknown as Record<string, unknown>);
+        try {
+            await this.request.services?.panel?.shown(this.runId, clone(shown));
+        } catch (error) {
+            this.emit('node.output', node.id, undefined, t('blocks.panel.shownFailed', { title, detail: error instanceof Error ? error.message : String(error) }), { channels: shown.channels });
+        }
+        this.emit('tool.completed', node.id, undefined, msg('event.toolCompleted', { name: use.name }), detail);
+        return { useId: use.id, content: msg('screen.panelShown', { title }) };
+    }
+
+    /**
+     * Shows a generated question and pauses the run: `screen.generated`, the dialog service, `dialog.opened`, then a
+     * dialog checkpoint at the agent node whose metadata is a FlowStudioDialogWait with the tool source and the loop.
+     */
+    private async askPerson(node: FlowStudioNode, context: FlowStudioContext, use: FlowStudioToolUse, dialog: FlowStudioDialogConfig, state: ScreenCallState): Promise<never> {
+        this.generatedScreens += 1;
+        const openedAt = new Date().toISOString();
+        const source = { kind: 'tool' as const, tool: 'ask_person' as const, useId: use.id };
+        this.emit('tool.called', node.id, undefined, msg('event.toolCalled', { name: use.name }), { useId: use.id, name: use.name, source: 'screen', input: clone(use.input), effect: 'none' });
+        this.emit('screen.generated', node.id, undefined, msg('event.screenGenerated', { title: dialog.title }), {
+            useId: use.id, tool: use.name, kind: 'dialog', title: dialog.title,
+            ...(dialog.message ? { message: dialog.message } : {}), surface: clone(dialog.surface)
+        });
+        try {
+            await this.request.services?.dialog?.opened({
+                runId: this.runId, nodeId: node.id, graphId: this.graph.id, dialog: clone(dialog),
+                resolved: { title: dialog.title, ...(dialog.message !== undefined ? { message: dialog.message } : {}), show: [] }
+            });
+        } catch (error) {
+            this.emit('node.output', node.id, undefined, t('blocks.dialog.openFailed', { label: node.label, detail: error instanceof Error ? error.message : String(error) }), { channels: dialog.channels });
+        }
+        this.emit('dialog.opened', node.id, undefined, t('dialog.event.opened', { title: dialog.title }), { dialog: clone(dialog), show: [], openedAt, channels: dialog.channels, source });
+        state.loop.awaiting = use.id;
+        const wait: FlowStudioDialogWait = { dialog: clone(dialog), show: [], openedAt, source, loop: clone(state.loop) };
+        const interaction: FlowStudioInteractionEnvelope = { type: 'dialog', graphId: this.graph.id, nodeId: node.id, label: dialog.title };
+        const metadata: Record<string, unknown> = { ...wait, agentBinding: state.bindingIndex, interaction };
+        const checkpoint = await this.checkpoint(node, context, node.id, 'dialog', undefined, metadata);
+        throw new WaitingSignal(t('engine.dialogWaiting'), context, { nodeId: node.id, kind: 'dialog', checkpointId: checkpoint.id, detail: metadata });
+    }
+
+    /** What one use runs and needs: block and MCP tools run their block's code on a scratch state; commands run as the 2.1 path. */
+    private prepareAgentTool(
+        node: FlowStudioNode, context: FlowStudioContext, entry: FlowAgentToolEntry, use: FlowStudioToolUse,
+        input: Record<string, unknown>, signal = this.request.signal
+    ): { effect: FlowStudioEffectKind; permissions: string[]; run(): Promise<unknown> } {
+        if (entry.source === 'command' && entry.binding) {
+            const binding = entry.binding;
+            const args = Array.isArray(input.args) ? input.args.map(String) : binding.args;
+            const requested: FlowStudioToolBinding = {
+                ...binding, args,
+                idempotencyKey: `${binding.idempotencyKey || `${this.graph.id}:${node.id}:${binding.id}`}:args:${digest(args || [])}`
+            };
+            return {
+                effect: binding.effect || 'command',
+                permissions: binding.requiredPermissions || [],
+                run: async () => contextDelta(context, await this.runAction({ ...node, type: 'action', label: `${node.label} · ${binding.name}`, tools: [requested], outputs: undefined, toolExecMode: 'all' }, context, signal))
+            };
+        }
+        const handler = entry.source === 'mcp' ? blockHandlerFor('mcp') : entry.handler;
+        if (!handler || (entry.source !== 'block' && entry.source !== 'mcp')) throw new ToolRefusal(msg('tool.unavailable', { name: use.name }));
+        const config = entry.source === 'mcp' && entry.mcp && entry.listing
+            ? mcpToolConfig(entry.listing, entry.mcp.server, entry.mcp.tool)
+            : (handler.tool as FlowStudioBlockToolForm).toConfig(input, entry.listing?.config || {});
+        const synthetic = toolBlockNode(node, handler, config);
+        const problems: string[] = [];
+        handler.validate(synthetic, (kind, _code, message) => { if (kind === 'error') problems.push(message); }, this.graph);
+        if (problems.length) throw new ToolRefusal(msg('tool.configInvalid', { errors: problems.join('; ') }));
+        const scratch: FlowStudioContext = { ...clone(context), [FLOW_TOOL_INPUT_PATH]: clone(input) };
+        return {
+            effect: handler.effectOf?.(synthetic) ?? handler.effect,
+            permissions: [],
+            run: async () => {
+                const outcome = await withAbortableTimeout(
+                    blockSignal => handler.execute(synthetic, clone(scratch), this.toolBlockRuntime(node, synthetic, scratch, blockSignal, use.id)),
+                    this.nodeRuntimeTimeout(node, node.timeoutMs),
+                    signal
+                );
+                return isRecord(outcome?.context) ? getPath(outcome.context, FLOW_TOOL_RESULT_PATH) : undefined;
+            }
+        };
+    }
+
+    /** A block's runtime inside a tool call: permissions refuse instead of waiting, and effects are keyed per use. */
+    private toolBlockRuntime(agent: FlowStudioNode, synthetic: FlowStudioNode, scratch: FlowStudioContext, signal: AbortSignal, useId: string): FlowStudioBlockRuntime {
+        const base = this.blockRuntime(synthetic, scratch, signal);
+        const authorize = async (permission: string): Promise<void> => {
+            const refusal = this.toolPermissionRefusal(agent, [permission]);
+            if (refusal) throw new ToolRefusal(refusal);
+        };
+        return {
+            ...base,
+            authorize,
+            askModel: request => this.askModel(synthetic, request, signal, authorize),
+            withEffect: (kind, idempotencyKey, run) => this.runBlockEffect(synthetic, kind, `${idempotencyKey}:tool:${useId}`, run),
+            pause: async () => { throw new ToolRefusal(msg('tool.unavailable', { name: synthetic.type })); }
+        };
+    }
+
+    /** Why a tool call may not use these permissions, or undefined: a tool call never waits for an approval. */
+    private toolPermissionRefusal(node: FlowStudioNode, permissions: string[]): string | undefined {
+        for (const permission of permissions) {
+            const decision = permissionDecision(this.graph.permissions, node.permissions, permission);
+            if (decision === 'deny') return msg('tool.permissionDenied', { permission });
+            if (decision === 'approval') return msg('tool.permissionApproval', { permission });
+        }
+        return undefined;
     }
 
     private async runAction(node: FlowStudioNode, context: FlowStudioContext, signal = this.request.signal, localAdapters: Record<string, FlowStudioToolAdapter> = {}, forceStrictWrites = false, permissionOverride?: string): Promise<FlowStudioContext> {
@@ -2297,11 +2664,67 @@ class FlowStudioRuntime {
 
     /** Field errors of an answer to the dialog of `checkpoint`; undefined when the answer is valid. */
     private dialogAnswerErrors(checkpoint: FlowStudioCheckpoint, answer: FlowStudioDialogAnswer): FlowDialogFieldError[] | undefined {
-        const node = this.nodeById.get(checkpoint.nodeId);
-        if (!node?.dialog) throw new Error(t('dialog.error.notDialog', { nodeId: checkpoint.nodeId }));
-        if (answer.channel === 'timeout') return node.dialog.actions.some(action => action.id === answer.action) ? undefined : [{ field: '', code: 'action', message: t('dialog.check.actionUnknown', { action: answer.action }) }];
-        const validation = validateDialogAnswer(node.dialog, answer);
+        const dialog = this.dialogOf(checkpoint);
+        if (!dialog) throw new Error(t('dialog.error.notDialog', { nodeId: checkpoint.nodeId }));
+        if (answer.channel === 'timeout') return dialog.actions.some(action => action.id === answer.action) ? undefined : [{ field: '', code: 'action', message: t('dialog.check.actionUnknown', { action: answer.action }) }];
+        const validation = validateDialogAnswer(dialog, answer);
         return validation.valid ? undefined : validation.errors;
+    }
+
+    /** The dialog a checkpoint waits on: a Dialog node's own config, else the dialog its wait carries. */
+    private dialogOf(checkpoint: FlowStudioCheckpoint): FlowStudioDialogConfig | undefined {
+        const source = readDialogSource(checkpoint.metadata);
+        if (!source || source.kind === 'node') return this.nodeById.get(checkpoint.nodeId)?.dialog;
+        const dialog = checkpoint.metadata?.dialog;
+        return isRecord(dialog) && isRecord(dialog.surface) && Array.isArray(dialog.actions) ? dialog as unknown as FlowStudioDialogConfig : undefined;
+    }
+
+    /**
+     * Resumes a dialog checkpoint by its node: a Dialog node routes by the action, an agent node goes on with its loop,
+     * a block that paused with its own dialog continues in its handler's `resume`.
+     */
+    private async resumeDialogCheckpoint(checkpoint: FlowStudioCheckpoint, context: FlowStudioContext, answer: FlowStudioDialogAnswer): Promise<ExecutionOutcome> {
+        const node = this.nodeById.get(checkpoint.nodeId);
+        const source = readDialogSource(checkpoint.metadata);
+        if (node?.dialog && (!source || source.kind === 'node')) return this.resumeDialog(checkpoint, context, answer);
+        if (node && (node.type === 'agent' || node.type === 'report') && source?.kind === 'tool') return this.resumeAgentDialog(node, checkpoint, context, answer);
+        if (node && source?.kind === 'block') return this.resumeBlockDialog(node, checkpoint, context, answer);
+        throw new Error(msg('error.dialogResumeNode', { nodeId: checkpoint.nodeId }));
+    }
+
+    /**
+     * Resumes an agent step paused by `ask_person`: the valid answer is recorded (`dialog.answered`, evidence, the
+     * dialog service) and handed to the model as the awaited use's result `{ action, data }`; the step then finishes as
+     * any agent step does, under its `onError`.
+     */
+    private async resumeAgentDialog(node: FlowStudioNode, checkpoint: FlowStudioCheckpoint, context: FlowStudioContext, answer: FlowStudioDialogAnswer): Promise<ExecutionOutcome> {
+        const dialog = this.dialogOf(checkpoint) as FlowStudioDialogConfig;
+        const metadata = checkpoint.metadata || {};
+        const saved = metadata.loop as FlowStudioAgentLoopState | undefined;
+        if (!isRecord(saved) || !isRecord(saved.pending) || typeof saved.awaiting !== 'string') throw new Error(msg('error.dialogResumeNode', { nodeId: node.id }));
+        const awaiting = saved.awaiting;
+        const action = dialog.actions.find(item => item.id === answer.action) as FlowStudioDialogConfig['actions'][number];
+        const typed = answer.channel === 'timeout' ? undefined : validateDialogAnswer(dialog, answer).typed;
+        const recorded: FlowStudioDialogAnswer = { action: action.id, data: clone(answer.data || {}), by: answer.by, at: answer.at, channel: answer.channel, ...(typed ? { typed } : {}) };
+        this.addArtifacts([{ id: randomHex(), nodeId: node.id, kind: 'evidence', name: t('dialog.evidence.name'), payload: clone(recorded), mimeType: 'application/json', createdAt: new Date().toISOString() }]);
+        this.emit('dialog.answered', node.id, undefined, t('dialog.event.answered', { title: dialog.title, action: action.label, by: recorded.by, channel: recorded.channel }), { ...recorded, useId: awaiting });
+        await this.request.services?.dialog?.closed(this.runId, node.id, clone(recorded)).catch(() => undefined);
+        const result: FlowStudioToolResult = { useId: awaiting, content: JSON.stringify({ action: recorded.action, data: recorded.data }) };
+        const bindingIndex = typeof metadata.agentBinding === 'number' ? metadata.agentBinding : 0;
+        const signal = this.request.signal;
+        const step = await this.runNodeWithOnError(node, context, signal, async () => {
+            const loop = clone(saved);
+            (loop.pending as FlowStudioToolTurn).results.push(clone(result));
+            loop.awaiting = undefined;
+            const next = await this.continueAgent(node, clone(context), loop, bindingIndex, signal);
+            return { context: next, nextNodeId: pickNextEdge(node, this.outgoing.get(node.id) || [], next)?.to };
+        });
+        if (step.terminal) return { context: step.context, terminal: true };
+        this.assertContextSize(step.context);
+        this.assertStateSchemas(step.context, node);
+        await this.checkpoint(node, step.context, step.nextNodeId, 'node-complete');
+        if (!step.nextNodeId) return { context: step.context };
+        return this.executeFrom(step.nextNodeId, step.context);
     }
 
     /**
@@ -2340,6 +2763,48 @@ class FlowStudioRuntime {
             this.nodeRuntimeTimeout(node, node.timeoutMs),
             signal
         );
+        return this.acceptBlockOutcome(node, context, outcome);
+    }
+
+    /**
+     * Resumes a block paused by its own dialog (source `block`): the valid answer is recorded (`dialog.answered`,
+     * evidence, the dialog service), then the handler's `resume` gets it with the wait's `saved`, under the node's
+     * `onError`, and the run goes on from the node's edges or the node it chose.
+     */
+    private async resumeBlockDialog(node: FlowStudioNode, checkpoint: FlowStudioCheckpoint, context: FlowStudioContext, answer: FlowStudioDialogAnswer): Promise<ExecutionOutcome> {
+        const handler = blockHandlerFor(node.type);
+        if (!handler?.resume) throw new Error(t('engine.blockCannotResume', { nodeId: node.id, type: node.type }));
+        const resume = handler.resume.bind(handler);
+        const dialog = this.dialogOf(checkpoint) as FlowStudioDialogConfig;
+        const metadata = checkpoint.metadata || {};
+        const saved = isRecord(metadata.saved) ? clone(metadata.saved) : {};
+        const action = dialog.actions.find(item => item.id === answer.action) as FlowStudioDialogConfig['actions'][number];
+        const typed = answer.channel === 'timeout' ? undefined : validateDialogAnswer(dialog, answer).typed;
+        const recorded: FlowStudioDialogAnswer = { action: action.id, data: clone(answer.data || {}), by: answer.by, at: answer.at, channel: answer.channel, ...(typed ? { typed } : {}) };
+        this.addArtifacts([{ id: randomHex(), nodeId: node.id, kind: 'evidence', name: t('dialog.evidence.name'), payload: clone(recorded), mimeType: 'application/json', createdAt: new Date().toISOString() }]);
+        this.emit('dialog.answered', node.id, undefined, t('dialog.event.answered', { title: dialog.title, action: action.label, by: recorded.by, channel: recorded.channel }), { ...recorded });
+        await this.request.services?.dialog?.closed(this.runId, node.id, clone(recorded)).catch(() => undefined);
+        const signal = this.request.signal;
+        const step = await this.runNodeWithOnError(node, context, signal, async () => {
+            if (action.decision === 'fail') throw new Error(t('dialog.error.failAction', { nodeId: node.id, action: action.id }));
+            const outcome = await withAbortableTimeout<FlowStudioBlockOutcome>(
+                blockSignal => resume(node, clone(context), clone(recorded), clone(saved), this.blockRuntime(node, context, blockSignal)),
+                this.nodeRuntimeTimeout(node, node.timeoutMs),
+                signal
+            );
+            const accepted = this.acceptBlockOutcome(node, context, outcome);
+            return { context: accepted.context, nextNodeId: accepted.nextNodeId ?? pickNextEdge(node, this.outgoing.get(node.id) || [], accepted.context)?.to };
+        });
+        if (step.terminal) return { context: step.context, terminal: true };
+        this.assertContextSize(step.context);
+        this.assertStateSchemas(step.context, node);
+        await this.checkpoint(node, step.context, step.nextNodeId, 'node-complete');
+        if (!step.nextNodeId) return { context: step.context };
+        return this.executeFrom(step.nextNodeId, step.context);
+    }
+
+    /** Checks what a block's `execute` or `resume` returned: a state, a known next node, no reserved root; then `node.success`. */
+    private acceptBlockOutcome(node: FlowStudioNode, context: FlowStudioContext, outcome: FlowStudioBlockOutcome | undefined): FlowStudioBlockOutcome {
         if (!isRecord(outcome?.context)) throw new Error(t('engine.blockInvalidOutcome', { nodeId: node.id }));
         if (outcome.nextNodeId !== undefined && !this.nodeById.has(outcome.nextNodeId)) {
             throw new Error(t('engine.blockUnknownNext', { nodeId: node.id, nextNodeId: outcome.nextNodeId }));
@@ -2367,7 +2832,8 @@ class FlowStudioRuntime {
             },
             resolveTemplate: (text, values) => renderPrompt(text, values),
             pause: (interaction, detail) => this.pauseForDialog(node, context, interaction, detail),
-            t
+            t,
+            askModel: request => this.askModel(node, request, signal, permission => this.authorizePermission(node, permission, context, signal))
         };
     }
 
@@ -2628,6 +3094,7 @@ class FlowStudioRuntime {
                 permissionApprovals: [...this.permissionApprovalReceipts.values()].map(value => clone(value)),
                 memoryApprovals: [...this.memoryApprovalReceipts.values()].map(value => clone(value)),
                 globalStepCount: this.stepLedger.count,
+                generatedScreens: this.generatedScreens,
                 runnerSessions: clone(this.runnerSessions),
                 usageByNode: Object.fromEntries([...this.usageByNode].map(([id, usage]) => [id, { ...usage }])),
                 wallTimeByNode: Object.fromEntries(this.nodeWallTimeMs)
@@ -2682,6 +3149,25 @@ class FlowStudioRuntime {
 
 /** A run limit (duration, cost, tokens, steps, visits, sizes): never handled by a node's `onError`. */
 class RunLimitError extends Error {}
+
+/** A tool call the engine refuses; its message goes back to the model as an error result. */
+class ToolRefusal extends Error {}
+
+const toolInputAjv = new Ajv2020({ allErrors: true, strict: false });
+const toolInputValidators = new Map<string, ValidateFunction | undefined>();
+
+/** Where the model's input leaves the tool's schema; a schema Ajv cannot compile (a server's own) checks nothing. */
+function toolInputErrors(spec: FlowStudioToolSpec, input: Record<string, unknown>): string[] {
+    const key = JSON.stringify(spec.inputSchema);
+    if (!toolInputValidators.has(key)) {
+        let compiled: ValidateFunction | undefined;
+        try { compiled = toolInputAjv.compile(spec.inputSchema); } catch { compiled = undefined; }
+        toolInputValidators.set(key, compiled);
+    }
+    const validate = toolInputValidators.get(key);
+    if (!validate || validate(input)) return [];
+    return (validate.errors || []).map(error => `${error.instancePath || '/'} ${error.message || 'invalid'}`);
+}
 
 class WaitingSignal extends Error {
     constructor(message: string, readonly context: FlowStudioContext, readonly waiting: NonNullable<FlowStudioRunResult['waiting']>) { super(message); }
@@ -3557,6 +4043,25 @@ function isMemoryApprovalReceipt(item: unknown): item is NonNullable<FlowStudioR
         && typeof item.candidateDigest === 'string';
 }
 
+/** The source of a dialog wait; none means a Dialog node. */
+function readDialogSource(metadata: Record<string, unknown> | undefined): FlowStudioDialogWait['source'] {
+    const source = metadata?.source;
+    return isRecord(source) && typeof source.kind === 'string' ? source as unknown as FlowStudioDialogWait['source'] : undefined;
+}
+
+/** The channels of a generated dialog: the listing's `config.channels` when it names valid ones, else studio and app. */
+function screenChannels(entry: FlowAgentToolEntry): FlowStudioDialogChannel[] {
+    const valid: FlowStudioDialogChannel[] = ['app', 'studio', 'telegram', 'cli'];
+    const listed = entry.listing?.config?.channels;
+    const channels = Array.isArray(listed) ? [...new Set(listed.filter((item): item is FlowStudioDialogChannel => valid.includes(item as FlowStudioDialogChannel)))] : [];
+    return channels.length ? channels : [...FLOW_SCREEN_DEFAULT_CHANNELS];
+}
+
+function readGeneratedScreens(metadata: Record<string, unknown> | undefined): number {
+    const value = metadata?.generatedScreens;
+    return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : 0;
+}
+
 function readGlobalStepCount(metadata: Record<string, unknown> | undefined): number | undefined {
     const value = metadata?.globalStepCount;
     return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
@@ -3805,6 +4310,8 @@ function mergeEffectsInPlace(target: FlowStudioEffectRecord[], source: FlowStudi
 function nodeEffects(node: FlowStudioNode): Array<{ effect: FlowStudioEffectKind; key?: string }> {
     if (node.type === 'command') return [{ effect: node.command?.effect || 'command', key: node.command?.idempotencyKey }];
     if (node.type === 'action') return (node.tools || []).map(tool => ({ effect: tool.effect || 'command', key: tool.idempotencyKey }));
+    // A listed mutating tool makes the agent step mutating: a retry would call it again (ADR-0017).
+    if (node.type === 'agent' || node.type === 'report') return (node.agentTools || []).map(listing => ({ effect: agentToolListingEffect(listing) }));
     if (node.type === 'playbook') {
         const config = node.playbook;
         const external = !config?.inline && !config?.graphId && !config?.graphRef;
@@ -4047,11 +4554,58 @@ function abortError(): Error { const error = new Error(msg('event.runCancelled')
 
 function isAbortError(error: unknown): boolean { return error instanceof Error && error.name === 'AbortError'; }
 
+/**
+ * The sample input a simulated step gives a screen tool: a question whose ChoicePicker declares its `variant`, or a
+ * panel with a count and a table of two rows.
+ */
+function sampleScreenInput(tool: string): Record<string, unknown> {
+    if (tool === 'ask_person') {
+        return {
+            title: msg('screen.sample.questionTitle'),
+            message: msg('screen.sample.questionMessage'),
+            surface: {
+                components: [
+                    { id: 'root', component: 'Column', children: ['choice', 'comment'] },
+                    {
+                        id: 'choice', component: 'ChoicePicker', label: msg('screen.sample.choiceLabel'), variant: 'mutuallyExclusive',
+                        value: { '@path': '/choice' },
+                        options: [{ label: msg('screen.sample.optionA'), value: 'a' }, { label: msg('screen.sample.optionB'), value: 'b' }]
+                    },
+                    { id: 'comment', component: 'TextField', label: msg('screen.sample.commentLabel'), value: { '@path': '/comment' } }
+                ],
+                dataModel: { choice: [], comment: '' }
+            }
+        };
+    }
+    return {
+        title: msg('screen.sample.panelTitle'),
+        surface: {
+            components: [
+                { id: 'root', component: 'DashboardGrid', children: ['intro', 'count', 'rows'] },
+                { id: 'intro', component: 'Text', text: msg('screen.sample.panelText') },
+                { id: 'count', component: 'KpiCard', label: msg('screen.sample.tableTitle'), data: 'totals', field: 'count', span: 4 },
+                { id: 'rows', component: 'DataTable', title: msg('screen.sample.tableTitle'), data: 'rows', columns: ['name', 'value'] }
+            ]
+        },
+        data: { totals: [{ count: 2 }], rows: [{ name: 'A', value: 1 }, { name: 'B', value: 2 }] }
+    };
+}
+
 const defaultProviderAdapter: FlowStudioProviderAdapter = async args => {
     const providerRef = normalizeProviderModelRef(args.runner.providerId, args.model?.modelId || args.runner.modelId);
     const text = args.prompt.slice(0, 500);
+    // A step that lists screen tools shows one sample screen per tool on its first turn (the panel first, as the
+    // question pauses the run), then answers.
+    const screenTools = (args.tools || []).map(tool => tool.name).filter(name => (FLOW_SCREEN_TOOLS as readonly string[]).includes(name)).sort().reverse();
+    if (screenTools.length && !args.turns?.length) {
+        return {
+            text: msg('label.simulatedRunner', { providerRef: providerRef || 'default', nodeId: args.node.id }),
+            toolUses: screenTools.map(name => ({ id: `sim-${randomHex().slice(0, 12)}`, name, input: sampleScreenInput(name) })),
+            usage: { inputTokens: Math.ceil(args.prompt.length / 4), outputTokens: 0 }
+        };
+    }
     return {
-        summary: msg('label.simulatedRunner', { providerRef: providerRef || 'default', nodeId: args.node.id }),
+        summary: screenTools.length ? msg('screen.sample.final') : msg('label.simulatedRunner', { providerRef: providerRef || 'default', nodeId: args.node.id }),
         output: {
             result: text,
             [args.node.id]: text,

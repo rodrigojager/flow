@@ -7,8 +7,9 @@ import { defineConfig } from 'vite';
 export default defineConfig({
     base: '/',
     plugins: [react(), tailwind()],
-    // Hoisted dependencies (radix-ui, @xyflow/react) must use this package's React 19, not the workspace root's React 18.
-    resolve: { dedupe: ['react', 'react-dom'] },
+    // Hoisted dependencies (radix-ui, @xyflow/react) must use this package's React 19, not the workspace root's React 18;
+    // jgenui's renderer checks entry schemas with `instanceof z.ZodObject`, so core, catalog, react and A2UI share one zod.
+    resolve: { dedupe: ['react', 'react-dom', 'zod', '@jgenui/core', '@jgenui/catalog'] },
     build: {
         outDir: 'dist',
         emptyOutDir: true,

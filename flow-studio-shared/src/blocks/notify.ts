@@ -7,7 +7,7 @@ import type {
     FlowStudioNotifyConfig,
     FlowStudioNotifyMessage
 } from '../types';
-import { validateBlockConfig } from './common';
+import { pickDefined, validateBlockConfig } from './common';
 import { readStatePath } from './store';
 import { isRecord } from '../guards';
 
@@ -138,6 +138,20 @@ export const notifyBlock: FlowStudioBlockHandler = {
     configKey: 'notify',
     configSchema: NOTIFY_CONFIG_SCHEMA,
     effect: 'message',
+    tool: {
+        name: 'notify',
+        description: 'Sends one notification with a title and a body to the channels the author chose.',
+        inputSchema: {
+            type: 'object', additionalProperties: false, required: ['title', 'body'],
+            properties: { title: { type: 'string', minLength: 1 }, body: { type: 'string' } }
+        },
+        // A notification has no output; the engine answers the model that it was sent.
+        requiredConfig: ['channels'],
+        toConfig(input, fixed) {
+            const picked = pickDefined(input, ['title', 'body']);
+            return { when: 'always', ...picked, ...fixed };
+        }
+    },
     authoring: {
         summary: 'Notify: sends title and body (placeholders allowed) to channels windows, telegram and/or email (email.to lists recipients); attach lists state paths holding files (for example a Chart outputPath); actions are buttons that open the panel, the dialog or a url; when "always", "changes" (only when the state path changesFrom holds news, such as a non-empty list) or "failure" (on a failure route).',
         example: { channels: ['windows', 'telegram'], title: 'News', body: '{{news.summary}}', attach: ['charts.bySource'], when: 'changes', changesFrom: 'news.fresh' }

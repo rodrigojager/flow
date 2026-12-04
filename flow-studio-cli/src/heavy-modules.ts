@@ -1,6 +1,7 @@
 /**
  * Third-party modules that features load only when they first do real work (rendering a chart, sending a message,
- * calling a connector, fetching a page or a feed, building an icon), so that starting the CLI does not load them.
+ * calling a connector, fetching a page or a feed, building an icon, generating a screen, reading or writing a
+ * document, querying a database), so that starting the CLI does not load them.
  */
 export const FLOW_HEAVY_MODULES = [
     'echarts',
@@ -12,7 +13,19 @@ export const FLOW_HEAVY_MODULES = [
     'fast-xml-parser',
     'jsonpath-plus',
     'imapflow',
-    '@ngrok/ngrok'
+    '@ngrok/ngrok',
+    '@jgenui/generator',
+    'pdfjs-dist',
+    'mammoth',
+    'exceljs',
+    'pdf-lib',
+    '@pdf-lib/fontkit',
+    'docx',
+    'pptxgenjs',
+    'marked',
+    'pg',
+    'mssql',
+    'mysql2'
 ] as const;
 
 /** The heavy modules this process has loaded: those with a file under `node_modules/<name>/` in `require.cache`. */

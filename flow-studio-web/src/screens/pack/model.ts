@@ -3,6 +3,7 @@
  * so the CLI and the wizard produce the same files. The server is the authority: it validates the options, sanitizes
  * an uploaded SVG, lists what goes along and returns the equivalent command line.
  */
+import type { Recipe } from '@jgenui/core';
 import type { FlowStudioGraph, FlowStudioModelProfile } from 'flow-studio-shared';
 import { ICON_PATHS, type IconName } from '../../design';
 import { entryFieldsOf } from '../home/entry-fields';
@@ -32,6 +33,8 @@ export interface PackForm {
     output: PackOutput;
     runtime: PackRuntime;
     out: string;
+    /** The app's home screen, built with the Pack assistant and frozen into the package; none keeps the Studio. */
+    homeScreen?: Recipe;
 }
 
 export const DEFAULT_PACK_FORM: PackForm = {
@@ -90,7 +93,7 @@ export interface PackResult {
         app: { id: string; name: string; version: string };
         output: PackOutput;
         runtime: { mode: PackRuntime; version: string };
-        options: { contextMenu: string[]; contextMenuField?: string };
+        options: { contextMenu: string[]; contextMenuField?: string; home?: boolean };
         files?: Array<{ path: string }>;
     };
     files: string[];
@@ -123,6 +126,7 @@ export function packRequestBody(form: PackForm, graph: string, dryRun: boolean):
         runtime: form.output === 'portable' ? 'embedded' : form.runtime,
         out: form.out.trim() || 'dist'
     };
+    if (form.homeScreen) body.homeScreen = { recipe: form.homeScreen };
     if (form.iconSource === 'svg' && form.uploadedSvg) body.iconSvg = form.uploadedSvg;
     else Object.assign(body, { icon: form.icon, color: form.color, shape: form.shape });
     return body;

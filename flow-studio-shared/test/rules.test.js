@@ -149,7 +149,7 @@ test('authoring in simulated mode returns a draft that uses a new block type, wi
     assert.match(result.summary, /rss, dialog/);
 
     const everything = await authorFlowStudioGraph({ instruction: 'http api, rss, data store, chart, notify, dialog and an mcp connector' }, createSimulatedAuthorAdapter());
-    assert.deepEqual(everything.graph.nodes.map(node => node.type).slice(1, -1).sort(), BLOCK_HANDLERS.map(handler => handler.type).sort());
+    assert.deepEqual(everything.graph.nodes.map(node => node.type).slice(1, -1).sort(), ['chart', 'dialog', 'http', 'mcp', 'notify', 'rss', 'store']);
     assert.equal(everything.validation.valid, true, JSON.stringify(everything.validation.errors));
 });
 

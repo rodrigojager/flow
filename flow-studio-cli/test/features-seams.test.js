@@ -17,14 +17,28 @@ const PACKAGE_ROOT = path.resolve(__dirname, '..');
 const CLI_ENTRY = path.join(PACKAGE_ROOT, 'lib', 'index.js');
 const EXAMPLE_GRAPH = path.resolve(PACKAGE_ROOT, '..', 'examples', 'primeiro-flow', 'flow.graph.json');
 const FAKE_SECRET = 'fake-secret-value-for-tests-only';
+/** The run-2 features every later slice fills, listed after on-failure (slice G0). */
+const RUN2_FEATURES = ['tools', 'panel', 'screens', 'documents', 'knowledge', 'database'];
 
 test('FEATURES lists the plan features once, each with a key-parity bundle', () => {
-    assert.deepEqual(FEATURES.map(feature => feature.id), ['input', 'http-rss', 'data', 'chart', 'notify', 'mcp', 'schedule', 'triggers', 'dialog', 'templates', 'pack', 'runs', 'inbox', 'on-failure']);
+    assert.deepEqual(FEATURES.map(feature => feature.id), ['input', 'http-rss', 'data', 'chart', 'notify', 'mcp', 'schedule', 'triggers', 'dialog', 'templates', 'pack', 'runs', 'inbox', 'on-failure',
+        ...RUN2_FEATURES]);
     assert.equal(new Set(HOST_FEATURES.map(feature => feature.id)).size, HOST_FEATURES.length);
     const messages = registeredMessages();
     for (const feature of FEATURES) {
         assert.ok(messages[feature.id], `messages of ${feature.id} are registered`);
         assert.deepEqual(Object.keys(messages[feature.id]['pt-BR']).sort(), Object.keys(messages[feature.id].en).sort());
+    }
+});
+
+test('each run-2 feature stub carries a notReady message in both languages', () => {
+    const messages = registeredMessages();
+    for (const id of RUN2_FEATURES) {
+        const feature = FEATURES.find(item => item.id === id);
+        if (feature.commands || feature.routes || feature.services) continue; // filled by its slice
+        assert.ok(feature.messages.en.notReady && feature.messages['pt-BR'].notReady, id);
+        assert.equal(messages[id].en.notReady, feature.messages.en.notReady);
+        assert.notEqual(feature.messages['pt-BR'].notReady, feature.messages.en.notReady, `${id} is translated`);
     }
 });
 

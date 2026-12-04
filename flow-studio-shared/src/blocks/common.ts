@@ -46,6 +46,11 @@ export function validateBlockConfig(handler: Pick<FlowStudioBlockHandler, 'type'
     }
 }
 
+/** The listed keys of `source` that hold a value: what a tool form takes from the model's input. */
+export function pickDefined(source: Record<string, unknown>, keys: string[]): Record<string, unknown> {
+    return Object.fromEntries(keys.filter(key => source[key] !== undefined).map(key => [key, source[key]]));
+}
+
 /** Network host rule shared by the engine's network tools and the HTTP and RSS blocks: '*', an exact host, or '*.domain'. */
 export function hostMatchesPattern(host: string, pattern: string): boolean {
     const normalizedHost = host.toLocaleLowerCase();

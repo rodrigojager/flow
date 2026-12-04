@@ -9,6 +9,7 @@
     "steps": {
         "label": "Etapas do empacotamento",
         "name": "Nome e ícone",
+        "home": "Tela inicial",
         "cargo": "O que vai junto",
         "windows": "No Windows",
         "generate": "Gerar",
@@ -43,7 +44,30 @@
         "sanitizing": "Limpando o SVG no servidor…",
         "uploadOnlyLibrary": "Cor e forma valem para ícones da biblioteca; um SVG enviado é usado como foi desenhado.",
         "sizes": "Como fica em cada tamanho",
-        "sizeLabel": "{size} px"
+        "sizeLabel": "{size} px",
+        "homePreview": "Tela inicial",
+        "homeHelp": "O que o app mostra quando a janela abre; altere na etapa Tela inicial."
+    },
+    "home": {
+        "lead": "Descreva a tela em que o app abre: o assistente a monta a partir do fluxo (os campos da Entrada, os resultados e os painéis) e a altera a cada mensagem. O app acrescenta um botão Executar e um link para o Studio. Sem tela inicial, o app abre o Studio.",
+        "profile": "Modelo do assistente",
+        "noProfile": "Adicione um perfil de modelo acessado por chave de API na tela Modelos para usar o assistente.",
+        "conversation": "Conversa com o assistente",
+        "empty": "Diga o que a tela deve mostrar, por exemplo: \"Pergunte o assunto e liste os últimos resultados\".",
+        "askLabel": "O que a tela inicial deve mostrar?",
+        "changeLabel": "O que deve mudar?",
+        "placeholder": "Pergunte o assunto, execute e mostre os últimos resultados numa tabela",
+        "send": "Enviar",
+        "sending": "Montando…",
+        "use": "Usar esta tela",
+        "remove": "Sem tela inicial",
+        "used": "O app abre em \"{title}\".",
+        "none": "Ainda sem tela inicial: o app abre o Studio.",
+        "proposed": "Aqui está \"{title}\". Peça mudanças ou use-a.",
+        "you": "Você",
+        "assistant": "Assistente",
+        "preview": "Prévia da tela inicial",
+        "noDraft": "A prévia aparece depois da primeira resposta."
     },
     "cargo": {
         "lead": "Tudo o que o fluxo precisa para rodar em outro computador, menos as chaves.",

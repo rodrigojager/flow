@@ -15,6 +15,26 @@ fn timeout() -> Duration {
     std::env::var("FLOW_HOST_SELF_TEST_TIMEOUT_MS").ok().and_then(|v| v.parse().ok()).map(Duration::from_millis).unwrap_or(Duration::from_secs(120))
 }
 
+/// The home screen's title from `GET /api/app`, when the answer carries one.
+fn home_screen_title(app: &Value) -> Option<String> {
+    app["home"]["title"].as_str().filter(|title| !title.is_empty()).map(str::to_string)
+}
+
+/// A package with a home screen must answer it on `GET /api/app`; its title goes in the report as `homeScreen`.
+fn check_home_screen(ctx: &AppContext, serve: &Serve, report: &mut Value) -> Result<(), String> {
+    if !ctx.manifest().options.home {
+        return Ok(());
+    }
+    let res = serve.get("/api/app")?;
+    match home_screen_title(&res.json()) {
+        Some(title) if res.status == 200 => {
+            report["homeScreen"] = json!(title);
+            Ok(())
+        }
+        _ => Err(format!("the packed home screen did not answer (HTTP {})", res.status)),
+    }
+}
+
 fn execute(ctx: &AppContext, report: &mut Value) -> Result<(), String> {
     let mut runtime = crate::runtime::prepare(&ctx.pkg, &ctx.app_dir)?;
     ctx.prepare_workspace()?;
@@ -44,7 +64,7 @@ fn execute(ctx: &AppContext, report: &mut Value) -> Result<(), String> {
             let status = serve.run_status(&run_id)?;
             report["status"] = json!(status);
             match status.as_str() {
-                "completed" => return Ok(()),
+                "completed" => return check_home_screen(ctx, &serve, report),
                 "failed" | "cancelled" => return Err(format!("the run ended {status}")),
                 "waiting" => match serve.answer_dialog(&run_id, None, None) {
                     Ok(_) => {
@@ -94,5 +114,17 @@ pub fn run(ctx: &AppContext) -> i32 {
         0
     } else {
         1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_home_screen_title_is_read_from_the_app_answer() {
+        assert_eq!(home_screen_title(&json!({ "ok": true, "home": { "title": "Field notes" } })).as_deref(), Some("Field notes"));
+        assert_eq!(home_screen_title(&json!({ "ok": true, "name": "x" })), None);
+        assert_eq!(home_screen_title(&json!({ "ok": true, "home": { "title": "" } })), None);
     }
 }

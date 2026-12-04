@@ -1,0 +1,63 @@
+{
+  "format": "flow",
+  "id": "invoice-flow",
+  "name": "Invoice flow",
+  "start": "entry",
+  "permissions": { "allow": ["runner:invoke", "tool:read", "tool:write", "ui:generate"] },
+  "runners": [{ "id": "flow", "name": "Flow", "kind": "flow", "providerId": "flow", "capabilities": ["text", "tools"] }],
+  "modelProfiles": [{ "id": "compat/m", "name": "M", "providerId": "compat", "runnerId": "flow", "modelId": "compat/m" }],
+  "nodes": [
+    { "id": "entry", "type": "input", "label": "Entry", "next": "read", "position": { "x": 0, "y": 0 } },
+    {
+      "id": "read", "type": "documents", "label": "Read the invoice", "next": "extract", "position": { "x": 0, "y": 150 },
+      "documents": { "operation": "read", "path": "inbox/{{event.name}}", "outputPath": "document" }
+    },
+    {
+      "id": "extract", "type": "extract", "label": "Invoice fields", "next": "rows", "position": { "x": 0, "y": 300 },
+      "extract": {
+        "schema": {
+          "type": "object",
+          "properties": { "number": { "type": "string" }, "total": { "type": "number" }, "currency": { "enum": ["BRL", "USD"] } },
+          "required": ["number", "total"]
+        },
+        "from": "document", "threshold": 0.8,
+        "provider": { "runnerId": "flow", "providerId": "compat", "modelId": "compat/m" },
+        "outputPath": "invoice"
+      }
+    },
+    {
+      "id": "rows", "type": "transform", "label": "Invoice row", "next": "excel", "position": { "x": 0, "y": 450 },
+      "condition": "({ invoiceRows: [{ number: invoice.fields.number, total: invoice.fields.total, currency: invoice.fields.currency }] })"
+    },
+    {
+      "id": "excel", "type": "generate_document", "label": "Write the workbook", "next": "store", "position": { "x": 0, "y": 600 },
+      "generateDocument": {
+        "format": "xlsx",
+        "sheets": [{ "name": "Invoices", "from": "invoiceRows", "columns": [{ "key": "number", "label": "Number" }, { "key": "total", "label": "Total" }, { "key": "currency", "label": "Currency" }] }],
+        "target": "invoices.xlsx",
+        "outputPath": "workbook"
+      }
+    },
+    {
+      "id": "store", "type": "database", "label": "Store the invoice", "next": "panel", "position": { "x": 0, "y": 750 },
+      "database": {
+        "engine": "sqlite", "connection": { "file": "invoices.sqlite" }, "changesData": true,
+        "statement": "insert into invoices (number, total, currency) values (:number, :total, :currency)",
+        "params": { "number": "invoice.fields.number", "total": "invoice.fields.total", "currency": "invoice.fields.currency" },
+        "outputPath": "stored"
+      }
+    },
+    {
+      "id": "panel", "type": "agent", "label": "Show the invoice", "prompt": "Show the stored invoice to the person as a panel.", "next": "end",
+      "position": { "x": 0, "y": 900 },
+      "runner": { "runnerId": "flow", "providerId": "compat", "modelId": "compat/m" },
+      "agentTools": [{ "use": "show_panel" }], "outputs": { "answer": "answer" }
+    },
+    { "id": "end", "type": "end", "label": "End", "position": { "x": 0, "y": 1050 } }
+  ],
+  "edges": [],
+  "budget": { "maxSteps": 30, "maxDurationMs": 120000 },
+  "triggers": [
+    { "id": "invoices", "kind": "folder", "enabled": true, "overlap": "queue", "mode": "real", "folder": { "path": "inbox", "pattern": "*.pdf" } }
+  ]
+}

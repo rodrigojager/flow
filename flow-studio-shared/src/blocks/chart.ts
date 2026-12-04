@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { registerMessages, t } from '../i18n';
+import { FLOW_TOOL_INPUT_PATH, FLOW_TOOL_RESULT_PATH } from '../types';
 import type { FlowStudioBlockHandler, FlowStudioBlockRuntime, FlowStudioChartConfig, FlowStudioChartFile, FlowStudioNode } from '../types';
-import { validateBlockConfig } from './common';
+import { pickDefined, validateBlockConfig } from './common';
 import { readStatePath, writeStatePath } from './store';
 import { isRecord } from '../guards';
 
@@ -109,6 +110,26 @@ export const chartBlock: FlowStudioBlockHandler = {
     configKey: 'chart',
     configSchema: CHART_CONFIG_SCHEMA,
     effect: 'write',
+    tool: {
+        name: 'chart',
+        description: 'Draws rows as a bar, line, area or pie chart or a table and saves the files (png by default, svg, html) as run artifacts; returns their paths. Without groupBy, value names the numeric field of each row; with groupBy, value is "count" (default) or a numeric field to sum.',
+        inputSchema: {
+            type: 'object', additionalProperties: false, required: ['kind', 'rows'],
+            properties: {
+                kind: { type: 'string', enum: ['bar', 'line', 'pie', 'area', 'table'] },
+                rows: { type: 'array', items: { type: 'object' } },
+                groupBy: { type: 'string' },
+                value: { type: 'string' },
+                series: { type: 'string' },
+                title: { type: 'string' },
+                formats: { type: 'array', items: { type: 'string', enum: ['png', 'svg', 'html'] }, uniqueItems: true, minItems: 1 }
+            }
+        },
+        toConfig(input, fixed) {
+            const picked = pickDefined(input, ['kind', 'groupBy', 'value', 'series', 'title', 'formats']);
+            return { formats: ['png'], ...picked, ...fixed, data: `${FLOW_TOOL_INPUT_PATH}.rows`, outputPath: FLOW_TOOL_RESULT_PATH };
+        }
+    },
     authoring: {
         summary: 'Chart: draws the rows at the state path `data` as a bar, line, area or pie chart or a table; groupBy groups rows, value is "count" (default) or a numeric field to sum, series splits groups into series; formats png, svg and html become run artifacts (default 1200x700); outputPath receives the file paths.',
         example: { kind: 'bar', data: 'news.fresh', groupBy: 'source', value: 'count', title: 'News by source', formats: ['png', 'html'], outputPath: 'charts.bySource' }
