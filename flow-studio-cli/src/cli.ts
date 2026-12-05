@@ -2233,6 +2233,8 @@ const startStudioServerV2 = async (graphPathArg: string | undefined, options: Fl
                 const validation = validateFlowStudioGraph((await hydrateGraphProfiles(graph)).graph);
                 if (!validation.valid) return sendJson(response, 400, validation);
                 const target = await resolveWorkspaceFile(workspaceRoot, typeof body?.path === 'string' ? body.path : graphPath);
+                // `create: true` (a draft's first save) never writes over an existing file, listed or not.
+                if (body?.create === true && existsSync(target)) return sendJson(response, 409, { ok: false, error: t('server.graphFileExists', { path: target }) });
                 await writeGraphFile(target, graph);
                 return sendJson(response, 200, { ok: true, file: target, validation });
             }

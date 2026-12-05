@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FlowStudioTrigger, FlowStudioTriggerKind } from 'flow-studio-shared';
-import { formFromTrigger, freshTriggerId, matchGraphPath, newTrigger, replaceTrigger, TRIGGER_KINDS, triggerFromForm, type TriggerForm } from '../../src/screens/triggers/model';
+import { formFromTrigger, freshTriggerId, matchGraphPath, newTrigger, replaceTrigger, timeZoneGroups, TRIGGER_KINDS, triggerFromForm, type TriggerForm } from '../../src/screens/triggers/model';
 import { RUN_ORIGINS } from '../../src/screens/runs/runs-api';
 
 const shared = { enabled: true, overlap: 'queue' as const, mode: 'simulate' as const };
@@ -117,5 +117,20 @@ describe('trigger form model', () => {
 
     it('offers every run origin in the Runs filter', () => {
         expect([...RUN_ORIGINS].sort()).toEqual(['api', 'email', 'failure', 'folder', 'git', 'logon', 'manual', 'run', 'schedule', 'telegram', 'webhook']);
+    });
+});
+
+describe('time zone list of the schedule form', () => {
+    it('puts UTC first, then the regions in order, each zone labelled by its place', () => {
+        const groups = timeZoneGroups(['Europe/Lisbon', 'America/Sao_Paulo', 'America/Argentina/Buenos_Aires', 'America/Bahia'], 'America/Sao_Paulo');
+        expect(groups.map(group => group.region)).toEqual(['', 'America', 'Europe']);
+        expect(groups[0].zones).toEqual([{ value: 'UTC', label: 'UTC' }]);
+        expect(groups[1].zones.map(zone => zone.label)).toEqual(['Argentina / Buenos Aires', 'Bahia', 'Sao Paulo']);
+    });
+
+    it('keeps the saved zone even when the browser does not list it', () => {
+        const values = timeZoneGroups(['Europe/Lisbon'], 'Etc/GMT+3').flatMap(group => group.zones.map(zone => zone.value));
+        expect(values).toContain('Etc/GMT+3');
+        expect(values.filter(value => value === 'UTC')).toHaveLength(1);
     });
 });

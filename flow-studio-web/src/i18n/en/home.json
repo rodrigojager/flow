@@ -47,6 +47,12 @@
         "cancelled": "Cancelled",
         "waiting": "Waiting"
     },
+    "blank": {
+        "button": "New blank flow",
+        "name": "New flow",
+        "start": "Start",
+        "end": "End"
+    },
     "flows": {
         "title": "Your flows",
         "name": "Flow",

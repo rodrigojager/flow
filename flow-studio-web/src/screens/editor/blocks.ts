@@ -7,6 +7,7 @@ import type { FlowStudioGraph, FlowStudioNode, FlowStudioNodeType, FlowStudioTri
 import { NODE_TYPE_META, type NodeFamily } from '../../graph';
 import type { IconName } from '../../design/icons';
 import { t } from '../../i18n';
+import { fold } from '../../i18n/fold';
 
 export interface PaletteItem {
     /** Palette item id (a node type, or a preset id). */
@@ -85,10 +86,6 @@ export function paletteItem(id: string): PaletteItem | undefined {
     return PALETTE_ITEMS.find(entry => entry.id === id) ?? PRESET_ITEMS.find(entry => entry.id === id);
 }
 
-/** Lower case without accents, for accent-insensitive search. */
-export function fold(text: string): string {
-    return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
-}
 
 export function itemLabel(entry: PaletteItem): string {
     return t(`editor.palette.items.${entry.id}.label`);

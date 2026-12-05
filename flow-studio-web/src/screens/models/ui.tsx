@@ -6,18 +6,15 @@ import { useRef, type ReactNode } from 'react';
 import { AlertDialog, Dialog } from 'radix-ui';
 import { Button } from '../../design';
 import { t } from '../../i18n';
+import { fold } from '../../i18n/fold';
 import './models.css';
 
 export { errorText } from '../../api/client';
 
-/** Lower case without accents, so "codigo" finds "Código" (PAR-12 rule applied to every W6 search). */
-export function foldText(value: string): string {
-    return value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-}
 
 export function matchesSearch(query: string, ...values: Array<string | undefined>): boolean {
-    const needle = foldText(query.trim());
-    return !needle || values.some(value => value !== undefined && foldText(value).includes(needle));
+    const needle = fold(query.trim());
+    return !needle || values.some(value => value !== undefined && fold(value).includes(needle));
 }
 
 /** Remembers the element that had focus when a dialog opened and gives it focus back when it closes. */

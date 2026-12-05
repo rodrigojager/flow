@@ -1,8 +1,9 @@
 /**
  * The flow editor (W3): palette, canvas, inspector, rule builder, GraphSpec editor, validation, undo and redo,
  * shortcuts and context menus. It edits one GraphSpec file (`?path=`, else the one `flow serve` was started with)
- * through the documented API. With `?draft=1` it applies the draft handed over by the Flows home (an AI proposal or a
- * template) on top of that file as an unsaved, undoable edit, and shows what the draft is for review (PAR-18).
+ * through the documented API. With `?draft=1` it applies the draft handed over by the Flows home (an AI proposal, a
+ * template or a blank flow) on top of that file's flow as an unsaved, undoable edit, and shows what an AI or template
+ * draft is for review (PAR-18). A draft is saved to a new `<name>.graph.json`, never over the file it was shown on.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FlowStudioGraph, FlowStudioValidationResult } from 'flow-studio-shared';
@@ -11,6 +12,7 @@ import { navigate } from '../../app/router';
 import type { ScreenProps } from '../../app/routes';
 import { api } from '../../app/session';
 import { takeEditorDraft, type EditorDraft } from '../home/editor-draft';
+import { newFlowPath } from '../home/new-flow';
 import { SaveAsTemplateDialog } from '../templates/SaveAsTemplateDialog';
 import { templatesApi } from '../templates/templates-api';
 import { Button, Icon, Pill, Segmented } from '../../design';
@@ -30,7 +32,8 @@ import {
     type GraphSelection,
     type XY
 } from '../../graph';
-import { createNode, createTrigger, fold, isPresetItem, itemLabel, paletteItem, PALETTE_ITEMS, QUICK_ITEMS } from './blocks';
+import { createNode, createTrigger, isPresetItem, itemLabel, paletteItem, PALETTE_ITEMS, QUICK_ITEMS } from './blocks';
+import { fold } from '../../i18n/fold';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import type { FieldEnvironment } from './FieldControls';
 import { addNode, addTrigger, connect, duplicateNode, moveNodes, removeSelection, setStart, updateNode } from './graphOps';
@@ -93,6 +96,26 @@ const isTyping = (target: EventTarget | null) => {
     return Boolean(element && (element.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName)));
 };
 
+/** How many names a new flow tries when files with the first ones already exist. */
+const NEW_FILE_ATTEMPTS = 20;
+
+/**
+ * The first save of a draft: a new `<name>.graph.json`, skipping the names the workspace lists and, through the
+ * server's 409, any existing file it does not list (a broken one, for instance). Never writes over a file.
+ */
+async function saveAsNewFile(graph: FlowStudioGraph) {
+    const taken = (await api().graphs()).graphs.map(listing => listing.path);
+    for (let attempt = 1; ; attempt += 1) {
+        const path = newFlowPath(graph.name, taken);
+        try {
+            return await api().saveGraph(graph, path, { create: true });
+        } catch (error) {
+            if (!(error instanceof ApiError && error.status === 409) || attempt >= NEW_FILE_ATTEMPTS) throw error;
+            taken.push(path);
+        }
+    }
+}
+
 /** The validation result carried by a 400 answer of save or validate. */
 function validationFrom(error: unknown): FlowStudioValidationResult | undefined {
     if (!(error instanceof ApiError) || !error.body) return undefined;
@@ -129,7 +152,8 @@ export default function EditorScreen({ query }: ScreenProps) {
     // Taken once per mount: the draft leaves sessionStorage as soon as the editor reads it.
     const pendingDraft = useRef<EditorDraft | undefined | null>(null);
     if (pendingDraft.current === null) pendingDraft.current = query.get('draft') ? takeEditorDraft() : undefined;
-    const [draft, setDraft] = useState<EditorDraft | undefined>(pendingDraft.current);
+    // A blank flow has nothing to review: it opens without the draft panel.
+    const [draft, setDraft] = useState<EditorDraft | undefined>(pendingDraft.current?.origin === 'blank' ? undefined : pendingDraft.current);
     const [saveAsTemplate, setSaveAsTemplate] = useState(false);
     // The template a draft came from: its files are written into the workspace once the draft is first saved.
     const draftTemplate = useRef(pendingDraft.current?.origin === 'template' ? pendingDraft.current.templateId : undefined);
@@ -142,8 +166,9 @@ export default function EditorScreen({ query }: ScreenProps) {
         api().graph(requestedPath).then(
             response => {
                 if (!alive) return;
-                load(withPositions(response.graph), response.file);
                 const proposal = pendingDraft.current;
+                // A draft is reviewed on top of the file's flow (undo returns to it) but is saved to a new file.
+                load(withPositions(response.graph), proposal ? undefined : response.file);
                 if (proposal) {
                     pendingDraft.current = undefined;
                     commit(() => withPositions(proposal.graph));
@@ -197,7 +222,7 @@ export default function EditorScreen({ query }: ScreenProps) {
         if (!current) return;
         setBusy(true);
         try {
-            const result = await api().saveGraph(current, state.file);
+            const result = state.file ? await api().saveGraph(current, state.file) : await saveAsNewFile(current);
             markSaved(result.file);
             setValidation(result.validation);
             say('green', t('editor.status.saved', { file: result.file }));

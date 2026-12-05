@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test, type FlowServer } from './fixtures';
@@ -257,5 +257,43 @@ test.describe('Flows home in Portuguese', () => {
         await page.getByRole('button', { name: 'Executar Plan a trip…' }).click();
         await expect(page.getByTestId('new-run-dialog').getByRole('heading', { name: 'Nova execução: Plan a trip' })).toBeVisible();
         await page.screenshot({ path: test.info().outputPath('home-dialog-pt-BR.png') });
+    });
+});
+
+test.describe('Flows home: a flow built by hand', () => {
+    test('New blank flow opens Start → End in the editor and saves it to a new file, leaving flow.graph.json alone', async ({ page, flowServer }) => {
+        const defaultFile = join(flowServer.workspace, 'flow.graph.json');
+        const created = join(flowServer.workspace, 'new-flow.graph.json');
+        const before = readFileSync(defaultFile, 'utf-8');
+        try {
+            await page.goto(flowServer.studioUrl('/'));
+            await page.getByTestId('new-blank-flow').click();
+            await expect(page).toHaveURL(/\/editor\?draft=1/);
+            await expect(page.getByTestId('node-start')).toBeVisible();
+            await expect(page.getByTestId('node-end')).toBeVisible();
+            await expect(page.getByTestId('draft-review')).toHaveCount(0);
+            await page.getByTestId('save').click();
+            await expect(page.getByTestId('editor-status')).toContainText('new-flow.graph.json');
+            expect(JSON.parse(readFileSync(created, 'utf-8')).nodes.map((node: { type: string }) => node.type)).toEqual(['input', 'end']);
+            expect(readFileSync(defaultFile, 'utf-8')).toBe(before);
+        } finally {
+            rmSync(created, { force: true });
+        }
+    });
+
+    test('Run and Edit stay reachable in a narrow window with long flow paths', async ({ page, flowServer }) => {
+        const deep = join(flowServer.workspace, 'a-rather-long-folder-name', 'another-long-folder-name');
+        mkdirSync(deep, { recursive: true });
+        writeFileSync(join(deep, 'narrow-window-check.graph.json'), JSON.stringify(graph('narrow-window-check', 'Narrow window check')));
+        try {
+            await page.setViewportSize({ width: 900, height: 800 });
+            await page.goto(flowServer.studioUrl('/'));
+            const edit = page.getByTestId('flow-row-narrow-window-check').getByRole('button', { name: /Edit/ });
+            await expect(edit).toBeVisible();
+            const box = await edit.boundingBox();
+            expect(box && box.x + box.width).toBeLessThanOrEqual(900);
+        } finally {
+            rmSync(join(flowServer.workspace, 'a-rather-long-folder-name'), { recursive: true, force: true });
+        }
     });
 });

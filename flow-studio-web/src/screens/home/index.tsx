@@ -2,8 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import type { GraphListing, RunRecord, TemplateListing } from '../../api/client';
 import { navigate } from '../../app/router';
 import { api } from '../../app/session';
+import { Button } from '../../design';
 import { t } from '../../i18n';
 import { AuthorBox } from './AuthorBox';
+import { openDraftInEditor } from './editor-draft';
+import { blankFlowGraph } from './new-flow';
 import { FlowsTable } from './FlowsTable';
 import { NewRunDialog } from './NewRunDialog';
 import { TemplateCards } from './TemplateCards';
@@ -22,6 +25,12 @@ function averageCostByGraph(runs: RunRecord[]): Map<string, number> {
         totals.set(graphId, { sum: total.sum + cost, count: total.count + 1 });
     }
     return new Map([...totals].map(([graphId, total]) => [graphId, total.sum / total.count]));
+}
+
+/** Opens the editor on an empty flow, to build block by block from the palette. */
+function startBlankFlow(): void {
+    const graph = blankFlowGraph({ name: t('home.blank.name'), start: t('home.blank.start'), end: t('home.blank.end') });
+    openDraftInEditor({ graph, origin: 'blank' });
 }
 
 /** Flows home: the AI box, the template cards, the workspace's flows and the New run dialog. */
@@ -68,7 +77,10 @@ export default function HomeScreen() {
             <TemplateCards templates={templates} />
 
             <section className="fs-section" aria-labelledby="home-flows-title">
-                <h2 id="home-flows-title" className="fs-section__title">{t('home.flows.title')}</h2>
+                <div className="fs-home-flows__head">
+                    <h2 id="home-flows-title" className="fs-section__title">{t('home.flows.title')}</h2>
+                    <Button size="sm" icon="plus" data-testid="new-blank-flow" onClick={startBlankFlow}>{t('home.blank.button')}</Button>
+                </div>
                 {error ? <p className="fs-home-error" role="alert">{error}</p> : null}
                 {!flows && !error ? <p className="fs-home-hint" role="status">{t('home.loading')}</p> : null}
                 {flows && !flows.length ? <p className="fs-home-hint" data-testid="flows-empty">{t('home.flows.empty')}</p> : null}

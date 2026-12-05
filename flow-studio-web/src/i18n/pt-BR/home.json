@@ -47,6 +47,12 @@
         "cancelled": "Cancelada",
         "waiting": "Aguardando"
     },
+    "blank": {
+        "button": "Novo fluxo em branco",
+        "name": "Novo fluxo",
+        "start": "Início",
+        "end": "Fim"
+    },
     "flows": {
         "title": "Seus fluxos",
         "name": "Fluxo",

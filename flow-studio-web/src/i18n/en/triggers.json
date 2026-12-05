@@ -99,7 +99,7 @@
     },
     "schedule": {
         "tz": "Time zone",
-        "tzHelp": "IANA name, such as America/Sao_Paulo or UTC.",
+        "tzHelp": "The times below are in this time zone.",
         "frequency": "Frequency",
         "every": "Every",
         "everyHelp": {

@@ -33,8 +33,14 @@
 .fs-home-template__description { margin: 0; font-size: 12px; color: var(--tx2); flex: 1; }
 .fs-home-template__foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
+.fs-home-flows__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
+/* The name column takes the room left and wraps long paths; the actions column stays pinned to the right edge, so Run
+   and Edit are reachable at any window width. */
+.fs-home-flows tbody th[scope='row'] { width: 100%; min-width: 180px; }
+.fs-home-flows__actions-cell { position: sticky; right: 0; background: var(--panel); }
 .fs-home-flow__name { font-weight: 600; color: var(--tx); }
-.fs-home-flow__path { font-size: 11px; color: var(--tx3); }
+.fs-home-flow__path { font-size: 11px; color: var(--tx3); overflow-wrap: anywhere; }
 .fs-home-flow__last { display: inline-flex; align-items: center; gap: 6px; }
 .fs-home-flow__actions { display: flex; gap: 6px; justify-content: flex-end; }
 

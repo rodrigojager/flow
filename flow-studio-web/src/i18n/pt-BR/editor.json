@@ -560,7 +560,8 @@
     "trigger": {
         "note": "O flow daemon inicia este fluxo conforme a agenda. A tela Gatilhos mostra as próximas execuções e o histórico.",
         "eventNote": "O flow daemon inicia este fluxo a cada evento deste gatilho {kind}. Edite os campos próprios dele, teste-o e veja o histórico na tela Gatilhos.",
-        "openTab": "Abrir este gatilho {kind} em Gatilhos"
+        "openTab": "Abrir este gatilho {kind} em Gatilhos",
+        "openTabAfterSave": "Salve o fluxo para abrir este gatilho em Gatilhos."
     },
     "flow": {
         "aria": "Fluxo",

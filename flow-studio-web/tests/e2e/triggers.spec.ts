@@ -43,7 +43,7 @@ interface KindCase {
 const KIND_CASES: KindCase[] = [
     {
         kind: 'schedule', label: 'Schedule',
-        fill: async page => { await page.getByTestId('trigger-tz').fill('UTC'); },
+        fill: async page => { await page.getByTestId('trigger-tz').selectOption('UTC'); },
         edit: async page => { await page.getByTestId('trigger-every').fill('3'); },
         edited: { schedule: { every: '3h', tz: 'UTC' }, catchUp: 'once' }
     },
@@ -148,7 +148,7 @@ test.describe('Triggers', () => {
         await page.getByTestId('trigger-from').fill('06:00');
         await page.getByTestId('trigger-to').fill('18:00');
         for (const day of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']) await page.getByTestId('trigger-days').getByRole('button', { name: day }).click();
-        await page.getByTestId('trigger-tz').fill('UTC');
+        await page.getByTestId('trigger-tz').selectOption('UTC');
         await page.getByTestId('trigger-mode').getByRole('radio', { name: 'Simulated' }).click();
         await page.getByTestId('trigger-overlap').getByRole('radio', { name: 'Queue' }).click();
         await page.getByTestId('trigger-catchup').getByRole('radio', { name: 'Ignore' }).click();

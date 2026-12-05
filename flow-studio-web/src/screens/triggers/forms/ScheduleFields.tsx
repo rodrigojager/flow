@@ -1,7 +1,6 @@
-import { useId } from 'react';
 import { Chips, CodeBox, Field, Segmented, Toggle } from '../../../design';
 import { currentLocale, t } from '../../../i18n';
-import { CATCH_UPS, DAYS, FREQUENCIES, timeZones, type ScheduleForm, type TriggerListing } from '../model';
+import { CATCH_UPS, DAYS, FREQUENCIES, timeZoneGroups, timeZones, type ScheduleForm, type TriggerListing } from '../model';
 
 const ZONES = timeZones();
 
@@ -21,15 +20,18 @@ export interface ScheduleFieldsProps {
 
 /** The schedule's own fields: time zone, frequency, every or cron, window, days and catch-up. */
 export function ScheduleFields({ value, onChange }: ScheduleFieldsProps) {
-    const zonesId = useId();
     const everyBased = value.frequency !== 'cron';
     return (
         <>
             <div className="fs-trg-grid">
                 <Field label={t('triggers.schedule.tz')} help={t('triggers.schedule.tzHelp')}>
-                    <input className="fs-input" data-testid="trigger-tz" list={zonesId} value={value.tz} onChange={event => onChange({ tz: event.target.value })} />
+                    <select className="fs-input" data-testid="trigger-tz" value={value.tz} onChange={event => onChange({ tz: event.target.value })}>
+                        {timeZoneGroups(ZONES, value.tz).map(group => {
+                            const options = group.zones.map(zone => <option key={zone.value} value={zone.value}>{zone.label}</option>);
+                            return group.region ? <optgroup key={group.region} label={group.region}>{options}</optgroup> : options;
+                        })}
+                    </select>
                 </Field>
-                <datalist id={zonesId}>{ZONES.map(zone => <option key={zone} value={zone} />)}</datalist>
                 <div className="fs-trg-row">
                     <span className="fs-field__label">{t('triggers.schedule.frequency')}</span>
                     <Segmented

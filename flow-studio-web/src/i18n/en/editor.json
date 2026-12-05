@@ -560,7 +560,8 @@
     "trigger": {
         "note": "The flow daemon starts this flow on schedule. The Triggers screen shows the next runs and the history.",
         "eventNote": "The flow daemon starts this flow on each event of this {kind} trigger. Edit its own fields, test it and see its history in the Triggers screen.",
-        "openTab": "Open this {kind} trigger in Triggers"
+        "openTab": "Open this {kind} trigger in Triggers",
+        "openTabAfterSave": "Save the flow to open this trigger in Triggers."
     },
     "flow": {
         "aria": "Flow",

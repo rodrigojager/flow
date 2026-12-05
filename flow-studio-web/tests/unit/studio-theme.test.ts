@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
+import { initialSkin } from '../../src/app/theme';
 
 // Read raw from disk: vitest hands CSS imports over empty.
 const raw = (file: string | URL) => readFileSync(file, 'utf8');
@@ -47,5 +48,37 @@ describe('studio-theme.css', () => {
         expect(declarations.get('--jgenui-radius')).toBe('var(--radius)');
         expect(declarations.get('--jgenui-font')).toBe('var(--font-sans)');
         expect(declarations.get('--jgenui-font-mono')).toBe('var(--font-mono)');
+    });
+});
+
+describe('Orca skin in tokens.css', () => {
+    const css = withoutComments(studioTokens);
+    const block = (selector: string) => {
+        const start = css.indexOf(`${selector} {`);
+        return start < 0 ? '' : css.slice(start, css.indexOf('}', start));
+    };
+    const flowDark = declared(block(":root,\n:root[data-theme='dark']"), '--');
+
+    it('has a shared block and one per mode, overriding only tokens the Flow look declares', () => {
+        for (const selector of [":root[data-skin='orca']", ":root[data-skin='orca'][data-theme='dark']", ":root[data-skin='orca'][data-theme='light']"]) {
+            const tokens = declared(block(selector), '--');
+            expect(tokens.size, selector).toBeGreaterThan(4);
+            for (const token of tokens) expect(flowDark.has(token), `${selector}: ${token}`).toBe(true);
+        }
+    });
+
+    it('takes Orca\'s neutral surfaces and corners', () => {
+        expect(block(":root[data-skin='orca']")).toMatch(/--radius-lg: 10px;[\s\S]*--font-sans: Geist/);
+        expect(block(":root[data-skin='orca'][data-theme='dark']")).toMatch(/--bg: #0a0a0a;[\s\S]*--panel: #171717;/);
+        expect(block(":root[data-skin='orca'][data-theme='light']")).toMatch(/--bg: #ffffff;[\s\S]*--on-primary: #fafafa;/);
+    });
+});
+
+describe('skin of the page (app/theme.ts)', () => {
+    it('takes ?skin= first, ignores an unknown skin and falls back to flow', () => {
+        expect(initialSkin('?token=t&skin=orca')).toBe('orca');
+        expect(initialSkin('?skin=flow')).toBe('flow');
+        expect(initialSkin('?skin=neon')).toBe('flow');
+        expect(initialSkin('')).toBe('flow');
     });
 });

@@ -217,6 +217,31 @@ export function timeZones(): string[] {
     }
 }
 
+export interface TimeZoneGroup {
+    /** `''` for the zones without a region (UTC). */
+    region: string;
+    zones: Array<{ value: string; label: string }>;
+}
+
+/**
+ * The time zone list of the schedule form, grouped by region (`America`, `Europe`...), each zone labelled by its
+ * place (`Sao Paulo`). UTC comes first; `current` is kept even when the browser does not list it.
+ */
+export function timeZoneGroups(zones: readonly string[], current: string): TimeZoneGroup[] {
+    const all = new Set(['UTC', ...zones, ...(current ? [current] : [])]);
+    const groups = new Map<string, TimeZoneGroup>();
+    for (const value of all) {
+        const cut = value.indexOf('/');
+        const region = cut > 0 ? value.slice(0, cut) : '';
+        const label = (cut > 0 ? value.slice(cut + 1) : value).replace(/_/g, ' ').replace(/\//g, ' / ');
+        if (!groups.has(region)) groups.set(region, { region, zones: [] });
+        groups.get(region)!.zones.push({ value, label });
+    }
+    return [...groups.values()]
+        .sort((a, b) => (a.region === '' ? -1 : b.region === '' ? 1 : a.region.localeCompare(b.region)))
+        .map(group => ({ ...group, zones: group.zones.sort((a, b) => (a.value === 'UTC' ? -1 : b.value === 'UTC' ? 1 : a.label.localeCompare(b.label))) }));
+}
+
 /** A trigger id not used yet in the graph: `<kind>-1`, `<kind>-2`, ... */
 export function freshTriggerId(existing: readonly FlowStudioTrigger[], kind: FlowStudioTriggerKind): string {
     const ids = new Set(existing.map(trigger => trigger.id));

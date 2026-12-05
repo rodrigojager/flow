@@ -7,7 +7,12 @@
 .fs-mdl-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .fs-mdl-search { max-width: 340px; flex: 1 1 200px; }
 .fs-mdl-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; align-items: center; }
-.fs-mdl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 14px; align-items: end; }
+/* Fields align by their top, so help text of different lengths never shifts the inputs; an action row in the grid
+   starts one label line down, level with the inputs. */
+.fs-mdl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; align-items: start; }
+.fs-mdl-grid > .fs-mdl-actions,
+.fs-mdl-grid > .fs-toggle { justify-content: flex-start; padding-top: calc(var(--field-label-height) + var(--field-gap)); }
+.fs-mdl-grid > .fs-toggle { min-height: 30px; }
 .fs-mdl-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
 
 .fs-mdl-notice { margin: 0; padding: 8px 10px; border-radius: var(--radius); border: 1px solid var(--line2); font-size: 12.5px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -60,7 +65,8 @@
 
 .fs-mdl-fieldset { border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 12px 14px; margin: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .fs-mdl-fieldset legend { padding: 0 6px; }
-.fs-mdl-secretstate { align-self: end; padding-bottom: 6px; }
+/* Level with the inputs, then 6px down so the pill sits in the middle of a 30px input. */
+.fs-mdl-secretstate { padding-top: calc(var(--field-label-height) + var(--field-gap) + 6px); }
 
 .fs-mdl-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .fs-mdl-cards--grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }

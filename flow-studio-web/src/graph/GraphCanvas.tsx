@@ -37,6 +37,11 @@ export const MIN_ZOOM = 0.2;
 export const MAX_ZOOM = 2;
 /** The smallest zoom the first view uses, so node names stay legible. */
 const READABLE_ZOOM = 0.7;
+// React Flow 13 reads a numeric `padding` as pixels, so margins are written with their unit.
+/** Fit of the editor and run view: the whole flow with a margin, never larger than 120 %. */
+const READABLE_FIT = { padding: '10%', maxZoom: 1.2 } as const;
+/** Fit of a small read-only preview (`fitWhole`): the whole flow, however small it gets. */
+const WHOLE_FLOW_FIT = { padding: '24px', maxZoom: 1, minZoom: MIN_ZOOM } as const;
 
 export interface CanvasMenuTarget {
     kind: 'pane' | 'node' | 'edge';
@@ -73,6 +78,10 @@ export interface GraphCanvasProps {
     /** Worst validation issue per node id. */
     issues?: Record<string, 'error' | 'warning'>;
     snapToGrid?: boolean;
+    /** Shows the minimap (default). Small previews turn it off: it would cover the flow. */
+    minimap?: boolean;
+    /** The first view fits the whole flow, even below the readable zoom (small read-only previews). */
+    fitWhole?: boolean;
     onReady?(controls: GraphCanvasControls): void;
     onZoomChange?(zoom: number): void;
     /** Overlays drawn over the canvas (toolbars, chips); they may use `useReactFlow`. */
@@ -86,7 +95,7 @@ function toggle(list: string[], id: string, on: boolean): string[] {
     return list.filter(item => item !== id);
 }
 
-function Canvas({ graph, runState, selection, onSelect, editing, issues, snapToGrid = true, onReady, onZoomChange, children }: GraphCanvasProps) {
+function Canvas({ graph, runState, selection, onSelect, editing, issues, snapToGrid = true, minimap = true, fitWhole = false, onReady, onZoomChange, children }: GraphCanvasProps) {
     const flow = useReactFlow();
     const container = useRef<HTMLDivElement>(null);
     const [measured, setMeasured] = useState<Record<string, { width: number; height: number }>>({});
@@ -114,7 +123,7 @@ function Canvas({ graph, runState, selection, onSelect, editing, issues, snapToG
             list.push({
                 id,
                 type: 'trigger',
-                position: { x: origin.x - NODE_WIDTH - GRID * 4, y: origin.y + index * (NODE_HEIGHT + GRID) },
+                position: { x: origin.x - NODE_WIDTH - GRID * 6, y: origin.y + index * (NODE_HEIGHT + GRID * 2) },
                 data: { trigger },
                 selected: selection.triggers.includes(trigger.id),
                 draggable: false,
@@ -211,8 +220,8 @@ function Canvas({ graph, runState, selection, onSelect, editing, issues, snapToG
     }, [editing, flow]);
 
     /**
-     * The first view: the whole flow when it fits at a readable zoom; otherwise a readable zoom with the flow's left
-     * edge (where it starts) in view.
+     * The first view: the whole flow when it fits at a readable zoom (or always, with `fitWhole`); otherwise a readable
+     * zoom with the flow's left edge (where it starts) in view.
      */
     const initialized = useNodesInitialized();
     const fitted = useRef(false);
@@ -223,13 +232,23 @@ function Canvas({ graph, runState, selection, onSelect, editing, issues, snapToG
         const bounds = getNodesBounds(flow.getNodes());
         if (!box || !bounds.width) return;
         const fit = Math.min(box.width / (bounds.width * 1.2), box.height / (bounds.height * 1.2));
-        if (fit >= READABLE_ZOOM) void flow.fitView({ padding: 0.2, maxZoom: 1.2 });
+        if (fitWhole) void flow.fitView(WHOLE_FLOW_FIT);
+        else if (fit >= READABLE_ZOOM) void flow.fitView(READABLE_FIT);
         else void flow.setViewport({ x: GRID * 2 - bounds.x * READABLE_ZOOM, y: box.height / 2 - (bounds.y + bounds.height / 2) * READABLE_ZOOM, zoom: READABLE_ZOOM });
-    }, [initialized, flow]);
+    }, [initialized, flow, fitWhole]);
+
+    // A whole-flow preview keeps fitting when its box changes size (the column around it settles after the first fit).
+    useEffect(() => {
+        const element = container.current;
+        if (!fitWhole || !initialized || !element || typeof ResizeObserver === 'undefined') return;
+        const observer = new ResizeObserver(() => void flow.fitView(WHOLE_FLOW_FIT));
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, [fitWhole, initialized, flow]);
 
     useEffect(() => {
         onReady?.({
-            fitView: () => void flow.fitView({ padding: 0.2, maxZoom: 1.2, duration: 200 }),
+            fitView: () => void flow.fitView({ ...READABLE_FIT, duration: 200 }),
             zoomIn: () => void flow.zoomIn(),
             zoomOut: () => void flow.zoomOut(),
             centerOn: nodeId => {
@@ -274,13 +293,15 @@ function Canvas({ graph, runState, selection, onSelect, editing, issues, snapToG
                 ariaLabelConfig={{ 'node.a11yDescription.default': t('graph.a11y.node'), 'edge.a11yDescription.default': t('graph.a11y.edge'), 'handle.ariaLabel': t('graph.a11y.handle'), 'minimap.ariaLabel': t('graph.minimap') }}
             >
                 <Background variant={BackgroundVariant.Dots} gap={GRID} size={1} />
-                <MiniMap
-                    pannable
-                    style={{ width: 150, height: 96 }}
-                    zoomable
-                    ariaLabel={t('graph.minimap')}
-                    nodeClassName={node => (node.type === 'trigger' ? 'fs-mini fs-fam-trigger' : `fs-mini fs-fam-${nodeTypeMeta((node.data as { node: { type: string } }).node.type).family}`)}
-                />
+                {minimap ? (
+                    <MiniMap
+                        pannable
+                        style={{ width: 150, height: 96 }}
+                        zoomable
+                        ariaLabel={t('graph.minimap')}
+                        nodeClassName={node => (node.type === 'trigger' ? 'fs-mini fs-fam-trigger' : `fs-mini fs-fam-${nodeTypeMeta((node.data as { node: { type: string } }).node.type).family}`)}
+                    />
+                ) : null}
                 {children}
             </ReactFlow>
         </div>

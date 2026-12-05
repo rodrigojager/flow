@@ -37,7 +37,7 @@ export interface FlowsTableProps {
 export function FlowsTable({ flows, averageCost, starting, onRun, onRunWithOptions }: FlowsTableProps) {
     return (
         <div className="fs-table-wrap">
-            <table className="fs-table" data-testid="flows-table">
+            <table className="fs-table fs-home-flows" data-testid="flows-table">
                 <thead>
                     <tr>
                         <th scope="col">{t('home.flows.name')}</th>
@@ -46,7 +46,7 @@ export function FlowsTable({ flows, averageCost, starting, onRun, onRunWithOptio
                         <th scope="col">{t('home.flows.lastRun')}</th>
                         <th scope="col">{t('home.flows.nextRun')}</th>
                         <th scope="col">{t('home.flows.averageCost')}</th>
-                        <th scope="col"><span className="sr-only">{t('home.flows.actions')}</span></th>
+                        <th scope="col" className="fs-home-flows__actions-cell"><span className="sr-only">{t('home.flows.actions')}</span></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -71,7 +71,7 @@ export function FlowsTable({ flows, averageCost, starting, onRun, onRunWithOptio
                                 </td>
                                 <td>{flow.nextRun ? formatDate(flow.nextRun) : t('home.flows.none')}</td>
                                 <td>{cost === undefined ? t('home.flows.none') : t('home.flows.cost', { cost: cost.toFixed(cost > 0 && cost < 0.01 ? 4 : 2) })}</td>
-                                <td>
+                                <td className="fs-home-flows__actions-cell">
                                     <div className="fs-home-flow__actions">
                                         {oneClick ? (
                                             <>

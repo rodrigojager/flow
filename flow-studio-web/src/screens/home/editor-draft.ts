@@ -10,7 +10,8 @@ export const EDITOR_DRAFT_STORAGE_KEY = 'flow-studio-editor-draft';
 
 export interface EditorDraft {
     graph: FlowStudioGraph;
-    origin: 'author' | 'template';
+    /** `blank`: an empty flow started by hand; it has nothing to review. */
+    origin: 'author' | 'template' | 'blank';
     /** Template id, for `origin: 'template'`. */
     templateId?: string;
     summary?: string;

@@ -1,0 +1,49 @@
+{
+  "manifestVersion": 2,
+  "id": "flow-studio",
+  "name": "Flow Studio",
+  "version": "0.1.0",
+  "description": "Opens Flow Studio in an Orca browser tab, for the focused workspace or a folder you choose.",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "notifications:show" },
+    { "kind": "settings:own" }
+  ],
+  "contributes": {
+    "commands": [
+      { "id": "flow.openStudio", "title": "Flow: Open Studio" },
+      { "id": "flow.stopStudio", "title": "Flow: Stop Studio" }
+    ],
+    "statusBarItems": [
+      {
+        "id": "studio",
+        "text": "Flow",
+        "icon": "blocks",
+        "tooltip": "Open Flow Studio in a tab",
+        "command": "flow.openStudio"
+      }
+    ],
+    "settings": [
+      {
+        "key": "workspaceFolder",
+        "title": "Flow workspace folder",
+        "description": "Folder whose flows the Studio opens. Empty: the folder of the focused Orca workspace.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "flowCommand",
+        "title": "Flow command",
+        "description": "Command or full path that starts the Flow CLI.",
+        "type": "string",
+        "default": "flow"
+      }
+    ]
+  }
+}

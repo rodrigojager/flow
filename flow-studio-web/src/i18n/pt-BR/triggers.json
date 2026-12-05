@@ -99,7 +99,7 @@
     },
     "schedule": {
         "tz": "Fuso horário",
-        "tzHelp": "Nome IANA, como America/Sao_Paulo ou UTC.",
+        "tzHelp": "Os horários abaixo valem neste fuso.",
         "frequency": "Frequência",
         "every": "A cada",
         "everyHelp": {

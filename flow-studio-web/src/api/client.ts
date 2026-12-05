@@ -251,7 +251,8 @@ export class FlowApiClient {
     // Graphs
     graphs() { return this.request<{ ok: boolean; graphs: GraphListing[] }>('GET', '/api/graphs'); }
     graph(path?: string) { return this.request<GraphFileResponse>('GET', '/api/graph', { query: { path } }); }
-    saveGraph(graph: FlowStudioGraph, path?: string) { return this.request<SaveGraphResponse>('POST', '/api/graph', { body: { graph, path } }); }
+    /** `create`: the first save of a new flow; the server answers 409 instead of writing over an existing file. */
+    saveGraph(graph: FlowStudioGraph, path?: string, options: { create?: boolean } = {}) { return this.request<SaveGraphResponse>('POST', '/api/graph', { body: { graph, path, ...(options.create ? { create: true } : {}) } }); }
     validate(graph: FlowStudioGraph) { return this.request<FlowStudioValidationResult>('POST', '/api/validate', { body: { graph } }); }
     explain(graph: FlowStudioGraph) { return this.request<Record<string, unknown>>('POST', '/api/explain', { body: { graph } }); }
     compileRules(body: Record<string, unknown>) { return this.request<Record<string, unknown>>('POST', '/api/rules/compile', { body }); }

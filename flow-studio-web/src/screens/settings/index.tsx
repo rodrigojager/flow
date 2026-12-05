@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { applyTheme, initialTheme, type Theme } from '../../app/theme';
+import { applySkin, applyTheme, currentSkin, initialTheme, SKINS, type Skin, type Theme } from '../../app/theme';
 import { Segmented } from '../../design';
 import { LOCALES, setLocale, t, useLocale, type Locale } from '../../i18n';
 
-/** Settings: the language switch (stored per user) and the theme of this page. */
+/** Settings: the language switch (stored per user), and the theme and look of this page. */
 export default function SettingsScreen() {
     const locale = useLocale();
     const [theme, setTheme] = useState<Theme>(() => (document.documentElement.dataset.theme === 'light' ? 'light' : initialTheme()));
+    const [skin, setSkin] = useState<Skin>(currentSkin);
     return (
         <section className="fs-screen" data-testid="screen-settings" aria-labelledby="screen-settings-title">
             <header className="fs-screen__head">
@@ -33,6 +34,17 @@ export default function SettingsScreen() {
                     options={[{ value: 'dark', label: t('settings.theme.dark') }, { value: 'light', label: t('settings.theme.light') }]}
                     onChange={value => { setTheme(value); applyTheme(value); }}
                 />
+            </section>
+            <section className="fs-section" aria-labelledby="settings-skin">
+                <h2 id="settings-skin" className="fs-section__title">{t('settings.skin.title')}</h2>
+                <Segmented<Skin>
+                    label={t('settings.skin.title')}
+                    testId="skin-switch"
+                    value={skin}
+                    options={SKINS.map(value => ({ value, label: t(`settings.skin.${value}`) }))}
+                    onChange={value => { setSkin(value); applySkin(value); }}
+                />
+                <p className="fs-field__help">{t('settings.skin.help')}</p>
             </section>
         </section>
     );

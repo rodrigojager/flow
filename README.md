@@ -14,7 +14,11 @@ OpenCode nor Codex is needed to configure providers and models.
   Three screens follow the work: **Runs** (every run of the workspace, with counts, filters by status, flow, origin and
   period, search, Replay and Cancel), **Needs you** (every dialog and gate waiting for a person, due ones first, answered
   in place; the menu shows how many wait) and **Templates** (shipped and personal templates, with preview, use, export
-  and import).
+  and import). A flow starts from the AI box, a template or **New blank flow** (Start → End, built block by block); a
+  draft is saved to a new file, never over an existing flow.
+- **Inside Orca**: the Orca plugin in `flow-studio-orca-plugin/` opens the Studio in an Orca browser tab (status bar
+  item **Flow**, or "Flow: Open Studio"), with the **Orca** look (Orca's colors, corners and font). The look is also in
+  Settings, or `?skin=orca`.
 - **Language**: the Studio and the server speak English and Brazilian Portuguese. The Studio uses the language chosen in
   Settings (the system language the first time) and sends it with
   every request (`Accept-Language`); the server answers in it, and a run keeps the language it started with, also after
@@ -169,11 +173,14 @@ See the [CLI reference](flow-studio-cli/README.md) and the
 - `flow-studio-shared` (`flow-studio-shared/`): types, validation, authoring, messages and the shared engine.
 - `flow-studio-opencode` (`flow-studio-opencode-controller/`): plugin and controller for OpenCode.
 - `flow-studio-host/`: the Tauri tray host that `flow pack` turns into an app.
+- `flow-studio-orca-plugin/`: the Orca plugin that opens the Studio in an Orca tab (not an npm workspace; Orca loads it
+  as written).
 
 ## Tests
 
 ```powershell
 npm test
+orca plugin test flow-studio-orca-plugin   # the Orca plugin's tests, run by Orca's own test runner
 ```
 
 `flow-studio-cli/test/news-monitor.e2e.test.js` is the end-to-end proof: the news-monitor template runs simulated under
@@ -209,7 +216,11 @@ Nem o OpenCode nem o Codex são necessários para configurar providers e modelos
   telas acompanham o trabalho: **Execuções** (todas as execuções do workspace, com contagens, filtros por status, fluxo,
   origem e período, busca, Repetir e Cancelar), **Precisa de você** (todo diálogo e gate esperando uma pessoa, os com
   prazo primeiro, respondidos ali mesmo; o menu mostra quantos esperam) e **Templates** (templates incluídos e pessoais,
-  com prévia, uso, exportação e importação).
+  com prévia, uso, exportação e importação). Um fluxo começa pela caixa de IA, por um template ou por **Novo fluxo em
+  branco** (Início → Fim, montado bloco a bloco); um rascunho é salvo num arquivo novo, nunca por cima de um fluxo.
+- **Dentro do Orca**: o plugin do Orca em `flow-studio-orca-plugin/` abre o Studio numa aba do navegador do Orca (item
+  **Flow** da barra de status, ou "Flow: Open Studio"), com o visual **Orca** (cores, cantos e fonte do Orca). O visual
+  também está em Configurações, ou em `?skin=orca`.
 - **Idioma**: o Studio e o servidor falam inglês e português do Brasil. O Studio usa o idioma escolhido em
   Configurações (na primeira vez, o do sistema) e o envia em cada requisição
   (`Accept-Language`); o servidor responde nele, e uma execução mantém o idioma com que começou, inclusive depois de
@@ -294,7 +305,9 @@ Nem o OpenCode nem o Codex são necessários para configurar providers e modelos
 Pacotes: `flow-studio-cli` (`flow-studio-cli/`: CLI, TUI, API local, daemon de agendamento e `flow pack`),
 `flow-studio-web` (`flow-studio-web/`: o Studio), `flow-studio-shared` (`flow-studio-shared/`: tipos,
 validação, criação por IA, mensagens e o motor), `flow-studio-opencode` (`flow-studio-opencode-controller/`: plugin
-para o OpenCode) e `flow-studio-host/` (o host Tauri de bandeja que o `flow pack` transforma em app).
+para o OpenCode), `flow-studio-host/` (o host Tauri de bandeja que o `flow pack` transforma em app) e
+`flow-studio-orca-plugin/` (o plugin do Orca que abre o Studio numa aba do Orca; os testes dele rodam com
+`orca plugin test flow-studio-orca-plugin`).
 
 Instalação para desenvolvimento (Node.js 24 ou superior):
 

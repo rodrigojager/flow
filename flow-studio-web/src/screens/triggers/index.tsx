@@ -5,7 +5,7 @@ import { href, navigate } from '../../app/router';
 import type { ScreenProps } from '../../app/routes';
 import { api } from '../../app/session';
 import { Button, Icon, Pill } from '../../design';
-import { EMPTY_SELECTION, GraphCanvas, type GraphSelection } from '../../graph';
+import { autoLayout, EMPTY_SELECTION, GraphCanvas, withPositions, type GraphSelection } from '../../graph';
 import { TRIGGER_KIND_ICON } from '../../graph/GraphNodes';
 import { t } from '../../i18n';
 import { DaemonCard } from './DaemonCard';
@@ -53,6 +53,23 @@ export default function TriggersScreen({ query }: ScreenProps) {
     const [graphs, setGraphs] = useState<GraphListing[]>();
     const [path, setPath] = useState<string | undefined>(query.get('graph') ?? undefined);
     const [graph, setGraph] = useState<FlowStudioGraph>();
+    // The preview lays the flow out on its own (elk, with room between blocks) for display only: the saved positions
+    // may be tight or missing. Until the layout is ready, missing positions are filled so nothing stacks.
+    const [laidOut, setLaidOut] = useState<{ source: FlowStudioGraph; graph: FlowStudioGraph }>();
+    useEffect(() => {
+        if (!graph) return;
+        let alive = true;
+        autoLayout(graph).then(
+            positions => { if (alive) setLaidOut({ source: graph, graph: { ...graph, nodes: graph.nodes.map(node => ({ ...node, position: positions[node.id] ?? node.position })) } }); },
+            () => undefined
+        );
+        return () => { alive = false; };
+    }, [graph]);
+    const layoutReady = Boolean(graph) && laidOut?.source === graph;
+    const placedGraph = useMemo(() => {
+        if (!graph) return undefined;
+        return layoutReady && laidOut ? laidOut.graph : withPositions(graph);
+    }, [graph, laidOut, layoutReady]);
     /** The saved id of the trigger in the form; undefined with `isNew`. */
     const [selected, setSelected] = useState<string | undefined>(query.get('trigger') ?? undefined);
     const [isNew, setIsNew] = useState(false);
@@ -281,14 +298,14 @@ export default function TriggersScreen({ query }: ScreenProps) {
                         <Button icon="plus" data-testid="trigger-add" disabled={!graph || busy} aria-expanded={picking} onClick={() => setPicking(true)}>{t('triggers.list.add')}</Button>
                     </section>
                     {webhooks.length ? <InternetCard webhooks={webhooks} /> : null}
-                    {graph ? (
-                        <div className="fs-trg-canvas" data-testid="trigger-canvas" aria-label={t('triggers.canvas')}>
-                            <GraphCanvas graph={graph} selection={selection} onSelect={onCanvasSelect} />
-                        </div>
-                    ) : null}
                 </aside>
 
                 <div className="fs-trg-main">
+                    {graph ? (
+                        <div className="fs-trg-canvas" data-testid="trigger-canvas" aria-label={t('triggers.canvas')}>
+                            <GraphCanvas key={layoutReady ? 'laid-out' : 'saved'} graph={placedGraph ?? graph} selection={selection} onSelect={onCanvasSelect} minimap={false} fitWhole />
+                        </div>
+                    ) : null}
                     {picking && graph ? (
                         <KindPicker onPick={startNew} onCancel={() => setPicking(false)} />
                     ) : form ? (

@@ -4,6 +4,32 @@ What each delivery changed and why, newest first. One entry per approved deliver
 
 ## Unreleased
 
+### Flow Studio inside Orca, and Studio layout fixes (2026-12-05)
+
+- **What changed:**
+  - New Orca plugin `flow-studio` (`flow-studio-orca-plugin/`): a **Flow** status bar item and the palette commands
+    "Flow: Open Studio" / "Flow: Stop Studio" start one `flow serve` per folder (a setting, else the focused Orca
+    workspace) and open the Studio in an Orca browser tab. Servers are found from their command line, so they are
+    reused or stopped after Orca restarts the plugin; a failure turns the item red with the reason. A stop refuses any
+    token not shaped like the plugin's own, searches with a constant passed through the environment and ends only the
+    processes that carry exactly that token, so no input can widen the search to other processes (ADR-0026).
+  - New look **Orca** (Settings → Look, or `?skin=orca`): Orca's neutral palette, 10px corners and Geist font, in dark
+    and light; the plugin opens the Studio with it.
+  - Flows: **New blank flow** opens the editor on Start → End to build block by block. Drafts (AI, template, blank)
+    are now saved to a new `<name>.graph.json`; before, saving a draft wrote over the workspace's default flow file.
+    `POST /api/graph` takes `create: true` and answers 409 when the file exists, listed or not (a broken file is not
+    listed); the editor then tries the next name. Before a draft's first save, the trigger inspector says to save
+    instead of linking to the Triggers tab of another flow.
+  - Flows table: the name column wraps long paths and Run/Edit stay pinned to the right, so Edit no longer disappears
+    in a narrow window.
+  - Triggers: the flow preview is larger, laid out with room between blocks, fitted whole and without the minimap
+    that covered it; the time zone is a list grouped by region (default: this computer's); more space between fields.
+  - Vault and other field grids align by the top, so help text of different lengths no longer shifts the inputs.
+  - Canvas fit margins: React Flow 13 reads a numeric `padding` as pixels, so the old `0.2` gave no margin; the editor
+    now uses `10%`.
+- **Why:** the user opened the Studio inside Orca and found these problems; Orca use asked for the plugin and a look
+  that fits Orca. Suites: web unit 93, web e2e 132, plugin 8.
+
 ### jgenui generator 0.5.0 (2026-12-04)
 
 - **What changed:** the vendored `@jgenui/generator` is 0.5.0 (jgenui commit 670d59f); the other open packages are

@@ -114,6 +114,26 @@ test('Flow Studio CLI HTTP integration and security contract', { timeout: 120_00
         await assert.rejects(fs.access(escapedTarget), error => error && error.code === 'ENOENT');
     });
 
+    await t.test('a first save with create never writes over an existing file, listed or not', async () => {
+        const target = path.join(workspace, 'existing-broken.graph.json');
+        await fs.writeFile(target, '{ not json', 'utf8');
+        const refused = await request(server, '/api/graph', {
+            method: 'POST',
+            json: { path: 'existing-broken.graph.json', graph: simpleGraph('new-draft'), create: true }
+        });
+        assert.equal(refused.status, 409);
+        assert.equal(await fs.readFile(target, 'utf8'), '{ not json');
+
+        const created = await request(server, '/api/graph', {
+            method: 'POST',
+            json: { path: 'brand-new.graph.json', graph: simpleGraph('new-draft'), create: true }
+        });
+        assert.equal(created.status, 200);
+        assert.equal(JSON.parse(await fs.readFile(path.join(workspace, 'brand-new.graph.json'), 'utf8')).id, 'new-draft');
+        await fs.rm(target, { force: true });
+        await fs.rm(path.join(workspace, 'brand-new.graph.json'), { force: true });
+    });
+
     await t.test('does not follow a workspace symlink or junction to files outside the workspace', async t => {
         const link = path.join(workspace, 'outside-link');
         try {

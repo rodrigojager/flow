@@ -22,6 +22,7 @@ One row per folder (and relevant subfolder) of this repository. Keep it portable
 | `flow-studio-cli/scripts/` | scripts the CLI package needs (provider catalog update) |
 | `flow-studio-cli/test/` | CLI, server and integration tests |
 | `flow-studio-opencode-controller/` | OpenCode plugin `flow-studio-opencode` (source in `src/`, tests in `test/`) |
+| `flow-studio-orca-plugin/` | Orca plugin `flow-studio`: opens the Studio in an Orca browser tab (`orca-plugin.json`, worker and tests in `src/`); not an npm workspace, Orca transpiles it and `orca plugin test .` runs its tests |
 | `vendor/jgenui/` | the six open jgenui package archives (core, catalog, text, kit, react, generator) the packages depend on with `file:` paths; `README.md` says their source and how to update them |
 | `examples/` | example graphs (`primeiro-flow/flow.graph.json`) |
 

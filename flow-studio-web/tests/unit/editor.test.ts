@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { blockHandlerFor, validateBlockConfig, type FlowStudioGraph } from 'flow-studio-shared';
+import { blockHandlerFor, validateBlockConfig, validateFlowStudioGraph, type FlowStudioGraph } from 'flow-studio-shared';
+import { blankFlowGraph, newFlowPath } from '../../src/screens/home/new-flow';
 import { NODE_TYPES } from '../../src/graph/catalog';
 import { edgeKeys, findFreePosition, issueTarget, NODE_HEIGHT, NODE_WIDTH } from '../../src/graph/model';
 import { allFieldLabelKeys, allSectionKeys, NODE_FIELDS } from '../../src/screens/editor/fields';
@@ -91,5 +92,23 @@ describe('graph edits', () => {
         expect(issueTarget(graph(), 'nodes/1/provider')).toEqual({ nodeId: 'b' });
         expect(issueTarget(graph(), '/edges/1')).toEqual({ edgeKey: 'a->b#1' });
         expect(issueTarget(graph(), 'subgraphs/x/nodes/0')).toEqual({});
+    });
+});
+
+describe('a new flow from the Flows home', () => {
+    it('starts blank as a valid Start → End flow', () => {
+        const blank = blankFlowGraph({ name: 'Novo fluxo', start: 'Início', end: 'Fim' }, 1);
+        expect(blank.nodes.map(node => node.type)).toEqual(['input', 'end']);
+        expect(validateFlowStudioGraph(blank)).toMatchObject({ valid: true, errors: [] });
+    });
+
+    it('saves a draft to a new file named after the flow, never over an existing one', () => {
+        expect(newFlowPath('Novo fluxo', [])).toBe('novo-fluxo.graph.json');
+        expect(newFlowPath('Revisão de código!', ['flow.graph.json'])).toBe('revisao-de-codigo.graph.json');
+        expect(newFlowPath('Novo fluxo', ['novo-fluxo.graph.json', 'Novo-Fluxo-2.graph.json'])).toBe('novo-fluxo-3.graph.json');
+        expect(newFlowPath('???', [])).toBe('flow.graph.json');
+        expect(newFlowPath(undefined, [])).toBe('flow.graph.json');
+        expect(newFlowPath('Con', [])).toBe('con-flow.graph.json');
+        expect(newFlowPath('../../etc/passwd', [])).toBe('etc-passwd.graph.json');
     });
 });

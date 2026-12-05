@@ -223,7 +223,9 @@ export function TriggerInspector({ trigger, environment }: { trigger: FlowStudio
                 </header>
                 <div className="fs-insp__body">
                     <p className="fs-note">{t(isSchedule ? 'editor.trigger.note' : 'editor.trigger.eventNote', { kind })}</p>
-                    {!isSchedule ? (
+                    {/* A draft not saved yet has no file: the Triggers tab would open another flow. */}
+                    {!isSchedule && !file ? <p className="fs-note" data-testid="trigger-open-tab-later">{t('editor.trigger.openTabAfterSave')}</p> : null}
+                    {!isSchedule && file ? (
                         <a data-testid="trigger-open-tab" href={href(link)} onClick={event => { event.preventDefault(); navigate(link); }}>
                             {t('editor.trigger.openTab', { kind })}
                         </a>

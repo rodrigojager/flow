@@ -11,5 +11,11 @@
         "title": "Tema",
         "dark": "Escuro",
         "light": "Claro"
+    },
+    "skin": {
+        "title": "Visual",
+        "flow": "Flow",
+        "orca": "Orca",
+        "help": "Orca usa as cores, os cantos e a fonte do Orca, para o Studio combinar com uma aba do Orca. O plugin do Orca abre o Studio com ele."
     }
 }

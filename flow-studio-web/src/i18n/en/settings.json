@@ -11,5 +11,11 @@
         "title": "Theme",
         "dark": "Dark",
         "light": "Light"
+    },
+    "skin": {
+        "title": "Look",
+        "flow": "Flow",
+        "orca": "Orca",
+        "help": "Orca uses Orca's colors, corners and font, so the Studio fits in an Orca tab. The Orca plugin opens the Studio with it."
     }
 }
