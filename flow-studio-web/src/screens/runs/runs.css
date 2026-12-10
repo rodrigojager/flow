@@ -32,6 +32,11 @@
 .fs-runs-link:hover { text-decoration: underline; }
 .fs-runs-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 .fs-runs-need { color: var(--amber); }
+/* A narrow table (an Orca tab, a small window) drops duration, steps and cost, so status, flow, start, origin and the
+   actions stay visible without scrolling. */
+@container (max-width: 900px) {
+    .fs-runs-col-duration, .fs-runs-col-steps, .fs-runs-col-cost { display: none; }
+}
 .fs-runs-confirm { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--tx2); }
 .fs-runs-spin { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--blue) 35%, transparent); border-top-color: var(--blue); animation: fs-runs-spin 0.9s linear infinite; }
 @keyframes fs-runs-spin { to { transform: rotate(360deg); } }

@@ -1,6 +1,6 @@
 {
     "title": "Triggers",
-    "summary": "What starts each flow by itself: schedules, web addresses, folders, other flows, e-mail, Git, logon and Telegram. Test each trigger, see the next runs as the background service computes them, the service itself and what it decided.",
+    "summary": "What starts each flow by itself: schedules, web addresses, folders, other flows, e‑mail, Git, logon and Telegram. Test each trigger, see the next runs as the background service computes them, the service itself and what it decided.",
     "loading": "Loading…",
     "loadFailed": "Could not load the triggers: {error}",
     "flow": "Flow",

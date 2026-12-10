@@ -499,7 +499,7 @@ export default function EditorScreen({ query }: ScreenProps) {
                 <Button size="sm" icon="braces" data-testid="edit-spec" disabled={!graph} onClick={() => setSpecOpen(true)}>{t('editor.spec.short')}</Button>
                 <Button size="sm" icon="check" data-testid="validate" disabled={!graph || busy} title={t('editor.actions.validateHint')} onClick={() => void validate()}>{t('editor.actions.validate')}</Button>
                 <Button size="sm" icon="grid" data-testid="save-as-template" disabled={!graph || busy} onClick={() => setSaveAsTemplate(true)}>{t('templates.editor.saveAs')}</Button>
-                <Button size="sm" icon="file" data-testid="save"disabled={!graph || busy} title={t('editor.actions.saveHint')} onClick={() => void save()}>{t('editor.actions.save')}</Button>
+                <Button size="sm" icon="file" data-testid="save" disabled={!graph || busy} title={t('editor.actions.saveHint')} onClick={() => void save()}>{t('editor.actions.save')}</Button>
                 <Button size="sm" variant="primary" icon="play" data-testid="run" disabled={!graph || busy} title={t('editor.actions.runHint')} onClick={() => void run()}>{t('editor.actions.run')}</Button>
             </header>
             <div className="fs-editor__status" role="status" aria-live="polite" data-testid="editor-status" data-tone={status?.tone}>{status?.text}</div>

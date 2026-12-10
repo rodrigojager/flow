@@ -19,19 +19,19 @@
         }
       },
       "outputs": { "repository": "review.repository" },
-      "next": "read-diff", "position": { "x": 40, "y": 120 }
+      "next": "read-diff", "position": { "x": 48, "y": 192 }
     },
     {
       "id": "read-diff", "type": "command", "label": "$t{codeChangeReview.readDiff}",
       "command": { "command": "git", "args": ["diff", "--no-color", "--no-ext-diff"], "cwd": ".", "effect": "read", "timeoutMs": 60000, "requiredPermissions": ["tool:read"] },
       "outputs": { "result": "review.diff" },
       "onError": { "retry": { "times": 2, "delayMs": 2000, "backoff": "exponential" } },
-      "next": "split-files", "position": { "x": 260, "y": 120 }
+      "next": "split-files", "position": { "x": 312, "y": 192 }
     },
     {
       "id": "split-files", "type": "transform", "label": "$t{codeChangeReview.splitFiles}",
       "condition": "({ review: { files: String(context.review?.diff ?? '').split(/^diff --git /m).filter(part => part.trim()).slice(0, 20).map(part => ({ file: part.split('\\n')[0], patch: 'diff --git ' + part })) } })",
-      "next": "review-files", "position": { "x": 480, "y": 120 }
+      "next": "review-files", "position": { "x": 576, "y": 192 }
     },
     {
       "id": "review-files", "type": "dynamic_parallel", "label": "$t{codeChangeReview.reviewFiles}",
@@ -43,7 +43,7 @@
           "prompt": "$t{codeChangeReview.filePrompt}\n\n{{change.patch}}\n\n{{review.answer.data.comment}}"
         }
       },
-      "next": "review", "position": { "x": 700, "y": 120 }
+      "next": "review", "position": { "x": 840, "y": 192 }
     },
     {
       "id": "review", "type": "dialog", "label": "$t{codeChangeReview.review}",
@@ -66,16 +66,16 @@
         "channels": ["app", "studio", "cli"],
         "outputPath": "review.answer"
       },
-      "position": { "x": 920, "y": 120 }
+      "position": { "x": 1104, "y": 192 }
     },
     {
       "id": "report", "type": "report", "label": "$t{codeChangeReview.report}",
       "prompt": "$t{codeChangeReview.reportPrompt}\n\n{{review.findings}}\n\n{{review.answer.data.comment}}",
       "outputs": { "result": "review.report" },
-      "next": "done", "position": { "x": 1140, "y": 120 }
+      "next": "done", "position": { "x": 1368, "y": 192 }
     },
-    { "id": "done", "type": "end", "label": "$t{common.done}", "position": { "x": 1360, "y": 120 } },
-    { "id": "discarded", "type": "end", "label": "$t{common.discarded}", "position": { "x": 1140, "y": 280 } }
+    { "id": "done", "type": "end", "label": "$t{common.done}", "position": { "x": 1632, "y": 192 } },
+    { "id": "discarded", "type": "end", "label": "$t{common.discarded}", "position": { "x": 1368, "y": 448 } }
   ],
   "edges": [
     { "id": "review-approve", "from": "review", "to": "report", "label": "$t{common.approve}" },

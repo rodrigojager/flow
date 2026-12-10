@@ -26,22 +26,22 @@ import type { FlowStudioGraph } from 'flow-studio-shared';
 import { t } from '../i18n';
 import { nodeTypeMeta } from './catalog';
 import { NODE_COMPONENTS, type FlowCanvasNode, type TriggerCanvasNode } from './GraphNodes';
-import { edgeKeys, GRID, NODE_HEIGHT, NODE_WIDTH, type GraphRunState, type GraphSelection, type XY } from './model';
+import { edgeKeys, GRID, implicitLinks, NODE_HEIGHT, NODE_WIDTH, type GraphRunState, type GraphSelection, type XY } from './model';
 import './graph.css';
 
 /** MIME type of a palette block dragged onto the canvas; the payload is the palette item id. */
 export const BLOCK_DRAG_TYPE = 'application/x-flow-block';
 
 const TRIGGER_PREFIX = 'trigger:';
+const IMPLICIT_PREFIX = 'implicit:';
+const EDGE_ARROW = { type: MarkerType.ArrowClosed, width: 16, height: 16 };
 export const MIN_ZOOM = 0.2;
 export const MAX_ZOOM = 2;
 /** The smallest zoom the first view uses, so node names stay legible. */
-const READABLE_ZOOM = 0.7;
+const READABLE_ZOOM = 0.85;
 // React Flow 13 reads a numeric `padding` as pixels, so margins are written with their unit.
 /** Fit of the editor and run view: the whole flow with a margin, never larger than 120 %. */
 const READABLE_FIT = { padding: '10%', maxZoom: 1.2 } as const;
-/** Fit of a small read-only preview (`fitWhole`): the whole flow, however small it gets. */
-const WHOLE_FLOW_FIT = { padding: '24px', maxZoom: 1, minZoom: MIN_ZOOM } as const;
 
 export interface CanvasMenuTarget {
     kind: 'pane' | 'node' | 'edge';
@@ -80,8 +80,6 @@ export interface GraphCanvasProps {
     snapToGrid?: boolean;
     /** Shows the minimap (default). Small previews turn it off: it would cover the flow. */
     minimap?: boolean;
-    /** The first view fits the whole flow, even below the readable zoom (small read-only previews). */
-    fitWhole?: boolean;
     onReady?(controls: GraphCanvasControls): void;
     onZoomChange?(zoom: number): void;
     /** Overlays drawn over the canvas (toolbars, chips); they may use `useReactFlow`. */
@@ -95,7 +93,7 @@ function toggle(list: string[], id: string, on: boolean): string[] {
     return list.filter(item => item !== id);
 }
 
-function Canvas({ graph, runState, selection, onSelect, editing, issues, snapToGrid = true, minimap = true, fitWhole = false, onReady, onZoomChange, children }: GraphCanvasProps) {
+function Canvas({ graph, runState, selection, onSelect, editing, issues, snapToGrid = true, minimap = true, onReady, onZoomChange, children }: GraphCanvasProps) {
     const flow = useReactFlow();
     const container = useRef<HTMLDivElement>(null);
     const [measured, setMeasured] = useState<Record<string, { width: number; height: number }>>({});
@@ -149,12 +147,17 @@ function Canvas({ graph, runState, selection, onSelect, editing, issues, snapToG
                 animated: runState?.activeEdges?.includes(key) ?? false,
                 deletable: false,
                 className: [edge.outcome === 'back' && 'fs-gedge--back', edge.guard && 'fs-gedge--guarded'].filter(Boolean).join(' ') || undefined,
-                markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
+                markerEnd: EDGE_ARROW,
                 ariaLabel: t('graph.edgeAria', { from: edge.from, to: edge.to })
             }));
         for (const route of runState?.errorEdges ?? []) {
             if (!nodeIds.has(route.from) || !nodeIds.has(route.to)) continue;
-            list.push({ id: `error:${route.from}->${route.to}`, source: route.from, target: route.to, selectable: false, focusable: false, deletable: false, className: 'fs-gedge--error', label: t('graph.errorEdge'), markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 } });
+            list.push({ id: `error:${route.from}->${route.to}`, source: route.from, target: route.to, selectable: false, focusable: false, deletable: false, className: 'fs-gedge--error', label: t('graph.errorEdge'), markerEnd: EDGE_ARROW });
+        }
+        // Transitions held in node fields (`next`, fork, loop, gate decisions): drawn, not selectable; edited in the
+        // inspector of their node.
+        for (const link of implicitLinks(graph)) {
+            list.push({ id: `${IMPLICIT_PREFIX}${link.kind}:${link.from}->${link.to}`, source: link.from, target: link.to, label: link.label, selectable: false, focusable: false, deletable: false, className: 'fs-gedge--implicit', markerEnd: EDGE_ARROW, ariaLabel: t('graph.edgeAria', { from: link.from, to: link.to }) });
         }
         if (nodeIds.has(graph.start)) {
             for (const trigger of graph.triggers ?? []) {
@@ -220,8 +223,8 @@ function Canvas({ graph, runState, selection, onSelect, editing, issues, snapToG
     }, [editing, flow]);
 
     /**
-     * The first view: the whole flow when it fits at a readable zoom (or always, with `fitWhole`); otherwise a readable
-     * zoom with the flow's left edge (where it starts) in view.
+     * The first view: the whole flow when it fits at a readable zoom; otherwise a readable zoom with the flow's left
+     * edge (where it starts, with its trigger cards) in view.
      */
     const initialized = useNodesInitialized();
     const fitted = useRef(false);
@@ -232,19 +235,16 @@ function Canvas({ graph, runState, selection, onSelect, editing, issues, snapToG
         const bounds = getNodesBounds(flow.getNodes());
         if (!box || !bounds.width) return;
         const fit = Math.min(box.width / (bounds.width * 1.2), box.height / (bounds.height * 1.2));
-        if (fitWhole) void flow.fitView(WHOLE_FLOW_FIT);
-        else if (fit >= READABLE_ZOOM) void flow.fitView(READABLE_FIT);
-        else void flow.setViewport({ x: GRID * 2 - bounds.x * READABLE_ZOOM, y: box.height / 2 - (bounds.y + bounds.height / 2) * READABLE_ZOOM, zoom: READABLE_ZOOM });
-    }, [initialized, flow, fitWhole]);
-
-    // A whole-flow preview keeps fitting when its box changes size (the column around it settles after the first fit).
-    useEffect(() => {
-        const element = container.current;
-        if (!fitWhole || !initialized || !element || typeof ResizeObserver === 'undefined') return;
-        const observer = new ResizeObserver(() => void flow.fitView(WHOLE_FLOW_FIT));
-        observer.observe(element);
-        return () => observer.disconnect();
-    }, [fitWhole, initialized, flow]);
+        if (fit >= READABLE_ZOOM) {
+            void flow.fitView(READABLE_FIT);
+            return;
+        }
+        // Too big to read whole: the left edge, level with the start block (a tall flow's start can sit far from the
+        // middle of the flow).
+        const start = flow.getNode(graph.start);
+        const middleY = start ? start.position.y + (start.measured?.height ?? NODE_HEIGHT) / 2 : bounds.y + bounds.height / 2;
+        void flow.setViewport({ x: GRID * 2 - bounds.x * READABLE_ZOOM, y: box.height / 2 - middleY * READABLE_ZOOM, zoom: READABLE_ZOOM });
+    }, [initialized, flow, graph.start]);
 
     useEffect(() => {
         onReady?.({
@@ -275,7 +275,7 @@ function Canvas({ graph, runState, selection, onSelect, editing, issues, snapToG
                 onPaneClick={() => onSelect({ nodes: [], edges: [], triggers: [] })}
                 onPaneContextMenu={event => menu('pane', event)}
                 onNodeContextMenu={(event, node) => { if (node.type === 'flow') menu('node', event, node.id); }}
-                onEdgeContextMenu={(event, edge) => { if (!edge.id.startsWith(TRIGGER_PREFIX)) menu('edge', event, edge.id); }}
+                onEdgeContextMenu={(event, edge) => { if (!edge.id.startsWith(TRIGGER_PREFIX) && !edge.id.startsWith(IMPLICIT_PREFIX)) menu('edge', event, edge.id); }}
                 onMove={(_event, viewport: Viewport) => onZoomChange?.(viewport.zoom)}
                 nodesDraggable={Boolean(editing)}
                 nodesConnectable={Boolean(editing)}

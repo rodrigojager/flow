@@ -23,7 +23,7 @@
   },
   "budget": { "maxSteps": 80, "maxDurationMs": 1800000, "maxCostUsd": 3, "maxParallelism": 4 },
   "nodes": [
-    { "id": "start", "type": "input", "label": "$t{common.start}", "next": "read-feeds", "position": { "x": 40, "y": 120 } },
+    { "id": "start", "type": "input", "label": "$t{common.start}", "next": "read-feeds", "position": { "x": 48, "y": 192 } },
     {
       "id": "read-feeds", "type": "rss", "label": "$t{newsMonitor.readFeeds}",
       "rss": {
@@ -34,18 +34,18 @@
         ],
         "maxItems": 10, "sinceLastRun": true, "outputPath": "news.items"
       },
-      "next": "filter-new", "position": { "x": 260, "y": 120 }
+      "next": "filter-new", "position": { "x": 312, "y": 192 }
     },
     {
       "id": "filter-new", "type": "store", "label": "$t{newsMonitor.filterNew}",
       "store": { "collection": "news", "operation": "filterNew", "key": "link", "from": "news.items", "outputPath": "news.fresh" },
-      "next": "has-news", "position": { "x": 480, "y": 120 }
+      "next": "has-news", "position": { "x": 576, "y": 192 }
     },
     {
       "id": "has-news", "type": "router", "label": "$t{newsMonitor.hasNews}",
       "rules": { "combine": "all", "items": [{ "path": "news.fresh", "op": "lengthGt", "value": 0 }] },
       "condition": "((typeof context?.[\"news\"]?.[\"fresh\"] === \"string\" || Array.isArray(context?.[\"news\"]?.[\"fresh\"])) ? context?.[\"news\"]?.[\"fresh\"].length : -1) > 0",
-      "position": { "x": 700, "y": 120 }
+      "position": { "x": 840, "y": 192 }
     },
     {
       "id": "summarize", "type": "dynamic_parallel", "label": "$t{newsMonitor.summarize}",
@@ -57,18 +57,18 @@
           "prompt": "$t{newsMonitor.summarizePrompt}\n\n{{article}}"
         }
       },
-      "next": "bulletin", "position": { "x": 920, "y": 40 }
+      "next": "bulletin", "position": { "x": 1104, "y": 64 }
     },
     {
       "id": "bulletin", "type": "report", "label": "$t{newsMonitor.bulletin}",
       "prompt": "$t{newsMonitor.bulletinPrompt}\n\n{{news.summaries}}\n\n{{review.answer.data.comment}}",
       "outputs": { "result": "news.bulletin" },
-      "next": "chart", "position": { "x": 1140, "y": 40 }
+      "next": "chart", "position": { "x": 1368, "y": 64 }
     },
     {
       "id": "chart", "type": "chart", "label": "$t{newsMonitor.chart}",
       "chart": { "kind": "bar", "data": "news.fresh", "groupBy": "source", "value": "count", "title": "$t{newsMonitor.chart}", "formats": ["png", "html"], "outputPath": "charts.bySource" },
-      "next": "review", "position": { "x": 1360, "y": 40 }
+      "next": "review", "position": { "x": 1632, "y": 64 }
     },
     {
       "id": "review", "type": "dialog", "label": "$t{newsMonitor.review}",
@@ -96,7 +96,7 @@
         "onTimeout": "approve",
         "outputPath": "review.answer"
       },
-      "position": { "x": 1580, "y": 40 }
+      "position": { "x": 1896, "y": 64 }
     },
     {
       "id": "notify", "type": "notify", "label": "$t{newsMonitor.notify}",
@@ -104,16 +104,16 @@
         "channels": ["windows", "telegram"], "title": "$t{newsMonitor.notifyTitle}", "body": "{{news.bulletin}}",
         "attach": ["charts.bySource"], "when": "changes", "changesFrom": "news.fresh"
       },
-      "next": "save", "position": { "x": 1800, "y": 40 }
+      "next": "save", "position": { "x": 2160, "y": 64 }
     },
     {
       "id": "save", "type": "store", "label": "$t{newsMonitor.save}",
       "store": { "collection": "news", "operation": "insert", "key": "link", "from": "news.fresh", "retentionDays": 30 },
-      "next": "done", "position": { "x": 2020, "y": 40 }
+      "next": "done", "position": { "x": 2424, "y": 64 }
     },
-    { "id": "done", "type": "end", "label": "$t{common.done}", "position": { "x": 2240, "y": 40 } },
-    { "id": "no-news", "type": "end", "label": "$t{newsMonitor.noNews}", "position": { "x": 920, "y": 220 } },
-    { "id": "discarded", "type": "end", "label": "$t{common.discarded}", "position": { "x": 1800, "y": 220 } }
+    { "id": "done", "type": "end", "label": "$t{common.done}", "position": { "x": 2688, "y": 64 } },
+    { "id": "no-news", "type": "end", "label": "$t{newsMonitor.noNews}", "position": { "x": 1104, "y": 352 } },
+    { "id": "discarded", "type": "end", "label": "$t{common.discarded}", "position": { "x": 2160, "y": 352 } }
   ],
   "edges": [
     { "id": "has-news-yes", "from": "has-news", "to": "summarize", "guard": "condition === true", "label": "$t{common.yes}", "priority": 0 },

@@ -38,6 +38,10 @@
 
 .fs-seg {
     display: inline-flex;
+    /* As wide as its options, also inside the stretching flex columns of sections and fields. */
+    align-self: flex-start;
+    max-width: 100%;
+    flex-wrap: wrap;
     padding: 3px;
     gap: 2px;
     background: var(--panel);
@@ -107,6 +111,8 @@
     width: 100%;
 }
 textarea.fs-input { height: auto; min-height: 72px; padding: 7px 9px; resize: vertical; }
+/* A long option (a flow name with its path) ends in an ellipsis instead of a cut word. */
+select.fs-input { text-overflow: ellipsis; }
 .fs-input[aria-invalid='true'] { border-color: var(--rose); }
 
 .fs-toggle {
@@ -122,7 +128,7 @@ textarea.fs-input { height: auto; min-height: 72px; padding: 7px 9px; resize: ve
     width: 30px;
     height: 17px;
     border-radius: 99px;
-    background: var(--line2);
+    background: color-mix(in srgb, var(--tx3) 55%, transparent);
     position: relative;
     transition: background 0.15s;
     flex: none;
@@ -135,7 +141,9 @@ textarea.fs-input { height: auto; min-height: 72px; padding: 7px 9px; resize: ve
     width: 13px;
     height: 13px;
     border-radius: 50%;
-    background: var(--tx);
+    /* A white knob in both modes, with a shadow so it shows on the light grey off track too. */
+    background: #ffffff;
+    box-shadow: 0 1px 2px #0006;
     transition: transform 0.15s;
 }
 .fs-toggle[aria-checked='true'] .fs-toggle__track { background: var(--blue); }
@@ -177,7 +185,9 @@ textarea.fs-input { height: auto; min-height: 72px; padding: 7px 9px; resize: ve
 .fs-label { font-size: 10.5px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--tx3); font-weight: 600; }
 
 /* Data table: a scrolling panel around a full-width table (Flows home, Runs). */
-.fs-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
+/* Positioned, so screen-reader-only text in a cell (absolutely placed) stays inside the scrolling panel instead of
+   widening the page. Each table container-queries its own width to drop its less important columns. */
+.fs-table-wrap { position: relative; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); container-type: inline-size; }
 .fs-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .fs-table th,
 .fs-table td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; white-space: nowrap; }

@@ -221,17 +221,17 @@ export function createFlowStudioTemplate(name: string = sampleText('defaultName'
         nodes: [
             {
                 id: 'entrada', type: 'input', label: sampleText('node.request.label'), next: 'planejador',
-                outputs: { prompt: 'flow.request' }, position: { x: 40, y: 100 }
+                outputs: { prompt: 'flow.request' }, position: { x: 40, y: 160 }
             },
             {
                 id: 'planejador', type: 'agent', label: sampleText('node.planner.label'),
                 prompt: sampleText('node.planner.prompt', { request: '{{flow.request}}' }),
                 provider: { runnerId: 'codex', providerId: 'codex', reasoningEffort: 'high', fallbacks: [{ runnerId: 'opencode', providerId: 'opencode', reasoningEffort: 'high' }] },
-                outputs: { plan: 'flow.plan', risk: 'flow.risk' }, next: 'rotear-risco', position: { x: 290, y: 100 }
+                outputs: { plan: 'flow.plan', risk: 'flow.risk' }, next: 'rotear-risco', position: { x: 290, y: 160 }
             },
             {
                 id: 'rotear-risco', type: 'router', label: sampleText('node.riskRouter.label'),
-                condition: 'Boolean(context.flow?.plan) && context.flow?.risk !== "high"', position: { x: 540, y: 100 }
+                condition: 'Boolean(context.flow?.plan) && context.flow?.risk !== "high"', position: { x: 540, y: 160 }
             },
             {
                 id: 'gate-risco', type: 'gate', label: sampleText('node.riskGate.label'),
@@ -240,48 +240,48 @@ export function createFlowStudioTemplate(name: string = sampleText('defaultName'
                     { id: 'aprovar', label: sampleText('node.riskGate.approve'), decision: 'continue', toNodeId: 'executar-paralelo' },
                     { id: 'aguardar', label: sampleText('node.riskGate.wait'), decision: 'wait' },
                     { id: 'rejeitar', label: sampleText('node.riskGate.reject'), decision: 'fail' }
-                ], position: { x: 540, y: 300 }
+                ], position: { x: 540, y: 480 }
             },
             {
                 id: 'executar-paralelo', type: 'fork', label: sampleText('node.parallel.label'),
-                fork: { branches: ['executor', 'pesquisador'], join: 'consolidar', maxConcurrency: 2 }, position: { x: 790, y: 100 }
+                fork: { branches: ['executor', 'pesquisador'], join: 'consolidar', maxConcurrency: 2 }, position: { x: 790, y: 160 }
             },
             {
                 id: 'executor', type: 'agent', label: sampleText('node.executor.label'), prompt: sampleText('node.executor.prompt', { plan: '{{flow.plan}}' }),
                 provider: { runnerId: 'codex', providerId: 'codex', reasoningEffort: 'high', fallbacks: [{ runnerId: 'opencode', providerId: 'opencode', reasoningEffort: 'high' }] },
-                outputs: { result: 'branches.execution', evidence: 'branches.executionEvidence' }, next: 'consolidar', position: { x: 1040, y: 20 }
+                outputs: { result: 'branches.execution', evidence: 'branches.executionEvidence' }, next: 'consolidar', position: { x: 1040, y: 32 }
             },
             {
                 id: 'pesquisador', type: 'agent', label: sampleText('node.researcher.label'), prompt: sampleText('node.researcher.prompt', { plan: '{{flow.plan}}' }),
                 provider: { runnerId: 'codex', providerId: 'codex', reasoningEffort: 'low', fallbacks: [{ runnerId: 'opencode', providerId: 'opencode', reasoningEffort: 'low' }] },
-                outputs: { result: 'branches.research' }, next: 'consolidar', position: { x: 1040, y: 180 }
+                outputs: { result: 'branches.research' }, next: 'consolidar', position: { x: 1040, y: 288 }
             },
             {
                 id: 'consolidar', type: 'join', label: sampleText('node.consolidate.label'), join: { strategy: 'all', reducer: 'branches' },
-                next: 'revisar', position: { x: 1290, y: 100 }
+                next: 'revisar', position: { x: 1290, y: 160 }
             },
             {
                 id: 'revisar', type: 'subgraph', label: sampleText('node.review.label'),
                 subgraph: { graphId: 'review', input: { 'branches.execution': 'resultado' }, output: { 'review.approved': 'review.approved', 'review.blockers': 'review.blockers' } },
-                next: 'corrigir', position: { x: 1540, y: 100 }
+                next: 'corrigir', position: { x: 1540, y: 160 }
             },
             {
                 id: 'corrigir', type: 'loop', label: sampleText('node.fixLoop.label'),
                 loop: { bodyStart: 'correcao', condition: 'context.review?.approved === false', maxIterations: 3, breakWhen: 'context.review?.approved === true' },
-                next: 'relatorio', position: { x: 1790, y: 100 }
+                next: 'relatorio', position: { x: 1790, y: 160 }
             },
             {
                 id: 'correcao', type: 'agent', label: sampleText('node.fix.label'),
                 prompt: sampleText('node.fix.prompt', { blockers: '{{review.blockers}}' }), provider: { runnerId: 'codex', providerId: 'codex', reasoningEffort: 'high', fallbacks: [{ runnerId: 'opencode', providerId: 'opencode', reasoningEffort: 'high' }] },
-                outputs: { result: 'branches.execution', approved: 'review.approved' }, next: 'corrigir', position: { x: 1790, y: 300 }
+                outputs: { result: 'branches.execution', approved: 'review.approved' }, next: 'corrigir', position: { x: 1790, y: 480 }
             },
             {
                 id: 'relatorio', type: 'report', label: sampleText('node.report.label'),
                 prompt: sampleText('node.report.prompt'),
                 provider: { runnerId: 'codex', providerId: 'codex', reasoningEffort: 'medium', fallbacks: [{ runnerId: 'opencode', providerId: 'opencode', reasoningEffort: 'medium' }] },
-                outputs: { report: 'flow.report' }, next: 'final', position: { x: 2040, y: 100 }
+                outputs: { report: 'flow.report' }, next: 'final', position: { x: 2040, y: 160 }
             },
-            { id: 'final', type: 'end', label: sampleText('node.end.label'), position: { x: 2290, y: 100 } }
+            { id: 'final', type: 'end', label: sampleText('node.end.label'), position: { x: 2290, y: 160 } }
         ],
         edges: [
             { id: 'entrada-planejador', from: 'entrada', to: 'planejador' },

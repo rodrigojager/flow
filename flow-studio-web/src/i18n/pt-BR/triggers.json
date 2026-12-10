@@ -1,6 +1,6 @@
 {
     "title": "Gatilhos",
-    "summary": "O que inicia cada fluxo sozinho: agendas, endereços web, pastas, outros fluxos, e-mail, Git, logon e Telegram. Teste cada gatilho, veja as próximas execuções como o serviço em segundo plano as calcula, o próprio serviço e o que ele decidiu.",
+    "summary": "O que inicia cada fluxo sozinho: agendas, endereços web, pastas, outros fluxos, e‑mail, Git, logon e Telegram. Teste cada gatilho, veja as próximas execuções como o serviço em segundo plano as calcula, o próprio serviço e o que ele decidiu.",
     "loading": "Carregando…",
     "loadFailed": "Não foi possível carregar os gatilhos: {error}",
     "flow": "Fluxo",

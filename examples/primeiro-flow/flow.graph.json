@@ -220,7 +220,7 @@
       },
       "position": {
         "x": 40,
-        "y": 100
+        "y": 160
       }
     },
     {
@@ -247,7 +247,7 @@
       "next": "rotear-risco",
       "position": {
         "x": 290,
-        "y": 100
+        "y": 160
       }
     },
     {
@@ -257,7 +257,7 @@
       "condition": "Boolean(context.flow?.plan) && context.flow?.risk !== \"high\"",
       "position": {
         "x": 540,
-        "y": 100
+        "y": 160
       }
     },
     {
@@ -289,7 +289,7 @@
       ],
       "position": {
         "x": 540,
-        "y": 300
+        "y": 480
       }
     },
     {
@@ -306,7 +306,7 @@
       },
       "position": {
         "x": 790,
-        "y": 100
+        "y": 160
       }
     },
     {
@@ -333,7 +333,7 @@
       "next": "consolidar",
       "position": {
         "x": 1040,
-        "y": 20
+        "y": 32
       }
     },
     {
@@ -366,7 +366,7 @@
       "next": "consolidar",
       "position": {
         "x": 1040,
-        "y": 180
+        "y": 288
       }
     },
     {
@@ -380,7 +380,7 @@
       "next": "revisar",
       "position": {
         "x": 1290,
-        "y": 100
+        "y": 160
       }
     },
     {
@@ -400,7 +400,7 @@
       "next": "corrigir",
       "position": {
         "x": 1540,
-        "y": 100
+        "y": 160
       }
     },
     {
@@ -416,7 +416,7 @@
       "next": "relatorio",
       "position": {
         "x": 1790,
-        "y": 100
+        "y": 160
       }
     },
     {
@@ -443,7 +443,7 @@
       "next": "corrigir",
       "position": {
         "x": 1790,
-        "y": 300
+        "y": 480
       }
     },
     {
@@ -469,7 +469,7 @@
       "next": "final",
       "position": {
         "x": 2040,
-        "y": 100
+        "y": 160
       }
     },
     {
@@ -478,7 +478,7 @@
       "label": "Concluído",
       "position": {
         "x": 2290,
-        "y": 100
+        "y": 160
       }
     }
   ],

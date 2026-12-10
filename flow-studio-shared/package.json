@@ -1,6 +1,6 @@
 {
   "name": "flow-studio-shared",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Shared typed model and execution engine for Graph Studio flows",
   "license": "EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0",
   "main": "lib/index.js",

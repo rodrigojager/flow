@@ -27,7 +27,7 @@
 .fs-mdl-tabs__panel { outline: none; }
 
 .fs-mdl-explorer { display: grid; grid-template-columns: minmax(200px, 260px) 1fr; gap: 14px; min-height: 320px; }
-.fs-mdl-plist { border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: auto; max-height: 560px; }
+.fs-mdl-plist { border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: auto; max-height: 560px; position: sticky; top: 12px; align-self: start; }
 .fs-mdl-plist ul { list-style: none; margin: 0; padding: 4px; }
 .fs-mdl-pitem { width: 100%; display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; gap: 2px 8px; text-align: left; padding: 7px 9px; border: 0; border-radius: var(--radius); background: transparent; color: var(--tx); cursor: pointer; }
 .fs-mdl-pitem:hover { background: var(--bg2); }
@@ -40,7 +40,9 @@
 .fs-mdl-models { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .fs-mdl-models__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .fs-mdl-mgrid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
-.fs-mdl-mcard { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
+.fs-mdl-mcard { display: flex; flex-direction: column; gap: 8px; padding: 10px; height: 100%; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
+/* The action sits at the bottom of every card, so the buttons of a row line up whatever the text above. */
+.fs-mdl-mcard > .fs-btn { margin-top: auto; align-self: flex-start; }
 .fs-mdl-mcard__head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .fs-mdl-mcard__head code { font-size: 11px; color: var(--tx2); overflow-wrap: anywhere; }
 .fs-mdl-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 0; }
@@ -57,7 +59,10 @@
 .fs-mdl-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .fs-mdl-table th { text-align: left; font-weight: 500; color: var(--tx2); padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .fs-mdl-table td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-.fs-mdl-rowacts { display: flex; gap: 4px; justify-content: flex-end; }
+/* Stays a table cell (a flex cell loses the row's height and borders); its buttons sit on one line at the right. */
+.fs-mdl-rowacts { text-align: right; white-space: nowrap; }
+.fs-mdl-rowacts > * + * { margin-left: 4px; }
+.fs-mdl-table td.mono { white-space: nowrap; }
 
 .fs-mdl-presets { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .fs-mdl-details summary { cursor: pointer; font-size: 12.5px; color: var(--tx2); margin-bottom: 8px; }

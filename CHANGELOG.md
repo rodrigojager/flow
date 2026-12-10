@@ -2,7 +2,27 @@
 
 What each delivery changed and why, newest first. One entry per approved delivery, not per commit.
 
-## Unreleased
+## 2.3.0
+
+### Studio layout review of every screen (2026-12-09)
+
+- **What changed:**
+  - The canvas draws the transitions held in node fields (`next`, fork branches and join, a loop's body, gate
+    decisions), and the auto layout orders blocks by them; flows chained with `next` no longer look like loose blocks.
+  - The shipped templates, the example and the starter flow place blocks with room between them (their cards
+    overlapped). The first view opens at 85 % on the start block when the whole flow is too big to read; the Triggers
+    preview shows the trigger and the start that way instead of shrinking the whole flow.
+  - Buttons drawn by jgenui (a dialog's "Approve") keep their own colours: the Studio's button reset no longer
+    overrides them, and in the Orca look a primary button's text is readable.
+  - Flows and Runs tables fit their box: when narrow they drop the less important columns and the Flows buttons become
+    icons, instead of scrolling the page sideways or covering columns.
+  - Smaller fixes: segmented controls as wide as their options, readable nav badge and toggle in the light theme,
+    profile table rows intact, model cards with aligned buttons and a sticky provider list, editor header on one line,
+    minimap above the editor toolbar and hidden on a narrow run canvas, inbox stacked below 1100 px, wrapped JSON in
+    dialogs, aligned trigger kind cards, select boxes with an ellipsis, stronger borders in the Orca dark look.
+- **Why:** the user found the Triggers page broken in Orca; a capture of every screen in two looks and two widths,
+  reviewed screen by screen, found these defects. Suites: shared 709, web unit 95, web e2e 132, cli 424, opencode 64,
+  plugin 9.
 
 ### Flow Studio inside Orca, and Studio layout fixes (2026-12-05)
 
@@ -22,7 +42,7 @@ What each delivery changed and why, newest first. One entry per approved deliver
     instead of linking to the Triggers tab of another flow.
   - Flows table: the name column wraps long paths and Run/Edit stay pinned to the right, so Edit no longer disappears
     in a narrow window.
-  - Triggers: the flow preview is larger, laid out with room between blocks, fitted whole and without the minimap
+  - Triggers: the flow preview is larger, laid out with room between blocks and without the minimap
     that covered it; the time zone is a list grouped by region (default: this computer's); more space between fields.
   - Vault and other field grids align by the top, so help text of different lengths no longer shifts the inputs.
   - Canvas fit margins: React Flow 13 reads a numeric `padding` as pixels, so the old `0.2` gave no margin; the editor

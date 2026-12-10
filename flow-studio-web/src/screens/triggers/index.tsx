@@ -303,7 +303,7 @@ export default function TriggersScreen({ query }: ScreenProps) {
                 <div className="fs-trg-main">
                     {graph ? (
                         <div className="fs-trg-canvas" data-testid="trigger-canvas" aria-label={t('triggers.canvas')}>
-                            <GraphCanvas key={layoutReady ? 'laid-out' : 'saved'} graph={placedGraph ?? graph} selection={selection} onSelect={onCanvasSelect} minimap={false} fitWhole />
+                            <GraphCanvas key={layoutReady ? 'laid-out' : 'saved'} graph={placedGraph ?? graph} selection={selection} onSelect={onCanvasSelect} minimap={false} />
                         </div>
                     ) : null}
                     {picking && graph ? (

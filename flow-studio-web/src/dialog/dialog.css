@@ -37,7 +37,8 @@
 .fs-diff--del { color: var(--rose); background: color-mix(in srgb, var(--rose) 10%, transparent); }
 .fs-diff--hunk { color: var(--violet); }
 .fs-diff--file { color: var(--tx2); font-weight: 600; }
-.fs-md { padding: 10px 12px; font-size: 13px; line-height: 1.5; overflow: auto; max-height: 360px; }
+.fs-md { padding: 10px 12px; font-size: 13px; line-height: 1.5; overflow: auto; max-height: 360px; overflow-wrap: anywhere; }
+.fs-md pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .fs-md > :first-child { margin-top: 0; }
 .fs-md > :last-child { margin-bottom: 0; }
 .fs-md h3, .fs-md h4, .fs-md h5, .fs-md h6 { margin: 10px 0 6px; font-size: 14px; }

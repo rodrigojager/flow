@@ -44,9 +44,9 @@ export function FlowsTable({ flows, averageCost, starting, onRun, onRunWithOptio
                         <th scope="col">{t('home.flows.input')}</th>
                         <th scope="col">{t('home.flows.trigger')}</th>
                         <th scope="col">{t('home.flows.lastRun')}</th>
-                        <th scope="col">{t('home.flows.nextRun')}</th>
-                        <th scope="col">{t('home.flows.averageCost')}</th>
-                        <th scope="col" className="fs-home-flows__actions-cell"><span className="sr-only">{t('home.flows.actions')}</span></th>
+                        <th scope="col" className="fs-home-flows__next">{t('home.flows.nextRun')}</th>
+                        <th scope="col" className="fs-home-flows__cost">{t('home.flows.averageCost')}</th>
+                        <th scope="col"><span className="sr-only">{t('home.flows.actions')}</span></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -69,24 +69,28 @@ export function FlowsTable({ flows, averageCost, starting, onRun, onRunWithOptio
                                         </span>
                                     ) : t('home.flows.never')}
                                 </td>
-                                <td>{flow.nextRun ? formatDate(flow.nextRun) : t('home.flows.none')}</td>
-                                <td>{cost === undefined ? t('home.flows.none') : t('home.flows.cost', { cost: cost.toFixed(cost > 0 && cost < 0.01 ? 4 : 2) })}</td>
-                                <td className="fs-home-flows__actions-cell">
+                                <td className="fs-home-flows__next">{flow.nextRun ? formatDate(flow.nextRun) : t('home.flows.none')}</td>
+                                <td className="fs-home-flows__cost">{cost === undefined ? t('home.flows.none') : t('home.flows.cost', { cost: cost.toFixed(cost > 0 && cost < 0.01 ? 4 : 2) })}</td>
+                                <td>
                                     <div className="fs-home-flow__actions">
                                         {oneClick ? (
                                             <>
                                                 <Button size="sm" variant="primary" icon="play" disabled={starting === flow.path} onClick={() => onRun(flow)} aria-label={t('home.flows.runNamed', { name: flow.name })}>
-                                                    {starting === flow.path ? t('home.flows.starting') : t('home.flows.run')}
+                                                    <span className="fs-home-flow__label">{starting === flow.path ? t('home.flows.starting') : t('home.flows.run')}</span>
                                                 </Button>
                                                 <Button size="sm" variant="ghost" icon="sliders" iconOnly onClick={() => onRunWithOptions(flow)} aria-label={t('home.flows.runOptionsNamed', { name: flow.name })} />
                                             </>
                                         ) : (
-                                            <Button size="sm" variant="primary" icon="play" onClick={() => onRunWithOptions(flow)} aria-label={t('home.flows.runDialogNamed', { name: flow.name })}>
-                                                {t('home.flows.runDialog')}
-                                            </Button>
+                                            <>
+                                                <Button size="sm" variant="primary" icon="play" onClick={() => onRunWithOptions(flow)} aria-label={t('home.flows.runDialogNamed', { name: flow.name })}>
+                                                    <span className="fs-home-flow__label">{t('home.flows.runDialog')}</span>
+                                                </Button>
+                                                {/* Keeps Edit in the same place on every row. */}
+                                                <span className="fs-home-flow__slot" aria-hidden="true" />
+                                            </>
                                         )}
                                         <Button size="sm" icon="pencil" onClick={() => openFlowInEditor(flow.path)} aria-label={t('home.flows.editNamed', { name: flow.name })}>
-                                            {t('home.flows.edit')}
+                                            <span className="fs-home-flow__label">{t('home.flows.edit')}</span>
                                         </Button>
                                     </div>
                                 </td>

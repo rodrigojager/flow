@@ -50,6 +50,38 @@ export function edgeKeys(edges: readonly FlowStudioEdge[]): string[] {
     });
 }
 
+/** A transition the engine follows without an entry in `graph.edges`. */
+export interface ImplicitLink {
+    from: string;
+    to: string;
+    kind: 'next' | 'branch' | 'join' | 'loop' | 'decision';
+    label?: string;
+}
+
+/**
+ * The transitions the engine follows from node fields (`next`, fork branches and join, a loop's body, gate decisions)
+ * that no edge of `graph.edges` already draws, to existing nodes only. The canvas draws them so a flow chained with
+ * `next` does not look like loose blocks, and the auto layout orders blocks by them.
+ */
+export function implicitLinks(graph: FlowStudioGraph): ImplicitLink[] {
+    const ids = new Set(graph.nodes.map(node => node.id));
+    const drawn = new Set(graph.edges.map(edge => `${edge.from}->${edge.to}`));
+    const links: ImplicitLink[] = [];
+    const add = (from: string, to: string | undefined, kind: ImplicitLink['kind'], label?: string) => {
+        if (!to || from === to || !ids.has(to) || drawn.has(`${from}->${to}`)) return;
+        drawn.add(`${from}->${to}`);
+        links.push(label ? { from, to, kind, label } : { from, to, kind });
+    };
+    for (const node of graph.nodes) {
+        for (const branch of node.fork?.branches ?? []) add(node.id, branch, 'branch');
+        add(node.id, node.fork?.join, 'join');
+        add(node.id, node.loop?.bodyStart, 'loop');
+        for (const decision of node.gateDecisions ?? []) add(node.id, decision.toNodeId, 'decision', decision.label);
+        add(node.id, node.next, 'next');
+    }
+    return links;
+}
+
 export function edgeIndexByKey(graph: FlowStudioGraph, key: string): number {
     return edgeKeys(graph.edges).indexOf(key);
 }

@@ -15,12 +15,14 @@
     padding: 8px 12px;
     border-bottom: 1px solid var(--line);
     background: var(--bg2);
-    flex-wrap: wrap;
+    /* One line: the file path shrinks (ellipsis) before an action wraps. Below 1100 px it may wrap (media rule). */
+    flex-wrap: nowrap;
     min-width: 0;
 }
+.fs-editor__bar > .fs-btn { flex: none; }
 .fs-editor__h1 { margin: 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--tx3); }
-.fs-editor__name { font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 32ch; }
-.fs-editor__file { font-size: 11px; color: var(--tx3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 36ch; }
+.fs-editor__name { flex: 0 0 auto; min-width: 0; font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 32ch; }
+.fs-editor__file { flex: 0 1 auto; min-width: 0; font-size: 11px; color: var(--tx3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 36ch; }
 .fs-editor__panels { display: none; gap: 4px; }
 .fs-editor__status { min-height: 0; font-size: 12px; padding: 0 12px; color: var(--tx2); }
 .fs-editor__status:not(:empty) { padding: 4px 12px; border-bottom: 1px solid var(--line); }
@@ -40,6 +42,10 @@
     min-height: 0;
     display: grid;
     grid-template-columns: 232px minmax(0, 1fr) 336px;
+}
+/* Up to 1440 px the side panels give the canvas some of their width. */
+@media (max-width: 1440px) {
+    .fs-editor__main { grid-template-columns: 208px minmax(0, 1fr) 300px; }
 }
 .fs-editor__palette,
 .fs-editor__inspector { min-height: 0; overflow: hidden; background: var(--panel); }
@@ -150,14 +156,16 @@
 .fs-modal__foot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .fs-explain { white-space: pre-wrap; font-size: 13px; line-height: 1.5; }
 
-/* A narrow canvas keeps the toolbar on one line: text buttons become icons, the minimap goes away. */
+/* The minimap sits above the canvas toolbar, which spans the bottom of the canvas, so neither covers the other. */
+.fs-editor__canvas .react-flow__panel.react-flow__minimap { bottom: 48px; }
+
+/* A narrow canvas keeps the toolbar on one line: text buttons become icons (the minimap goes away, graph.css). */
 @container (max-width: 760px) {
     .fs-ctool [data-testid='auto-layout'],
     .fs-ctool [data-testid='explain'] { font-size: 0; gap: 0; }
-    .fs-ctool__input { width: 84px; }
+    .fs-ctool__input { width: 110px; text-overflow: ellipsis; }
 }
 @container (max-width: 420px) {
-    .fs-canvas .react-flow__minimap { display: none; }
     .fs-ctool__search { display: none; }
 }
 
@@ -173,6 +181,7 @@
     .fs-editor[data-panel='palette'] .fs-editor__palette,
     .fs-editor[data-panel='inspector'] .fs-editor__inspector { display: flex; flex-direction: column; }
     .fs-editor__file { display: none; }
+    .fs-editor__bar { flex-wrap: wrap; }
 }
 
 @media (max-width: 640px) {

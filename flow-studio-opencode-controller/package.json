@@ -1,6 +1,6 @@
 {
   "name": "flow-studio-opencode",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "OpenCode plugin for Flow graph operations and CLI automation",
   "license": "EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0",
   "type": "module",
@@ -28,8 +28,8 @@
     "watch": "tsc -p tsconfig.json --watch --preserveWatchOutput"
   },
   "dependencies": {
-    "flow-studio-cli": "2.2.0",
-    "flow-studio-shared": "2.2.0",
+    "flow-studio-cli": "2.3.0",
+    "flow-studio-shared": "2.3.0",
     "@opencode-ai/plugin": "1.18.15"
   },
   "devDependencies": {

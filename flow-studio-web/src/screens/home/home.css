@@ -19,7 +19,7 @@
 .fs-home-author__profile { margin-left: auto; }
 .fs-home-author__profile .fs-input { width: auto; max-width: 260px; }
 
-.fs-home-templates { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.fs-home-templates { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
 .fs-home-template {
     display: flex;
     flex-direction: column;
@@ -35,14 +35,24 @@
 
 .fs-home-flows__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 
-/* The name column takes the room left and wraps long paths; the actions column stays pinned to the right edge, so Run
-   and Edit are reachable at any window width. */
+/* The name column takes the room left. When the table is narrow (the Studio in an Orca tab, a small window) it drops
+   the next run and the cost, the last run wraps under its pill, and Run and Edit show their icons only, so every
+   column that stays is visible without scrolling. */
 .fs-home-flows tbody th[scope='row'] { width: 100%; min-width: 180px; }
-.fs-home-flows__actions-cell { position: sticky; right: 0; background: var(--panel); }
 .fs-home-flow__name { font-weight: 600; color: var(--tx); }
 .fs-home-flow__path { font-size: 11px; color: var(--tx3); overflow-wrap: anywhere; }
 .fs-home-flow__last { display: inline-flex; align-items: center; gap: 6px; }
 .fs-home-flow__actions { display: flex; gap: 6px; justify-content: flex-end; }
+.fs-home-flow__slot { width: 26px; flex: none; }
+@container (max-width: 1100px) {
+    .fs-home-flows__cost { display: none; }
+}
+@container (max-width: 900px) {
+    .fs-home-flows__next { display: none; }
+    .fs-home-flow__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+    .fs-home-flow__actions .fs-btn--sm { width: 26px; padding: 0; justify-content: center; }
+    .fs-home-flow__last { flex-wrap: wrap; white-space: normal; }
+}
 
 .fs-home-overlay { position: fixed; inset: 0; background: #0009; z-index: 50; }
 .fs-home-dialog {

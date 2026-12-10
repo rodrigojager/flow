@@ -21,19 +21,19 @@
         }
       },
       "outputs": { "pdf": "study.pdf", "focus": "study.focus" },
-      "next": "read-pdf", "position": { "x": 40, "y": 120 }
+      "next": "read-pdf", "position": { "x": 48, "y": 192 }
     },
     {
       "id": "read-pdf", "type": "context", "label": "$t{pdfStudyNotes.readPdf}",
       "context": { "statePaths": ["study.pdf", "study.focus"], "maxItems": 10, "maxBytes": 262144, "outputPath": "study.context" },
       "onError": { "retry": { "times": 2, "delayMs": 2000, "backoff": "exponential" } },
-      "next": "write-notes", "position": { "x": 260, "y": 120 }
+      "next": "write-notes", "position": { "x": 312, "y": 192 }
     },
     {
       "id": "write-notes", "type": "agent", "label": "$t{pdfStudyNotes.writeNotes}",
       "prompt": "$t{pdfStudyNotes.notesPrompt}\n\n{{study.pdf}}\n\n{{study.focus}}\n\n{{review.answer.data.comment}}",
       "outputs": { "result": "study.notes" },
-      "next": "review", "position": { "x": 480, "y": 120 }
+      "next": "review", "position": { "x": 576, "y": 192 }
     },
     {
       "id": "review", "type": "dialog", "label": "$t{pdfStudyNotes.review}",
@@ -56,16 +56,16 @@
         "channels": ["app", "studio", "cli"],
         "outputPath": "review.answer"
       },
-      "position": { "x": 700, "y": 120 }
+      "position": { "x": 840, "y": 192 }
     },
     {
       "id": "save-notes", "type": "report", "label": "$t{pdfStudyNotes.saveNotes}",
       "prompt": "$t{pdfStudyNotes.reportPrompt}\n\n{{study.notes}}",
       "outputs": { "result": "study.final" },
-      "next": "done", "position": { "x": 920, "y": 120 }
+      "next": "done", "position": { "x": 1104, "y": 192 }
     },
-    { "id": "done", "type": "end", "label": "$t{common.done}", "position": { "x": 1140, "y": 120 } },
-    { "id": "discarded", "type": "end", "label": "$t{common.discarded}", "position": { "x": 920, "y": 280 } }
+    { "id": "done", "type": "end", "label": "$t{common.done}", "position": { "x": 1368, "y": 192 } },
+    { "id": "discarded", "type": "end", "label": "$t{common.discarded}", "position": { "x": 1104, "y": 448 } }
   ],
   "edges": [
     { "id": "review-approve", "from": "review", "to": "save-notes", "label": "$t{common.approve}" },

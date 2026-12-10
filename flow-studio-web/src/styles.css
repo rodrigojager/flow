@@ -42,10 +42,10 @@ body {
     box-sizing: border-box;
 }
 
-button,
-input,
-select,
-textarea {
+/* Not inside a jgenui drawing: an unlayered rule beats the kit's layered classes, so the kit's button colours (the
+   text of a primary button, for one) would be lost. `:where` keeps it at zero specificity, so the Studio's own
+   classes (`.fs-btn--primary`) still win. */
+:where(button, input, select, textarea):where(:not([data-jgenui] *)) {
     font: inherit;
     color: inherit;
 }

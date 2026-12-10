@@ -10,6 +10,12 @@
     height: 100%;
     min-height: 0;
     background: var(--bg);
+    container-type: inline-size;
+}
+
+/* A very narrow canvas has no room for the minimap: it would cover most of the flow. */
+@container (max-width: 480px) {
+    .fs-canvas .react-flow__minimap { display: none; }
 }
 
 .fs-canvas .react-flow {
@@ -103,6 +109,7 @@
 
 .fs-gedge--back .react-flow__edge-path { stroke-dasharray: 6 4; stroke: var(--violet); }
 .fs-gedge--trigger .react-flow__edge-path { stroke-dasharray: 3 4; stroke: var(--c-trigger); }
+.fs-gedge--implicit .react-flow__edge-path { stroke: var(--tx3); }
 .fs-gedge--error .react-flow__edge-path { stroke-dasharray: 4 3; stroke: var(--rose); }
 .fs-gnode__handled { display: inline-flex; align-items: center; color: var(--amber); }
 .fs-gnode__handled--routed { color: var(--rose); }

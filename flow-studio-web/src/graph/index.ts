@@ -10,6 +10,7 @@ export {
     findFreePosition,
     issueTarget,
     sameSelection,
+    implicitLinks,
     withPositions,
     type GraphRunState,
     type GraphSelection,

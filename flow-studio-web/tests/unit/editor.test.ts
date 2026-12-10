@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { blockHandlerFor, validateBlockConfig, validateFlowStudioGraph, type FlowStudioGraph } from 'flow-studio-shared';
 import { blankFlowGraph, newFlowPath } from '../../src/screens/home/new-flow';
 import { NODE_TYPES } from '../../src/graph/catalog';
-import { edgeKeys, findFreePosition, issueTarget, NODE_HEIGHT, NODE_WIDTH } from '../../src/graph/model';
+import { edgeKeys, findFreePosition, implicitLinks, issueTarget, NODE_HEIGHT, NODE_WIDTH } from '../../src/graph/model';
 import { allFieldLabelKeys, allSectionKeys, NODE_FIELDS } from '../../src/screens/editor/fields';
 import { connect, duplicateNode, removeSelection, updateTrigger } from '../../src/screens/editor/graphOps';
 import { createNode, paletteItem } from '../../src/screens/editor/blocks';
@@ -92,6 +92,28 @@ describe('graph edits', () => {
         expect(issueTarget(graph(), 'nodes/1/provider')).toEqual({ nodeId: 'b' });
         expect(issueTarget(graph(), '/edges/1')).toEqual({ edgeKey: 'a->b#1' });
         expect(issueTarget(graph(), 'subgraphs/x/nodes/0')).toEqual({});
+    });
+});
+
+describe('transitions held in node fields', () => {
+    it('lists next, fork, loop and decision links that no edge draws, to existing nodes only', () => {
+        const flow = {
+            format: 'flow', id: 'g', name: 'G', start: 'a',
+            nodes: [
+                { id: 'a', type: 'input', label: 'A', next: 'b' },
+                { id: 'b', type: 'fork', label: 'B', fork: { branches: ['c', 'gone'], join: 'd' } },
+                { id: 'c', type: 'agent', label: 'C', next: 'd' },
+                { id: 'd', type: 'gate', label: 'D', gateDecisions: [{ id: 'ok', label: 'Approve', decision: 'approve', toNodeId: 'e' }] },
+                { id: 'e', type: 'end', label: 'E' }
+            ],
+            edges: [{ id: 'c-d', from: 'c', to: 'd' }]
+        } as unknown as FlowStudioGraph;
+        expect(implicitLinks(flow)).toEqual([
+            { from: 'a', to: 'b', kind: 'next' },
+            { from: 'b', to: 'c', kind: 'branch' },
+            { from: 'b', to: 'd', kind: 'join' },
+            { from: 'd', to: 'e', kind: 'decision', label: 'Approve' }
+        ]);
     });
 });
 

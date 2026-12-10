@@ -24,6 +24,7 @@
     --blue: #6ea8ff;
     --green: #3ecf8e;
     --amber: #f5b544;
+    --on-amber: #1a1206;
     --rose: #fb7185;
     --violet: #a78bfa;
     --primary-from: #4f8bff;
@@ -64,9 +65,9 @@
     --bg2: #121212;
     --panel: #171717;
     --panel2: #1c1c1c;
-    --raise: #262626;
-    --line: #ffffff12;
-    --line2: #ffffff26;
+    --raise: #2e2e2e;
+    --line: #ffffff1c;
+    --line2: #ffffff30;
     --tx: #f0f0f0;
     --tx2: #acacac;
     --tx3: #8f8f8f;
@@ -112,6 +113,7 @@
     --blue: #1d4ed8;
     --green: #166534;
     --amber: #92400e;
+    --on-amber: #ffffff;
     --rose: #9f1239;
     --violet: #5b21b6;
     --focus: #2563eb;

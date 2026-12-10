@@ -121,9 +121,9 @@ export function RunsTable({ runs, now, confirming, busy, onOpen, onReplay, onAsk
                         <th scope="col">{t('runs.column.status')}</th>
                         <th scope="col">{t('runs.column.flow')}</th>
                         <th scope="col">{t('runs.column.started')}</th>
-                        <th scope="col">{t('runs.column.duration')}</th>
-                        <th scope="col">{t('runs.column.steps')}</th>
-                        <th scope="col">{t('runs.column.cost')}</th>
+                        <th scope="col" className="fs-runs-col-duration">{t('runs.column.duration')}</th>
+                        <th scope="col" className="fs-runs-col-steps">{t('runs.column.steps')}</th>
+                        <th scope="col" className="fs-runs-col-cost">{t('runs.column.cost')}</th>
                         <th scope="col">{t('runs.column.origin')}</th>
                         <th scope="col"><span className="sr-only">{t('runs.column.actions')}</span></th>
                     </tr>
@@ -146,14 +146,14 @@ export function RunsTable({ runs, now, confirming, busy, onOpen, onReplay, onAsk
                                     {run.status === 'failed' && run.error ? <div className="fs-runs-flow__err" data-testid="run-error">{run.error}</div> : null}
                                 </th>
                                 <td className="fs-runs-started"><time dateTime={run.startedAt} title={exactTime(run.startedAt)}>{relativeTime(run.startedAt, now)}</time></td>
-                                <td className="fs-runs-num">{duration(run.durationMs)}</td>
-                                <td>
+                                <td className="fs-runs-num fs-runs-col-duration">{duration(run.durationMs)}</td>
+                                <td className="fs-runs-col-steps">
                                     <span className="fs-runs-steps" aria-label={t('runs.cell.stepsLabel', { done: run.stepsDone, total: run.stepsTotal })}>
                                         <span className="fs-runs-steps__bar" aria-hidden="true"><i data-tone={tone} style={{ width: `${percent}%` }} /></span>
                                         <span aria-hidden="true">{t('runs.cell.steps', { done: run.stepsDone, total: run.stepsTotal })}</span>
                                     </span>
                                 </td>
-                                <td className="fs-runs-num">{cost(run.costUsd)}</td>
+                                <td className="fs-runs-num fs-runs-col-cost">{cost(run.costUsd)}</td>
                                 <td><OriginCell origin={run.origin} /></td>
                                 <td><div className="fs-runs-actions">{actions(run)}</div></td>
                             </tr>

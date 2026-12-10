@@ -12,7 +12,7 @@ export function blankFlowGraph(labels: { name: string; start: string; end: strin
         // Room between the two blocks for the first blocks dragged in from the palette.
         nodes: [
             { id: 'start', type: 'input', label: labels.start, next: 'end', position: { x: 160, y: 192 } },
-            { id: 'end', type: 'end', label: labels.end, position: { x: 640, y: 192 } }
+            { id: 'end', type: 'end', label: labels.end, position: { x: 520, y: 192 } }
         ],
         edges: [{ id: 'start-end', from: 'start', to: 'end' }]
     };
