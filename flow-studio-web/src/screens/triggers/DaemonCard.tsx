@@ -83,7 +83,7 @@ export function DaemonCard({ overview, busy, onPause, onResume, onRefresh }: Dae
     const daemon = overview?.daemon;
     const state = !daemon ? 'loading' : daemon.running ? 'running' : 'stopped';
     return (
-        <section className="fs-trg-card" data-testid="daemon-card" data-state={state} data-paused={daemon ? String(daemon.paused) : undefined} aria-labelledby="daemon-card-title">
+        <section className="fs-trg-card fs-trg-daemon" data-testid="daemon-card" data-state={state} data-paused={daemon ? String(daemon.paused) : undefined} aria-labelledby="daemon-card-title">
             <header className="fs-trg-card__head">
                 <h2 id="daemon-card-title" className="fs-trg-card__title">{t('triggers.daemon.title')}</h2>
                 <span className="fs-grow" />

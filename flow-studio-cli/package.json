@@ -1,6 +1,6 @@
 {
   "name": "flow-studio-cli",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Flow CLI and local visual server for Flow graphs",
   "license": "EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0",
   "bin": {
@@ -42,7 +42,7 @@
     "exceljs": "4.4.0",
     "fast-xml-parser": "5.12.1",
     "fflate": "0.8.3",
-    "flow-studio-shared": "2.3.0",
+    "flow-studio-shared": "2.3.1",
     "grammy": "1.48.0",
     "imapflow": "2.12.2",
     "jsonpath-plus": "11.3.0",

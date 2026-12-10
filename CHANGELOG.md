@@ -2,6 +2,16 @@
 
 What each delivery changed and why, newest first. One entry per approved delivery, not per commit.
 
+## 2.3.1
+
+### Triggers page columns (2026-12-10)
+
+- **What changed:** the background service card sits right under the flow's card and the trigger history under the
+  trigger form, each column stacking on its own; below 900 px the flow's cards come first and the service and history
+  last.
+- **Why:** the two cards were in a second row of their own, so a tall trigger form left an empty gap between the
+  flow card and the background service. The screen capture tool now also checks 1920 px. Triggers e2e 6/6.
+
 ## 2.3.0
 
 ### Studio layout review of every screen (2026-12-09)

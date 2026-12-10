@@ -39,7 +39,7 @@ export function HistoryCard({ triggers }: { triggers: TriggerListing[] }) {
         .sort((left, right) => right.entry.at.localeCompare(left.entry.at))
         .slice(0, HISTORY_ROWS);
     return (
-        <section className="fs-trg-card" data-testid="trigger-history" aria-labelledby="trigger-history-title">
+        <section className="fs-trg-card fs-trg-history" data-testid="trigger-history" aria-labelledby="trigger-history-title">
             <header className="fs-trg-card__head">
                 <h2 id="trigger-history-title" className="fs-trg-card__title">{t('triggers.history.title')}</h2>
             </header>

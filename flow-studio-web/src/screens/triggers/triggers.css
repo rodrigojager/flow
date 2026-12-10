@@ -8,7 +8,6 @@
 
 .fs-trg-layout { display: grid; grid-template-columns: minmax(240px, 320px) 1fr; gap: 14px; align-items: start; }
 .fs-trg-side, .fs-trg-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.fs-trg-bottom { display: grid; grid-template-columns: minmax(240px, 320px) 1fr; gap: 14px; align-items: start; }
 
 .fs-trg-card { border: 1px solid var(--line2); border-radius: var(--radius-lg); background: var(--panel); padding: 14px 16px; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .fs-trg-card__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -69,6 +68,9 @@
 .fs-trg-table th { text-align: left; font-weight: 600; color: var(--tx2); padding: 6px 8px; border-bottom: 1px solid var(--line2); }
 .fs-trg-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 
+/* One column: the two stacks dissolve so the flow's cards come first and the workspace-wide daemon and history last. */
 @media (max-width: 900px) {
-    .fs-trg-layout, .fs-trg-bottom { grid-template-columns: 1fr; }
+    .fs-trg-layout { display: flex; flex-direction: column; gap: 12px; }
+    .fs-trg-side, .fs-trg-main { display: contents; }
+    .fs-trg-daemon, .fs-trg-history { order: 1; }
 }

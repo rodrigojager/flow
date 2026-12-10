@@ -298,6 +298,7 @@ export default function TriggersScreen({ query }: ScreenProps) {
                         <Button icon="plus" data-testid="trigger-add" disabled={!graph || busy} aria-expanded={picking} onClick={() => setPicking(true)}>{t('triggers.list.add')}</Button>
                     </section>
                     {webhooks.length ? <InternetCard webhooks={webhooks} /> : null}
+                    <DaemonCard overview={overview} busy={busy} onPause={() => void setPaused(true)} onResume={() => void setPaused(false)} onRefresh={() => void loadOverview()} />
                 </aside>
 
                 <div className="fs-trg-main">
@@ -331,12 +332,8 @@ export default function TriggersScreen({ query }: ScreenProps) {
                             <p className="fs-trg-hint">{graph ? t('triggers.pickOrAdd') : t('triggers.pickFlow')}</p>
                         </section>
                     )}
+                    <HistoryCard triggers={workspaceTriggers} />
                 </div>
-            </div>
-
-            <div className="fs-trg-bottom">
-                <DaemonCard overview={overview} busy={busy} onPause={() => void setPaused(true)} onResume={() => void setPaused(false)} onRefresh={() => void loadOverview()} />
-                <HistoryCard triggers={workspaceTriggers} />
             </div>
         </section>
     );
